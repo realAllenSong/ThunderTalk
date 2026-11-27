@@ -4,9 +4,15 @@ Transformers and SciPy stay bundled: MLX speech uses them too. Wheel source,
 metadata and relative native-library layout are preserved (torch JIT needs
 source). No user Python, shell activation or DYLD environment is needed.
 
-Named components: ``torch`` (translation, IndexTTS) and ``music`` (ACE-Step's
-small pure-Python dependencies), which requires ``torch``. Music only runs in
-a freshly spawned worker, so installing it never needs an app restart.
+Named components: ``torch`` (translation, IndexTTS), ``music`` (ACE-Step's
+small pure-Python dependencies) and ``foley`` (HunyuanVideo-Foley), both of
+which require ``torch``. Music and foley only run in a freshly spawned worker,
+so installing them never needs an app restart.
+
+A manifest may also list ``sources``: an upstream source archive pinned to a
+commit, of which only ``include`` (under the archive's ``strip`` prefix) is
+unpacked. Archive bytes are not stable across re-packing, so the check is a
+hash over the unpacked files (``tree_sha256``), not over the archive.
 """
 from __future__ import annotations
 
@@ -23,9 +29,10 @@ from pathlib import Path, PurePosixPath
 _HERE = Path(__file__).parent
 _MANIFEST = json.loads((_HERE / "runtime_manifest.json").read_text())
 _MUSIC_MANIFEST = json.loads((_HERE / "runtime_music_manifest.json").read_text())
+_FOLEY_MANIFEST = json.loads((_HERE / "runtime_foley_manifest.json").read_text())
 RUNTIME_ID = _MANIFEST["id"]
 SIZE_MB = round(sum(w["size"] for w in _MANIFEST["wheels"]) / 1e6)
-COMPONENTS = ("torch", "music")
+COMPONENTS = ("torch", "music", "foley")
 
 
 def _manifest(component: str) -> dict:
@@ -33,7 +40,14 @@ def _manifest(component: str) -> dict:
         return _MANIFEST
     if component == "music":
         return _MUSIC_MANIFEST
+    if component == "foley":
+        return _FOLEY_MANIFEST
     raise ValueError(component)
+
+
+def _entries(manifest: dict) -> list[dict]:
+    """Everything a component downloads: wheels, then pinned source archives."""
+    return [*manifest["wheels"], *manifest.get("sources", ())]
 
 
 def closure(component: str = "torch") -> tuple[str, ...]:
@@ -62,7 +76,7 @@ def _installed(component: str) -> bool:
     base = path(component)
     try:
         return ((base / "complete.json").read_text() == json.dumps(manifest, sort_keys=True)
-                and all(_has_package(base, w) for w in manifest["wheels"]))
+                and all(_has_package(base, w) for w in _entries(manifest)))
     except OSError:
         return False
 
@@ -79,7 +93,7 @@ def needed(component: str = "torch") -> bool:
 def size_mb(component: str = "torch") -> int:
     """Download still missing for ``component`` and its requirements."""
     return round(sum(w["size"] for c in closure(component) if not _installed(c)
-                     for w in _manifest(c)["wheels"]) / 1e6)
+                     for w in _entries(_manifest(c))) / 1e6)
 
 
 def activate(component: str = "torch") -> None:
@@ -155,6 +169,36 @@ def _unpack(wheel: Path, target: Path, cancel) -> None:
                     dst.write(chunk)
 
 
+def tree_sha256(files: dict[str, bytes]) -> str:
+    """Hash of a file tree: sorted ``path NUL sha256(content)`` lines."""
+    lines = sorted(f"{name}\0{hashlib.sha256(data).hexdigest()}\n" for name, data in files.items())
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
+def _unpack_source(archive: Path, src: dict, target: Path, cancel) -> str:
+    """Unpack ``include`` from a pinned source archive; return its tree hash."""
+    strip, include = src["strip"], tuple(src["include"])
+    files: dict[str, bytes] = {}
+    with zipfile.ZipFile(archive) as z:
+        for member in z.infolist():
+            _check_cancel(cancel)
+            if member.is_dir() or not member.filename.startswith(strip):
+                continue
+            rel = member.filename[len(strip):]
+            if not any(rel == inc or (inc.endswith("/") and rel.startswith(inc)) for inc in include):
+                continue
+            parts = PurePosixPath(rel)
+            if (parts.is_absolute() or ".." in parts.parts or "\\" in rel
+                    or (member.external_attr >> 16) & 0o170000 == 0o120000):
+                raise ValueError("Unsafe source path")
+            data = z.read(member)
+            files[rel] = data
+            dest = target.joinpath(*parts.parts)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+    return tree_sha256(files)
+
+
 def install(progress=None, cancel=None, component: str = "torch") -> None:
     """Resume wheels, verify lockfile SHA-256, then publish atomically.
 
@@ -183,7 +227,7 @@ def install(progress=None, cancel=None, component: str = "torch") -> None:
         parts = [c for c in closure(component) if not _installed(c)]
         if not parts:
             return
-        total = sum(w["size"] for c in parts for w in _manifest(c)["wheels"])
+        total = sum(w["size"] for c in parts for w in _entries(_manifest(c)))
         done = 0
         for part in parts:
             done = _install_one(part, progress, cancel, done, total)
@@ -223,6 +267,22 @@ def _install_one(component: str, progress, cancel, done: int, total: int) -> int
                 raise ValueError(t("runtime.integrity"))
             _unpack(wheel, stage, cancel)
             done += w["size"]
+        for src in manifest.get("sources", ()):
+            _check_cancel(cancel)
+            archive = cache / f"{src['name']}.zip"
+            lo, hi = int(done * 90 / total), int((done + src["size"]) * 90 / total)
+            if not archive.exists():
+                # No resume or size check: codeload streams without a fixed length.
+                models._curl_download(src["url"], archive, progress, cancel, lo, hi, resume=False)
+            if progress:
+                progress(hi, t("runtime.verifying").format(name=src["name"]))
+            try:
+                if _unpack_source(archive, src, stage, cancel) != src["tree_sha256"]:
+                    raise ValueError(t("runtime.integrity"))
+            except Exception:
+                archive.unlink(missing_ok=True)
+                raise
+            done += src["size"]
         _check_cancel(cancel)
         (stage / "complete.json").write_text(json.dumps(manifest, sort_keys=True))
         target = path(component)

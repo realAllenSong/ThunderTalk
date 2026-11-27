@@ -1,0 +1,401 @@
+"""HunyuanVideo-Foley in a disposable process (``core/foley.py`` spawns it).
+
+The upstream code (Tencent, pinned commit, downloaded as the ``foley`` runtime
+component) is used for its model classes, feature encoders and denoising loop.
+This module does the rest so that it runs on Apple silicon inside ThunderTalk:
+
+* every checkpoint is read with ``torch.load(weights_only=True)``; the upstream
+  loader unpickles with ``weights_only=False``;
+* models come from ThunderTalk's own model folders, never from the network;
+* the one CUDA-only call on the inference path (Synchformer features) and the
+  ``autocast`` around it are replaced by device-aware versions;
+* videos longer than the model's 15 s window are done in overlapping windows
+  and joined with a crossfade (upstream silently stops at 15 s);
+* the denoising loop waits on ``go`` before every step, so dictation keeps the
+  GPU, and stops between steps when ``cancel`` is set.
+
+Events sent to the parent (tuples over the pipe): ``("stage", label)``,
+``("progress", value)``, ``("done", result)``, ``("cancelled",)``,
+``("error", code, detail)``.
+"""
+from __future__ import annotations
+
+import sys
+import time
+import traceback
+from pathlib import Path
+
+WINDOW_S = 15.0             # the model's longest clip
+OVERLAP_S = 1.0             # windows overlap by this much and crossfade over it
+MIN_S = 1.0
+SAMPLE_RATE = 48000
+SIGLIP_FPS = 8
+SYNC_FPS = 25
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def shims_dir() -> Path:
+    return Path(__file__).parent / "foley_shims"
+
+
+def _prepare_imports() -> None:
+    """Runtime packages, the import stand-ins, and two helpers transformers 5 removed."""
+    from thundertalk.core import runtime
+    runtime.activate("foley")
+    shims = str(shims_dir())
+    if shims not in sys.path:
+        sys.path.insert(0, shims)
+    import torch
+    from transformers import pytorch_utils as pu
+    if not hasattr(pu, "find_pruneable_heads_and_indices"):
+        def find_pruneable_heads_and_indices(heads, n_heads, head_size, already_pruned_heads):
+            mask = torch.ones(n_heads, head_size)
+            heads = set(heads) - already_pruned_heads
+            for head in heads:
+                head = head - sum(1 if h < head else 0 for h in already_pruned_heads)
+                mask[head] = 0
+            mask = mask.view(-1).contiguous().eq(1)
+            index = torch.arange(len(mask))[mask].long()
+            return heads, index
+        pu.find_pruneable_heads_and_indices = find_pruneable_heads_and_indices
+    if not hasattr(pu, "prune_linear_layer"):
+        def prune_linear_layer(layer, index, dim=0):
+            index = index.to(layer.weight.device)
+            w = layer.weight.index_select(dim, index).detach().clone()
+            b = None
+            if layer.bias is not None:
+                b = layer.bias.detach().clone() if dim == 1 else layer.bias[index].detach().clone()
+            size = list(layer.weight.size())
+            size[dim] = len(index)
+            new = torch.nn.Linear(size[1], size[0], bias=layer.bias is not None).to(layer.weight.device)
+            new.weight.requires_grad = False
+            new.weight.copy_(w.contiguous())
+            new.weight.requires_grad = True
+            if b is not None:
+                new.bias.requires_grad = False
+                new.bias.copy_(b.contiguous())
+                new.bias.requires_grad = True
+            return new
+        pu.prune_linear_layer = prune_linear_layer
+
+
+def _device():
+    import torch
+    return torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
+
+
+def load_models(paths: dict, device):
+    """The upstream model set, with every checkpoint read as plain tensors.
+
+    ``paths``: ``weights`` (folder with the .pth files and config.yaml),
+    ``siglip2`` and ``clap`` (folders of the two Hugging Face encoders)."""
+    import torch
+    from torchvision import transforms
+    from torchvision.transforms import v2
+    from transformers import AutoModel, AutoTokenizer, ClapTextModelWithProjection
+    from hunyuanvideo_foley.models.dac_vae.model.dac import DAC
+    from hunyuanvideo_foley.models.hifi_foley import HunyuanVideoFoley
+    from hunyuanvideo_foley.models.synchformer import Synchformer
+    from hunyuanvideo_foley.utils.config_utils import AttributeDict, load_yaml
+
+    weights = Path(paths["weights"])
+    cfg = load_yaml(str(weights / "config.yaml"))
+
+    def plain(name):
+        return torch.load(weights / name, map_location="cpu", weights_only=True, mmap=True)
+
+    foley = HunyuanVideoFoley(cfg, dtype=torch.bfloat16, device=device)
+    missing, unexpected = foley.load_state_dict(plain("hunyuanvideo_foley.pth"), strict=False)
+    if unexpected:
+        raise RuntimeError(f"unexpected weights: {unexpected[:3]}")
+    foley = foley.to(device=device, dtype=torch.bfloat16).eval()
+
+    vae_ckpt = plain("vae_128d_48k.pth")
+    dac = DAC(**vae_ckpt["metadata"]["kwargs"])
+    dac.load_state_dict(vae_ckpt["state_dict"])
+    dac = dac.to(device).eval().requires_grad_(False)
+
+    sync = Synchformer()
+    sync.load_state_dict(plain("synchformer_state_dict.pth"))
+    sync = sync.to(device).eval()
+
+    siglip2 = AutoModel.from_pretrained(paths["siglip2"]).to(device).eval()
+    clap_tok = AutoTokenizer.from_pretrained(paths["clap"])
+    clap = ClapTextModelWithProjection.from_pretrained(paths["clap"]).to(device).eval()
+
+    model = AttributeDict({
+        "foley_model": foley,
+        "dac_model": dac,
+        "siglip2_preprocess": transforms.Compose([
+            transforms.Resize((512, 512)), transforms.ToTensor(),
+            transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])]),
+        "siglip2_model": _PooledImages(siglip2),
+        "clap_tokenizer": clap_tok,
+        "clap_model": clap,
+        "syncformer_preprocess": v2.Compose([
+            v2.Resize(224, interpolation=v2.InterpolationMode.BICUBIC), v2.CenterCrop(224),
+            v2.ToImage(), v2.ToDtype(torch.float32, scale=True),
+            v2.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])]),
+        "syncformer_model": sync,
+        "device": device,
+    })
+    return model, cfg
+
+
+def video_seconds(path: str) -> float:
+    import av
+    with av.open(path) as c:
+        s = c.streams.video[0]
+        if s.duration and s.time_base:
+            return float(s.duration * s.time_base)
+        if c.duration:
+            return c.duration / 1_000_000
+    raise ValueError("no video duration")
+
+
+def frames(path: str, fps: float, start: float, length: float):
+    """RGB frames sampled at ``fps`` from ``start`` for ``length`` seconds."""
+    import av
+    import numpy as np
+    out = []
+    step, next_t, end = 1.0 / fps, start, start + length
+    with av.open(path) as c:
+        stream = c.streams.video[0]
+        stream.thread_type = "AUTO"
+        if start > 0:
+            c.seek(int(start / stream.time_base), stream=stream, backward=True, any_frame=False)
+        for frame in c.decode(stream):
+            t = frame.time
+            if t is None or t < 0:
+                continue
+            if t >= end:
+                break
+            arr = None
+            while t >= next_t and next_t < end:
+                if arr is None:
+                    arr = frame.to_ndarray(format="rgb24")
+                if next_t >= start - 1e-6:
+                    out.append(arr)
+                next_t += step
+    if not out:
+        raise ValueError("no frames in window")
+    return np.stack(out)
+
+
+def windows(seconds: float) -> list[tuple[float, float]]:
+    """(start, length) windows of at most ``WINDOW_S`` covering ``seconds``, overlapping by ``OVERLAP_S``."""
+    if seconds <= WINDOW_S:
+        return [(0.0, seconds)]
+    import math
+    n = math.ceil((seconds - OVERLAP_S) / (WINDOW_S - OVERLAP_S))
+    length = (seconds + (n - 1) * OVERLAP_S) / n         # equal windows, none left tiny
+    return [(round(k * (length - OVERLAP_S), 3), round(length, 3)) for k in range(n)]
+
+
+def join(pieces: list, starts: list[float], seconds: float, sr: int = SAMPLE_RATE):
+    """Overlap-add windows with an equal-power crossfade over each overlap."""
+    import numpy as np
+    channels = pieces[0].shape[0]
+    total = int(round(seconds * sr))
+    out = np.zeros((channels, total), dtype=np.float32)
+    for k, (piece, start) in enumerate(zip(pieces, starts)):
+        a = int(round(start * sr))
+        piece = piece[:, : max(0, total - a)].astype(np.float32).copy()
+        n = piece.shape[1]
+        fade = int(OVERLAP_S * sr)
+        if k > 0:
+            f = min(fade, n)
+            piece[:, :f] *= np.sin(np.linspace(0, np.pi / 2, f, dtype=np.float32))
+        if k < len(pieces) - 1:
+            f = min(fade, n)
+            piece[:, n - f:] *= np.cos(np.linspace(0, np.pi / 2, f, dtype=np.float32))
+        out[:, a:a + n] += piece
+    return out
+
+
+def _sync_features(x, model):
+    """Upstream ``encode_video_with_sync`` without the hard-coded ``.cuda()``."""
+    import torch
+    from einops import rearrange
+    b, t = x.shape[:2]
+    seg, hop = 16, 8
+    n = (t - seg) // hop + 1
+    x = torch.stack([x[:, i * hop:i * hop + seg] for i in range(n)], dim=1).to(model.device)
+    x = rearrange(x, "b s t c h w -> (b s) 1 t c h w")
+    dev = torch.device(model.device).type
+    with torch.autocast(device_type=dev, enabled=dev != "cpu",
+                        dtype=torch.half if dev == "cuda" else torch.bfloat16):
+        y = model.syncformer_model(x)
+    return rearrange(y, "(b s) 1 t d -> b (s t) d", b=b)
+
+
+def encode_window(path: str, start: float, length: float, prompt: str, model, cfg):
+    import torch
+    from PIL import Image
+    from hunyuanvideo_foley.constants import DEFAULT_NEGATIVE_PROMPT
+    from hunyuanvideo_foley.utils.config_utils import AttributeDict
+    from hunyuanvideo_foley.utils.feature_utils import encode_text_feat, encode_video_with_siglip2
+    with torch.inference_mode():
+        sig = frames(path, SIGLIP_FPS, start, length)
+        imgs = torch.stack([model.siglip2_preprocess(Image.fromarray(f).convert("RGB")) for f in sig])
+        siglip = encode_video_with_siglip2(imgs.to(model.device).unsqueeze(0), model).to(model.device)
+        syn = frames(path, SYNC_FPS, start, length)
+        syn = model.syncformer_preprocess(torch.from_numpy(syn).permute(0, 3, 1, 2)).unsqueeze(0)
+        sync = _sync_features(syn, model)
+        audio_len = syn.shape[1] / SYNC_FPS
+        text, _ = encode_text_feat([DEFAULT_NEGATIVE_PROMPT, prompt], model)
+        limit = cfg.model_config.model_kwargs.text_length
+        visual = AttributeDict({"siglip2_feat": siglip, "syncformer_feat": sync})
+        texts = AttributeDict({"text_feat": text[1:, :limit], "uncond_text_feat": text[:1, :limit]})
+    return visual, texts, audio_len
+
+
+class _PooledImages:
+    """transformers 5 returns the vision output object from ``get_image_features``;
+    the upstream code expects the pooled tensor, as transformers 4 returned."""
+
+    def __init__(self, model) -> None:
+        self._model = model
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+    def get_image_features(self, **kwargs):
+        import torch
+        out = self._model.get_image_features(**kwargs)
+        return out if torch.is_tensor(out) else out.pooler_output
+
+
+class _Stepper:
+    """Stands in for the foley model in the denoising loop: waits for ``go``
+    (dictation first), honours ``cancel`` and reports each step."""
+
+    def __init__(self, model, go, cancel, on_step) -> None:
+        self._model, self._go, self._cancel, self._on_step = model, go, cancel, on_step
+
+    def __getattr__(self, name):
+        return getattr(self._model, name)
+
+    def __call__(self, *args, **kwargs):
+        while not self._go.wait(0.1):
+            if self._cancel.is_set():
+                raise _Cancelled()
+        if self._cancel.is_set():
+            raise _Cancelled()
+        out = self._model(*args, **kwargs)
+        self._on_step()
+        return out
+
+
+def mux(video_in: str, audio, sr: int, video_out: str) -> bool:
+    """Copy the video stream and add ``audio`` (channels × samples) as AAC.
+    Returns whether the source had its own sound (which is replaced)."""
+    import av
+    import numpy as np
+    had_audio = False
+    with av.open(video_in) as src, av.open(video_out, "w") as dst:
+        vin = src.streams.video[0]
+        had_audio = bool(src.streams.audio)
+        vout = dst.add_stream_from_template(vin)
+        aout = dst.add_stream("aac", rate=sr, layout="stereo" if audio.shape[0] > 1 else "mono")
+        for packet in src.demux(vin):
+            if packet.dts is None:
+                continue
+            packet.stream = vout
+            dst.mux(packet)
+        data = np.ascontiguousarray(np.clip(audio, -1, 1).astype(np.float32))
+        hop = 1024
+        for i in range(0, data.shape[1], hop):
+            frame = av.AudioFrame.from_ndarray(data[:, i:i + hop], format="fltp",
+                                               layout="stereo" if data.shape[0] > 1 else "mono")
+            frame.sample_rate = sr
+            frame.pts = i
+            for p in aout.encode(frame):
+                dst.mux(p)
+        for p in aout.encode(None):
+            dst.mux(p)
+    return had_audio
+
+
+def run(job: dict, send, go, cancel) -> dict:
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from hunyuanvideo_foley.utils.model_utils import denoise_process
+
+    video = job["video"]
+    seconds = video_seconds(video)
+    if seconds < MIN_S:
+        raise ValueError("too_short")
+    spans = windows(seconds)
+    steps = int(job.get("steps", 50))
+    total_steps = steps * len(spans)
+    done_steps = [0]
+
+    def on_step():
+        done_steps[0] += 1
+        send(("progress", round(done_steps[0] / total_steps, 3)))
+
+    send(("stage", "load_model"))
+    t0 = time.monotonic()
+    device = _device()
+    model, cfg = load_models(job["paths"], device)
+    load_s = time.monotonic() - t0
+    model.foley_model = _Stepper(model.foley_model, go, cancel, on_step)
+    if job.get("seed") is not None:
+        torch.manual_seed(int(job["seed"]))
+
+    pieces, starts = [], []
+    t1 = time.monotonic()
+    for k, (start, length) in enumerate(spans):
+        send(("stage", f"window {k + 1}/{len(spans)}" if len(spans) > 1 else "generate"))
+        visual, texts, audio_len = encode_window(video, start, length, job.get("prompt", ""), model, cfg)
+        audio, sr = denoise_process(visual, texts, audio_len, model, cfg,
+                                    guidance_scale=float(job.get("guidance", 4.5)),
+                                    num_inference_steps=steps)
+        pieces.append(audio[0].float().cpu().numpy())
+        starts.append(start)
+    audio = join(pieces, starts, seconds, sr)
+    gen_s = time.monotonic() - t1
+
+    send(("stage", "write"))
+    result = {"duration": round(seconds, 2), "windows": len(spans), "steps": steps,
+              "load_seconds": round(load_s, 1), "generate_seconds": round(gen_s, 1),
+              "device": device.type, "sample_rate": sr}
+    if job.get("audio_out"):
+        sf.write(job["audio_out"], audio.T, sr)
+        result["audio"] = job["audio_out"]
+    if job.get("video_out"):
+        result["replaced_audio"] = mux(video, audio, sr, job["video_out"])
+        result["output"] = job["video_out"]
+    else:
+        result["output"] = job.get("audio_out", "")
+    return result
+
+
+def _serve(conn, job, go, cancel) -> None:
+    """Process entry point (spawned by ``core/foley.py``)."""
+    def send(event):
+        try:
+            conn.send(event)
+        except (BrokenPipeError, OSError):
+            raise _Cancelled()
+    try:
+        _prepare_imports()
+        send(("done", run(job, send, go, cancel)))
+    except _Cancelled:
+        try:
+            send(("cancelled",))
+        except _Cancelled:
+            pass
+    except Exception as exc:                                # noqa: BLE001 - reported to the parent
+        code = str(exc) if str(exc) in ("too_short",) else "foley:failed"
+        try:
+            send(("error", code, f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=4)}"[-1500:]))
+        except _Cancelled:
+            pass
+    finally:
+        conn.close()

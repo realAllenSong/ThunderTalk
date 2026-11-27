@@ -34,7 +34,9 @@ def add_parsers(sub, vo):
     mods = sub.add_parser("models", help="ASR, translation, TTS and music setup")
     mods.add_argument("action", choices=("list", "download", "activate"))
     mods.add_argument("id", nargs="?")
-    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music"))
+    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley"))
+    mods.add_argument("--accept-license", action="store_true",
+                      help="accept the model's licence (required for hunyuanvideo-foley)")
     mods.add_argument("--planner", action="store_true", help="include optional music planner")
 
 
@@ -164,6 +166,10 @@ def catalog():
         entries.append(dict(id=m.info.id, name=m.info.name, kind="music", ready=not music.missing(m, False),
                             compatible=bool(tier and m.info.id in tier.models),
                             size_mb=m.info.size_mb))
+    from thundertalk.core import foley
+    entries.append(dict(id=foley.ID, name=foley.INFO.name, kind="foley", ready=foley.ready(),
+                        compatible=music_process.total_memory_mb() >= 24 * 1024, size_mb=foley.INFO.size_mb,
+                        license=foley.LICENSE_URL))
     return entries
 
 
@@ -180,7 +186,12 @@ def cmd_models(a, out):
         raise CliError("unsupported", "This model is not supported on this machine")
     if a.action == "download":
         out.stage("download")
-        if kind in ("asr", "translation"):
+        if kind == "foley":
+            from thundertalk.core import foley
+            if not a.accept_license:
+                raise CliError("license_required", foley.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
+            foley.download(progress=progress(out))
+        elif kind in ("asr", "translation"):
             info = next(m for m in models.BUILTIN_MODELS if m.id == a.id)
             if not info.built_in:
                 models.download_model(info, progress_cb=progress(out))
@@ -193,6 +204,8 @@ def cmd_models(a, out):
     if not row["ready"]:
         raise CliError("no_model", f"Download {a.id} first")
     settings = _settings()
+    if kind == "foley":
+        return dict(id=a.id, kind=kind, action="activate", active=True)        # one model, nothing to choose
     key = {"asr": "active_model_id", "translation": "translation_target", "tts": "studio_engine", "music": "compose_model"}[kind]
     if kind == "translation":
         # Translation has one fixed model, its language/mode are independent.

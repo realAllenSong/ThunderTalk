@@ -162,8 +162,9 @@ def download_backend(info: BackendInfo, progress: Optional[Callable[[int, str], 
     for c in info.components:
         if c not in COMPONENTS:
             raise ValueError(c)
-    # Installing the music component also installs torch; plain torch keeps the old call shape.
-    kw = {"component": "music"} if "music" in info.components else {}
+    # A named component (music, foley) also installs torch; plain torch keeps the old call shape.
+    extra = [c for c in info.components if c != "torch"]
+    kw = {"component": extra[0]} if extra else {}
     component_mb = size_mb(**kw) if info.components and needed(**kw) else 0
     total = max(1, sum(d.size_mb for d in info.downloads) + component_mb)
     pending_mb = component_mb + sum(_pending_size_mb(d) for d in info.downloads if not download_ready(d))
@@ -283,7 +284,7 @@ def _download_hf_dir(d: Download, cb, cancel) -> None:
     target.mkdir(parents=True, exist_ok=True)
     fetched = target / (_hf_dir_marker(d) + ".fetched")
     if not d.convert_bf16 or not fetched.is_file():
-        models._hf_snapshot(d.source, target, list(d.allow), None, cb, cancel)
+        models._hf_snapshot(d.source, target, list(d.allow), None, cb, cancel, revision=d.revision or None)
         if d.convert_bf16:
             fetched.write_text(d.source)
     if d.convert_bf16:

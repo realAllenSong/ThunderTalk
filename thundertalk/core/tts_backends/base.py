@@ -24,6 +24,7 @@ class Download:
     allow: tuple[str, ...] = () # hf-dir globs (required there); hf: extra globs to fetch. Never code (*.py)
     required: tuple[str, ...] = ()  # hf: files the backend needs; complete only when all exist
     convert_bf16: bool = False  # convert downloaded safetensors once, before publishing readiness
+    revision: str = ""          # hf-dir: commit to fetch (pinned); empty = the repo's main
 
 
 @dataclass(frozen=True)

@@ -133,6 +133,18 @@ def subtitle_video(video_path: str, output_path: str, subtitles: str | None = No
 
 
 @_tool
+def add_sound_to_video(video_path: str, output_path: str, prompt: str | None = None,
+                       audio_path: str | None = None, steps: int = 50) -> str:
+    """Generate sound effects for a (silent) video, in sync with the picture / 自动配音效
+    (HunyuanVideo-Foley). output_path .mp4/.mov writes the video with the new sound (original
+    sound replaced); .wav writes the sound only. prompt (English) steers it. About 12 s of
+    work per second of video. Needs `models download hunyuanvideo-foley --accept-license`
+    (~15 GB; ask the user first: Tencent licence, not valid in the EU/UK/South Korea)."""
+    args = _options(["foley", video_path], out=output_path, prompt=prompt, audio_out=audio_path)
+    return _compact(_cli(*args, "--steps", str(int(steps)), timeout=7200))
+
+
+@_tool
 def translate_local(output_path: str, target: str, input_path: str | None = None,
                     text: str | None = None, text_file: str | None = None,
                     source_language: str | None = None) -> str:
@@ -271,7 +283,7 @@ def local_status() -> str:
 
 
 _HEADLESS = ("transcribe", "notes", "burn", "translate", "compose", "speak", "voices",
-             "history", "models", "status", "cloud", "eval", "jobs")
+             "history", "models", "status", "cloud", "eval", "jobs", "foley")
 
 
 @_tool
