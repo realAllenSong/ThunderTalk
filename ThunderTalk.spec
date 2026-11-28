@@ -87,6 +87,12 @@ custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
 custom_datas += [(str(_f), str(_f.parent)) for _f in sorted(Path("thundertalk/core/foley_shims").rglob("*"))
                  if _f.is_file() and "__pycache__" not in _f.parts and not _f.name.startswith(".")]
 hidden_imports += ["thundertalk.core.foley", "thundertalk.core.foley_worker", "thundertalk.cli_foley"]
+# Sound effects: Stable Audio 3 on MLX (adapted from mlx-audio, MIT; its licence text ships beside it).
+hidden_imports += ["thundertalk.core.sfx", "thundertalk.core.sfx_worker", "thundertalk.cli_sfx",
+                   "thundertalk.core.stable_audio_3", "thundertalk.core.stable_audio_3.model",
+                   "thundertalk.core.stable_audio_3.dit", "thundertalk.core.stable_audio_3.same",
+                   "thundertalk.core.stable_audio_3.t5gemma"]
+custom_datas += [('thundertalk/core/stable_audio_3/LICENSE-mlx-audio', 'thundertalk/core/stable_audio_3')]
 # The upstream foley code imports PIL modules ThunderTalk itself never does (ImageEnhance, ImageStat).
 hidden_imports += collect_submodules("PIL")
 for _file in _stdlib.rglob("*.py"):

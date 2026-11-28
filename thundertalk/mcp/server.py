@@ -137,11 +137,23 @@ def add_sound_to_video(video_path: str, output_path: str, prompt: str | None = N
                        audio_path: str | None = None, steps: int = 50) -> str:
     """Generate sound effects for a (silent) video, in sync with the picture / 自动配音效
     (HunyuanVideo-Foley). output_path .mp4/.mov writes the video with the new sound (original
-    sound replaced); .wav writes the sound only. prompt (English) steers it. About 12 s of
+    sound replaced); .wav writes the sound only. prompt (English) steers it. About 8 s of
     work per second of video. Needs `models download hunyuanvideo-foley --accept-license`
     (~15 GB; ask the user first: Tencent licence, not valid in the EU/UK/South Korea)."""
     args = _options(["foley", video_path], out=output_path, prompt=prompt, audio_out=audio_path)
     return _compact(_cli(*args, "--steps", str(int(steps)), timeout=7200))
+
+
+@_tool
+def make_sound_effect(prompt: str, output_path: str, seconds: float = 3.0, variants: int = 1,
+                      seed: int | None = None) -> str:
+    """Generate a sound effect from a short English description / 生成音效 (Stable Audio 3):
+    whooshes, dings, clicks, crowds, rain. output_path .wav; variants>1 writes name-1.wav …
+    to choose from. About 0.3 s per take, up to 30 s long. Needs `models download
+    stable-audio-3-sfx --accept-license` (~3.4 GB; ask the user first: Stability AI
+    Community License, free under US$1M revenue, commercial use must be registered)."""
+    args = _options(["sfx", prompt], out=output_path, seed=seed)
+    return _compact(_cli(*args, "--seconds", str(float(seconds)), "--variants", str(int(variants)), timeout=900))
 
 
 @_tool
@@ -283,7 +295,7 @@ def local_status() -> str:
 
 
 _HEADLESS = ("transcribe", "notes", "burn", "translate", "compose", "speak", "voices",
-             "history", "models", "status", "cloud", "eval", "jobs", "foley")
+             "history", "models", "status", "cloud", "eval", "jobs", "foley", "sfx")
 
 
 @_tool

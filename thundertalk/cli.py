@@ -136,6 +136,8 @@ def _parser() -> argparse.ArgumentParser:
     add_batch(sub)
     from thundertalk.cli_foley import add_parser as add_foley
     add_foley(sub)
+    from thundertalk.cli_sfx import add_parser as add_sfx
+    add_sfx(sub)
     from thundertalk.cli_cloud import add_parser as add_cloud
     add_cloud(sub)
     se = sub.add_parser("serve", help="local speech API: streaming recognition (WebSocket) + speech (HTTP)")
@@ -663,7 +665,7 @@ def cmd_status(_a, out: _Out) -> dict:
     return {
         "version": thundertalk.__version__, "cli_version": 3,
         "capabilities": ["transcribe", "batch", "notes", "burn", "translate", "speak", "voices", "compose", "history", "models",
-                         "cloud", "jobs", "service", "serve", "foley"],
+                         "cloud", "jobs", "service", "serve", "foley", "sfx"],
         "service": service.available() is not None,
         "asr": {"downloaded": downloaded, "dictation_model": settings.get("active_model_id") or "",
                 "auto": resolve_asr("auto", settings) if downloaded else "",
@@ -778,13 +780,13 @@ def _absolute(ns: argparse.Namespace) -> dict:
 
 def _handler(command: str):
     if command not in (*COMMANDS, "notes", "burn", "translate", "history", "models", "compose", "cloud", "eval",
-                       "batch", "foley"):
+                       "batch", "foley", "sfx"):
         raise CliError("bad_args", "Missing command: transcribe, speak, voices or status")
     handler = COMMANDS.get(command)
     if handler is None:
-        from thundertalk import cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_studio
+        from thundertalk import cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_sfx, cli_studio
         module = (cli_music if command == "compose" else cli_cloud if command == "cloud"
-                  else cli_foley if command == "foley"
+                  else cli_foley if command == "foley" else cli_sfx if command == "sfx"
                   else cli_eval if command == "eval" else cli_batch if command == "batch"
                   else cli_studio if command in ("notes", "burn", "translate") else cli_library)
         handler = getattr(module, "cmd_" + command)

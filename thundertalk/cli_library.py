@@ -34,9 +34,9 @@ def add_parsers(sub, vo):
     mods = sub.add_parser("models", help="ASR, translation, TTS and music setup")
     mods.add_argument("action", choices=("list", "download", "activate"))
     mods.add_argument("id", nargs="?")
-    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley"))
+    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx"))
     mods.add_argument("--accept-license", action="store_true",
-                      help="accept the model's licence (required for hunyuanvideo-foley)")
+                      help="accept the model's licence (required for hunyuanvideo-foley and stable-audio-3-sfx)")
     mods.add_argument("--planner", action="store_true", help="include optional music planner")
 
 
@@ -170,6 +170,9 @@ def catalog():
     entries.append(dict(id=foley.ID, name=foley.INFO.name, kind="foley", ready=foley.ready(),
                         compatible=music_process.total_memory_mb() >= 24 * 1024, size_mb=foley.INFO.size_mb,
                         license=foley.LICENSE_URL))
+    from thundertalk.core import sfx
+    entries.append(dict(id=sfx.ID, name=sfx.INFO.name, kind="sfx", ready=sfx.ready(), compatible=True,
+                        size_mb=sfx.INFO.size_mb, license=sfx.LICENSE_URL))
     return entries
 
 
@@ -191,6 +194,11 @@ def cmd_models(a, out):
             if not a.accept_license:
                 raise CliError("license_required", foley.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
             foley.download(progress=progress(out))
+        elif kind == "sfx":
+            from thundertalk.core import sfx
+            if not a.accept_license:
+                raise CliError("license_required", sfx.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
+            sfx.download(progress=progress(out))
         elif kind in ("asr", "translation"):
             info = next(m for m in models.BUILTIN_MODELS if m.id == a.id)
             if not info.built_in:
@@ -204,7 +212,7 @@ def cmd_models(a, out):
     if not row["ready"]:
         raise CliError("no_model", f"Download {a.id} first")
     settings = _settings()
-    if kind == "foley":
+    if kind in ("foley", "sfx"):
         return dict(id=a.id, kind=kind, action="activate", active=True)        # one model, nothing to choose
     key = {"asr": "active_model_id", "translation": "translation_target", "tts": "studio_engine", "music": "compose_model"}[kind]
     if kind == "translation":
