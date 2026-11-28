@@ -171,8 +171,11 @@ def catalog():
                         compatible=music_process.total_memory_mb() >= 24 * 1024, size_mb=foley.INFO.size_mb,
                         license=foley.LICENSE_URL))
     from thundertalk.core import sfx
-    entries.append(dict(id=sfx.ID, name=sfx.INFO.name, kind="sfx", ready=sfx.ready(), compatible=True,
+    entries.append(dict(id=sfx.ID, name=sfx.INFO.name, kind="sfx", ready=sfx.ready(sfx.ID), compatible=True,
                         size_mb=sfx.INFO.size_mb, license=sfx.LICENSE_URL))
+    entries.append(dict(id=sfx.MOSS_ID, name=sfx.MOSS_INFO.name, kind="sfx", ready=sfx.ready(sfx.MOSS_ID),
+                        compatible=music_process.total_memory_mb() >= 16 * 1024, size_mb=sfx.MOSS_INFO.size_mb,
+                        license="Apache-2.0"))
     return entries
 
 
@@ -196,9 +199,9 @@ def cmd_models(a, out):
             foley.download(progress=progress(out))
         elif kind == "sfx":
             from thundertalk.core import sfx
-            if not a.accept_license:
+            if a.id in sfx.NEEDS_LICENSE and not a.accept_license:
                 raise CliError("license_required", sfx.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
-            sfx.download(progress=progress(out))
+            sfx.download(a.id, progress=progress(out))
         elif kind in ("asr", "translation"):
             info = next(m for m in models.BUILTIN_MODELS if m.id == a.id)
             if not info.built_in:

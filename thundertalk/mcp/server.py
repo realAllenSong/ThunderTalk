@@ -146,13 +146,15 @@ def add_sound_to_video(video_path: str, output_path: str, prompt: str | None = N
 
 @_tool
 def make_sound_effect(prompt: str, output_path: str, seconds: float = 3.0, variants: int = 1,
-                      seed: int | None = None) -> str:
-    """Generate a sound effect from a short English description / 生成音效 (Stable Audio 3):
+                      seed: int | None = None, engine: str = "auto") -> str:
+    """Generate a sound effect from a short English description / 生成音效:
     whooshes, dings, clicks, crowds, rain. output_path .wav; variants>1 writes name-1.wav …
-    to choose from. About 0.3 s per take, up to 30 s long. Needs `models download
-    stable-audio-3-sfx --accept-license` (~3.4 GB; ask the user first: Stability AI
-    Community License, free under US$1M revenue, commercial use must be registered)."""
-    args = _options(["sfx", prompt], out=output_path, seed=seed)
+    to choose from; up to 30 s long. engine: "fast" (Stable Audio 3, ~0.3 s a take; needs
+    `models download stable-audio-3-sfx --accept-license`, ~3.4 GB; ask the user first:
+    Stability AI Community License, free under US$1M revenue, register commercial use),
+    "best" (MOSS-SoundEffect, closer to the prompt, ~1 min a take; `models download moss-sfx`,
+    ~6.4 GB, Apache-2.0), or "auto" (fast when downloaded)."""
+    args = _options(["sfx", prompt], out=output_path, seed=seed, engine=engine)
     return _compact(_cli(*args, "--seconds", str(float(seconds)), "--variants", str(int(variants)), timeout=900))
 
 

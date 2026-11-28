@@ -1,4 +1,9 @@
-"""Sound effects from a text prompt: Stable Audio 3 small-sfx (Stability AI) on MLX.
+"""Sound effects from a text prompt, two engines on MLX:
+
+* ``stable-audio-3-sfx`` (fast): Stable Audio 3 small-sfx, Stability AI. ~0.3 s a take.
+* ``moss-sfx`` (best): MOSS-SoundEffect v2.0, OpenMOSS (Fudan), Apache-2.0. Follows the
+  prompt more closely (CLAP 0.40 vs 0.33 on our 10 test prompts) at ~45-60 s a take
+  (30 steps; 100 steps took ~154 s for the same quality score within 2 %).
 
 "a glass shatters on a tile floor" → a few seconds of 44.1 kHz stereo sound.
 Opt-in Studio/CLI feature: nothing is downloaded until the user asks (~3.4 GB,
@@ -37,7 +42,7 @@ LICENSE_NOTE = {
            "生成的内容不得用于训练其他生成模型。其文本编码器适用 Gemma 使用条款。下载即表示你接受以上条款。"),
 }
 MAX_SECONDS, DEFAULT_SECONDS = 30.0, 3.0
-MAX_VARIANTS, DEFAULT_STEPS, MAX_STEPS = 8, 8, 50
+MAX_VARIANTS, DEFAULT_STEPS, MAX_STEPS = 8, 8, 100
 RAM_NEED_MB = 3500                 # peak 3.0 GB measured, plus room for a long clip's decode
 
 INFO = BackendInfo(
@@ -54,30 +59,67 @@ INFO = BackendInfo(
 )
 
 
+MOSS_ID = "moss-sfx"
+MOSS_REPO = "mlx-community/MOSS-SoundEffect-v2.0-4bit"
+MOSS_REVISION = "51d53e8b51bb5f7eff1ac28ca6faf8d14557dfcb"
+MOSS_DIR = "moss-soundeffect-v2-4bit"
+MOSS_STEPS = 30                    # within 2 % of 100 steps on prompt match and quality, 3x faster
+MOSS_RAM_NEED_MB = 9500            # text encoder (released after the prompt) + DiT + VAE; 9.1 GB peak measured
+
+MOSS_INFO = BackendInfo(
+    id=MOSS_ID, name="MOSS-SoundEffect v2 (sound effects, best)",
+    blurb_en="Sound effects that follow the description closely; slower (OpenMOSS, Apache-2.0).",
+    blurb_zh="更贴合描述的音效，速度较慢（复旦 OpenMOSS，Apache-2.0）。",
+    languages=(), supports_presets=False, supports_clone=False, needs_gpu=True,
+    downloads=(
+        Download("hf-dir", MOSS_REPO, dest=MOSS_DIR, size_mb=6430, revision=MOSS_REVISION,
+                 allow=("model_index.json", "mlx/dit.safetensors", "mlx/vae.safetensors",
+                        "text_encoder/config.json", "text_encoder/generation_config.json",
+                        "text_encoder/model-*.safetensors", "text_encoder/model.safetensors.index.json",
+                        "tokenizer/merges.txt", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
+                        "tokenizer/vocab.json", "scheduler/scheduler_config.json", "transformer/config.json",
+                        "vae/config.json")),
+    ),
+)
+ENGINES = {ID: INFO, MOSS_ID: MOSS_INFO}
+ALIASES = {"fast": ID, "best": MOSS_ID}
+NEEDS_LICENSE = (ID,)              # MOSS is Apache-2.0: nothing to accept
+
+
 class SfxError(RuntimeError):
     def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(code if not detail else f"{code}: {detail}")
         self.code, self.detail = code, detail
 
 
-def folder() -> Path:
+def folder(engine: str = ID) -> Path:
     from thundertalk.core import models
-    return models.get_models_dir() / DIR
+    return models.get_models_dir() / (DIR if engine == ID else MOSS_DIR)
 
 
-def missing() -> list[Download]:
+def missing(engine: str = ID) -> list[Download]:
     from thundertalk.core import speech
-    return [d for d in INFO.downloads if not speech.download_ready(d)]
+    return [d for d in ENGINES[engine].downloads if not speech.download_ready(d)]
 
 
-def ready() -> bool:
-    return not missing()
+def ready(engine: str = ID) -> bool:
+    return not missing(engine)
 
 
-def download(progress: Optional[Callable[[int, str], None]] = None,
+def resolve(engine: str = "auto") -> str:
+    """``auto``: the fast engine if downloaded, else the best one, else the fast one (to name in errors)."""
+    engine = ALIASES.get(engine, engine)
+    if engine == "auto":
+        return ID if ready(ID) else MOSS_ID if ready(MOSS_ID) else ID
+    if engine not in ENGINES:
+        raise SfxError("bad_args", f"engine must be fast, best, {ID} or {MOSS_ID}")
+    return engine
+
+
+def download(engine: str = ID, progress: Optional[Callable[[int, str], None]] = None,
              cancel: Optional[threading.Event] = None) -> None:
     from thundertalk.core import speech
-    speech.download_backend(INFO, progress=progress, cancel=cancel)
+    speech.download_backend(ENGINES[engine], progress=progress, cancel=cancel)
 
 
 def output_paths(out: str, variants: int) -> list[str]:
@@ -89,15 +131,17 @@ def output_paths(out: str, variants: int) -> list[str]:
 
 
 def generate(prompt: str, out: str, *, seconds: float = DEFAULT_SECONDS, variants: int = 1,
-             steps: int = DEFAULT_STEPS, seed: Optional[int] = None,
+             steps: Optional[int] = None, seed: Optional[int] = None, engine: str = "auto",
              on_event: Callable[[tuple], None] = lambda e: None,
              cancel: Optional[threading.Event] = None) -> dict:
     """Run one job in the worker process; returns its result dict.
     Raises ``SfxError`` (``no_model``, ``bad_args``, ``sfx:memory:<pct>``, ``sfx:memory_low:<pct>``,
     ``sfx:stalled``, ``sfx:failed``, ``cancelled``, ``worker_stopped``)."""
     from thundertalk.core import music_process
-    if not ready():
-        raise SfxError("no_model", "Download Stable Audio 3 first")
+    engine = resolve(engine)
+    if not ready(engine):
+        raise SfxError("no_model", f"Download {ENGINES[engine].name} first ({engine})")
+    steps = (DEFAULT_STEPS if engine == ID else MOSS_STEPS) if steps is None else steps
     if not prompt.strip():
         raise SfxError("bad_args", "Describe the sound")
     if not 0 < seconds <= MAX_SECONDS:
@@ -106,8 +150,9 @@ def generate(prompt: str, out: str, *, seconds: float = DEFAULT_SECONDS, variant
         raise SfxError("bad_args", f"variants must be 1–{MAX_VARIANTS}")
     if not 1 <= steps <= MAX_STEPS:
         raise SfxError("bad_args", f"steps must be 1–{MAX_STEPS}")
-    job = {"prompt": prompt.strip(), "seconds": float(seconds), "steps": int(steps), "seed": seed,
-           "folder": str(folder()), "outputs": output_paths(str(Path(out).expanduser().resolve()), variants)}
+    job = {"engine": engine, "prompt": prompt.strip(), "seconds": float(seconds), "steps": int(steps),
+           "seed": seed, "folder": str(folder(engine)),
+           "outputs": output_paths(str(Path(out).expanduser().resolve()), variants)}
     result: dict = {}
 
     def relay(event):
@@ -116,11 +161,13 @@ def generate(prompt: str, out: str, *, seconds: float = DEFAULT_SECONDS, variant
         else:
             on_event(event)
     try:
-        status = SfxProcess().run(job, relay, cancel or threading.Event(), ram_need_mb=RAM_NEED_MB)
+        status = SfxProcess().run(job, relay, cancel or threading.Event(),
+                                  ram_need_mb=RAM_NEED_MB if engine == ID else MOSS_RAM_NEED_MB)
     except music_process.MusicError as exc:
         raise SfxError(exc.code.replace("music:", "sfx:", 1), exc.detail) from None
     if status == "cancelled":
         raise SfxError("cancelled", "Cancelled")
+    result["engine"] = engine
     return result
 
 

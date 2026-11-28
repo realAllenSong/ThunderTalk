@@ -93,6 +93,10 @@ hidden_imports += ["thundertalk.core.sfx", "thundertalk.core.sfx_worker", "thund
                    "thundertalk.core.stable_audio_3.dit", "thundertalk.core.stable_audio_3.same",
                    "thundertalk.core.stable_audio_3.t5gemma"]
 custom_datas += [('thundertalk/core/stable_audio_3/LICENSE-mlx-audio', 'thundertalk/core/stable_audio_3')]
+# Sound effects, best engine: MOSS-SoundEffect on MLX (adapted from moss-sfx-mlx, Apache-2.0).
+hidden_imports += collect_submodules("thundertalk.core.moss_sfx")
+custom_datas += [('thundertalk/core/moss_sfx/LICENSE', 'thundertalk/core/moss_sfx'),
+                 ('thundertalk/core/moss_sfx/NOTICE', 'thundertalk/core/moss_sfx')]
 # The upstream foley code imports PIL modules ThunderTalk itself never does (ImageEnhance, ImageStat).
 hidden_imports += collect_submodules("PIL")
 for _file in _stdlib.rglob("*.py"):

@@ -1,0 +1,7 @@
+MOSS-SoundEffect MLX inference code, adapted from moss-sfx-mlx 0.1.0
+(https://github.com/xocialize/moss-soundeffect-mlx), Apache License 2.0 (LICENSE).
+The model is MOSS-SoundEffect v2.0 by the OpenMOSS team (Fudan University), Apache License 2.0.
+
+Changes for ThunderTalk (2026-11-28): every file carries this notice; ftfy is optional; the
+text encoder can be released after the prompts are encoded; only the kept seconds (plus a
+1 s margin) are decoded by the VAE; a per-step callback was added.

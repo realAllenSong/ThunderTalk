@@ -17,7 +17,7 @@ def test_one_take_keeps_the_name_and_several_are_numbered(tmp_path):
     (dict(steps=0), "bad_args"),
 ])
 def test_bad_arguments_are_refused_before_any_process_starts(monkeypatch, tmp_path, kw, code):
-    monkeypatch.setattr(sfx, "ready", lambda: True)
+    monkeypatch.setattr(sfx, "ready", lambda *a: True)
     monkeypatch.setattr(sfx, "SfxProcess", lambda: pytest.fail("no process for bad arguments"))
     args = dict(prompt="a door slams", seconds=2.0, variants=1, steps=8) | kw
     with pytest.raises(sfx.SfxError) as e:
@@ -26,7 +26,7 @@ def test_bad_arguments_are_refused_before_any_process_starts(monkeypatch, tmp_pa
 
 
 def test_without_the_model_it_says_what_to_download(monkeypatch, tmp_path):
-    monkeypatch.setattr(sfx, "ready", lambda: False)
+    monkeypatch.setattr(sfx, "ready", lambda *a: False)
     with pytest.raises(sfx.SfxError) as e:
         sfx.generate("a door slams", str(tmp_path / "x.wav"))
     assert e.value.code == "no_model"
@@ -34,7 +34,7 @@ def test_without_the_model_it_says_what_to_download(monkeypatch, tmp_path):
 
 def test_the_job_carries_every_output_and_memory_errors_are_renamed(monkeypatch, tmp_path):
     from thundertalk.core import music_process
-    monkeypatch.setattr(sfx, "ready", lambda: True)
+    monkeypatch.setattr(sfx, "ready", lambda *a: True)
     seen = {}
 
     class Fake:
@@ -70,17 +70,17 @@ def test_download_needs_the_licence_accepted(monkeypatch):
     monkeypatch.setattr(cli_library, "catalog", lambda: [dict(id=sfx.ID, name="x", kind="sfx", ready=False,
                                                                 compatible=True, size_mb=1)])
     called = []
-    monkeypatch.setattr(sfx, "download", lambda **kw: called.append(1))
+    monkeypatch.setattr(sfx, "download", lambda *a, **kw: called.append(a))
     rc, events = _run(["models", "download", sfx.ID])
     assert rc == 1 and events[-1]["code"] == "license_required" and "Stability AI" in events[-1]["error"]
     rc, events = _run(["models", "download", sfx.ID, "--accept-license"])
-    assert rc == 0 and called == [1]
+    assert rc == 0 and called == [(sfx.ID,)]
 
 
 def test_cli_refuses_a_non_wav_output_and_a_missing_model(monkeypatch, tmp_path):
     rc, events = _run(["sfx", "a door slams", "--out", str(tmp_path / "x.mp3")])
     assert rc == 1 and events[-1]["code"] == "bad_args"
-    monkeypatch.setattr(sfx, "ready", lambda: False)
+    monkeypatch.setattr(sfx, "ready", lambda *a: False)
     rc, events = _run(["sfx", "a door slams", "--out", str(tmp_path / "x.wav")])
     assert rc == 1 and events[-1]["code"] == "no_model" and "stable-audio-3-sfx" in events[-1]["error"]
 
@@ -130,3 +130,75 @@ def test_worker_writes_one_file_per_take_with_consecutive_seeds(monkeypatch, tmp
     with pytest.raises(sfx_worker._Cancelled):
         sfx_worker.run({"folder": "x", "prompt": "p", "seconds": 0.5, "steps": 8, "seed": 5, "outputs": outs},
                        events.append, go, cancel)
+
+
+def test_auto_prefers_the_fast_engine_and_aliases_resolve(monkeypatch):
+    have = set()
+    monkeypatch.setattr(sfx, "ready", lambda e=sfx.ID: e in have)
+    assert sfx.resolve("auto") == sfx.ID                     # nothing downloaded: name the fast one
+    have.add(sfx.MOSS_ID)
+    assert sfx.resolve("auto") == sfx.MOSS_ID
+    have.add(sfx.ID)
+    assert sfx.resolve("auto") == sfx.ID
+    assert sfx.resolve("best") == sfx.MOSS_ID and sfx.resolve("fast") == sfx.ID
+    with pytest.raises(sfx.SfxError):
+        sfx.resolve("loud")
+
+
+def test_moss_needs_no_licence_and_gets_its_own_defaults(monkeypatch, tmp_path):
+    from thundertalk import cli_library
+    monkeypatch.setattr(cli_library, "catalog", lambda: [dict(id=sfx.MOSS_ID, name="x", kind="sfx", ready=False,
+                                                                compatible=True, size_mb=1)])
+    called = []
+    monkeypatch.setattr(sfx, "download", lambda *a, **kw: called.append(a))
+    rc, _ = _run(["models", "download", sfx.MOSS_ID])
+    assert rc == 0 and called == [(sfx.MOSS_ID,)]
+    monkeypatch.setattr(sfx, "ready", lambda *a: True)
+    seen = {}
+
+    class Fake:
+        def run(self, job, relay, cancel, ram_need_mb):
+            seen.update(job=job, ram=ram_need_mb)
+            return "done"
+    monkeypatch.setattr(sfx, "SfxProcess", Fake)
+    sfx.generate("a door slams", str(tmp_path / "d.wav"), engine="best")
+    assert seen["job"]["steps"] == sfx.MOSS_STEPS and seen["ram"] == sfx.MOSS_RAM_NEED_MB
+    assert seen["job"]["folder"].endswith(sfx.MOSS_DIR)
+
+
+def test_worker_runs_moss_and_drops_the_text_encoder_after_the_first_encoding(monkeypatch, tmp_path):
+    import sys
+    import threading
+    import types
+
+    import numpy as np
+    from thundertalk.core import sfx_worker
+    released = []
+
+    class Engine:
+        release_text_encoder = False
+
+    class Pipe:
+        sample_rate = 48000
+        engine = Engine()
+
+        def __call__(self, prompt, seconds, num_inference_steps, cfg_scale, seed, progress_bar_cmd, on_step):
+            released.append(self.engine.release_text_encoder)
+            for i in range(num_inference_steps):
+                on_step(i)
+            return np.zeros((1, 1, int(seconds * 48000)), np.float32)
+
+        @classmethod
+        def from_pretrained(cls, folder):
+            return cls()
+    fake = types.ModuleType("thundertalk.core.moss_sfx.pipeline_mlx")
+    fake.MossSoundEffectPipeline = Pipe
+    monkeypatch.setitem(sys.modules, "thundertalk.core.moss_sfx.pipeline_mlx", fake)
+    go, cancel = threading.Event(), threading.Event()
+    go.set()
+    events = []
+    outs = [str(tmp_path / f"m-{i}.wav") for i in (1, 2, 3)]
+    r = sfx_worker.run({"engine": "moss-sfx", "folder": "x", "prompt": "p", "seconds": 0.5, "steps": 4, "seed": 1,
+                        "outputs": outs}, events.append, go, cancel)
+    assert released == [True, True, True] and r["sample_rate"] == 48000 and r["channels"] == 1
+    assert [e for e in events if e[0] == "progress"][-1] == ("progress", 1.0)

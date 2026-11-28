@@ -1,7 +1,7 @@
 """Sound-effect worker process (spawned by ``core/sfx.py``).
 
-Loads Stable Audio 3 on MLX, writes one .wav per take (each take a different
-seed), and exits so the memory goes back to macOS.
+Loads the chosen engine on MLX (Stable Audio 3, or MOSS-SoundEffect), writes one
+.wav per take (each take a different seed), and exits so the memory goes back to macOS.
 """
 from __future__ import annotations
 
@@ -26,30 +26,56 @@ def run(job: dict, send, go, cancel) -> dict:
     import random
 
     import mlx.core as mx
+    import numpy as np
     import soundfile as sf
-    from thundertalk.core.stable_audio_3 import load
 
+    mx.set_cache_limit(512 << 20)
     send(("stage", "load_model"))
     t = time.monotonic()
     _gate(go, cancel)
-    model = load(job["folder"])
+    moss = job.get("engine") == "moss-sfx"
+    if moss:
+        from thundertalk.core.moss_sfx.pipeline_mlx import MossSoundEffectPipeline
+        model = MossSoundEffectPipeline.from_pretrained(job["folder"])
+        sample_rate, channels = model.sample_rate, 1
+    else:
+        from thundertalk.core.stable_audio_3 import load
+        model = load(job["folder"])
+        sample_rate, channels = model.sample_rate, 2
     load_s = time.monotonic() - t
     base = job.get("seed")
     base = random.randrange(1 << 30) if base is None else int(base)
-    outputs, seeds = job["outputs"], []
+    outputs, seeds, steps = job["outputs"], [], job["steps"]
+    total = len(outputs) * (steps if moss else 1)
+    done = [0]
+
+    def step(_i):
+        done[0] += 1
+        send(("progress", round(done[0] / total, 3)))
+        _gate(go, cancel)
+
     send(("stage", "generate"))
     t = time.monotonic()
     for i, path in enumerate(outputs):
         _gate(go, cancel)
         seed = base + i
-        audio = model.generate(job["prompt"], duration=job["seconds"], steps=job["steps"], seed=seed)
-        sf.write(path, audio, model.sample_rate)
+        if moss:
+            # every take shares the prompt's encoding, so the 4 GB text encoder goes after the first
+            model.engine.release_text_encoder = True
+            audio = np.array(model(prompt=job["prompt"], seconds=job["seconds"], num_inference_steps=steps,
+                                   cfg_scale=4.0, seed=seed, progress_bar_cmd=lambda x: x,
+                                   on_step=step)).reshape(-1).astype(np.float32)
+        else:
+            audio = model.generate(job["prompt"], duration=job["seconds"], steps=steps, seed=seed)
+            step(0)
+        sf.write(path, audio, sample_rate)
         seeds.append(seed)
-        send(("progress", round((i + 1) / len(outputs), 3)))
+        mx.clear_cache()
     gen_s = time.monotonic() - t
-    return {"outputs": outputs, "seeds": seeds, "seconds": job["seconds"], "sample_rate": model.sample_rate,
-            "channels": 2, "load_seconds": round(load_s, 2), "generate_seconds": round(gen_s, 2),
-            "peak_memory_gb": round(mx.get_peak_memory() / 1e9, 2), "output": outputs[0]}
+    return {"outputs": outputs, "seeds": seeds, "seconds": job["seconds"], "sample_rate": sample_rate,
+            "channels": channels, "steps": steps, "load_seconds": round(load_s, 2),
+            "generate_seconds": round(gen_s, 2), "peak_memory_gb": round(mx.get_peak_memory() / 1e9, 2),
+            "output": outputs[0]}
 
 
 def _serve(conn, job, go, cancel) -> None:
