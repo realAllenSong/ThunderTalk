@@ -23,6 +23,29 @@ def add_parser(sub) -> None:
     p.add_argument("--seed", type=int)
 
 
+def cmd_fx(a, out) -> dict:
+    """``thundertalk fx IN --effect NAME --out OUT``: plain signal processing, instant."""
+    from thundertalk.cli import CliError
+    from thundertalk.core import audio_io, voice_fx
+    src = Path(a.input).expanduser()
+    if not src.is_file():
+        raise CliError("not_found", f"Audio not found: {src}")
+    dest = Path(a.out).expanduser().resolve()
+    try:
+        if src.suffix.lower() == ".wav":
+            x, sr = audio_io.read_wav(str(src))
+        else:
+            sr = 48000
+            x = audio_io.decode_audio(str(src), sr)
+        y = voice_fx.apply(x, sr, a.effect)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        audio_io.export_audio(str(dest), y, sr)
+    except audio_io.AudioDecodeError as exc:
+        raise CliError("ffmpeg_missing" if str(exc) == "ffmpeg_missing" else "failed", str(exc)) from exc
+    out.progress(1.0)
+    return {"output": str(dest), "effect": a.effect, "duration": round(len(y) / sr, 2), "sample_rate": sr}
+
+
 def cmd_sfx(a, out) -> dict:
     from thundertalk.cli import CliError
     from thundertalk.core import sfx

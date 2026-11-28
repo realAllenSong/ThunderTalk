@@ -203,8 +203,51 @@ STYLES_2026_11: tuple[Style, ...] = (
           "其实吧，我以前也觉得这件事情挺简单的。后来真的自己做了一遍才发现，哎，完全不是那么回事。"),
 )
 
+# Fun round (2026-11-28): short-video "搞怪" voices people reach for in 剪映/抖音-style edits.
+# All original: each is a description, none imitates a real person, character or a platform's voice.
+STYLES_2026_11_FUN: tuple[Style, ...] = (
+    Style("variety-hype", "综艺花字", "Variety-show hype", "chinese", "m", "fun",
+          "综艺节目的夸张男声旁白，情绪饱满，抑扬顿挫很大，语速忽快忽慢，带点调侃，像在给花字配音",
+          "注意！前方高能！只见他自信满满地走上台，下一秒——当场翻车！全场观众：我们不认识他。"),
+    Style("hutong-grandpa", "胡同大爷", "Hutong grandpa", "chinese", "m", "fun",
+          "北京胡同里的老大爷，慢悠悠的京腔，儿化音多，语气悠闲，爱唠嗑，带点幽默",
+          "嘿，小伙子，你这事儿啊，甭着急。来，先喝口茶，咱慢慢儿聊，天塌不下来。"),
+    Style("dongbei-big-bro", "东北大哥", "Dongbei big bro", "chinese", "m", "fun",
+          "东北口音的大哥，嗓门洪亮，豪爽热情，说话自带喜感，节奏紧凑",
+          "哎我跟你说，这事儿包在我身上！你就瞅好吧，保准给你整得明明白白、板板正正的！"),
+    Style("hk-mandarin", "港普", "HK-accented Mandarin", "chinese", "m", "fun",
+          "带浓重粤语口音的普通话，香港中年男人，语气轻松，有点憨，夹杂几个粤语词",
+          "各位朋友，今日呢我同大家介绍一下，这个东西真的好好用的，你一试就知道，冇得顶啊。"),
+    Style("deadpan-anchor", "反差播音腔", "Deadpan anchor", "chinese", "f", "fun",
+          "非常正经的女播音员腔，字正腔圆，一本正经，但在念很好笑的内容，严肃中带反差",
+          "据本台记者报道，今天上午，一只橘猫成功偷吃了主人的整条鱼，目前当事猫情绪稳定，拒不认错。"),
+    Style("sassy-auntie", "吐槽阿姨", "Sassy auntie", "chinese", "f", "fun",
+          "热心又爱吐槽的中年阿姨，语速快，语气夸张，爱用反问，市井味十足",
+          "哎哟喂，你瞧瞧你这屋子乱的，袜子都能自己走路了！不是我说你，年轻人能不能勤快点儿？"),
+    Style("drama-queen", "戏精", "Drama queen", "chinese", "f", "fun",
+          "年轻女生，情绪极其夸张，像在演苦情剧，一会儿哭腔一会儿惊叫，非常戏剧化",
+          "什么？！你居然把我最后一块蛋糕吃了？！你知不知道，那是我留给明天的自己的……"),
+    Style("tiny-monster", "小怪兽", "Tiny monster", "chinese", "m", "fun",
+          "卡通小怪兽的声音，声音尖细，有点沙哑，说话蹦蹦跳跳，调皮又可爱",
+          "嘿嘿嘿，我是住在你床底下的小怪兽！别怕别怕，我只是想借一包薯片吃吃嘛。"),
+    Style("robot-announcer", "机器人播报", "Robot announcer", "chinese", "m", "fun",
+          "冷静平稳的机器人播报员，语调平直，每个字都很清楚，节奏均匀，没有感情",
+          "系统提示：您的快乐值已低于百分之二十，请立即补充奶茶一杯。本次提醒，到此结束。"),
+    Style("horror-whisper", "恐怖故事", "Horror whisper", "chinese", "m", "fun",
+          "低沉的男声，压着嗓子讲恐怖故事，语速很慢，停顿很长，阴森神秘",
+          "那天晚上，楼道里的灯，一盏一盏地灭了。我听见身后，有人，轻轻地，叫了我的名字。"),
+    Style("hype-coach", "热血教练", "Hype coach", "english", "m", "fun",
+          "An over-the-top American sports coach, shouting with huge energy, fast, punchy and funny",
+          "Let's go, let's go! You call that a push-up? I've seen spaghetti with more backbone! One more!"),
+    Style("posh-butler", "英式管家", "Posh butler", "english", "m", "fun",
+          "A very proper, dry British butler, slow, polite and quietly sarcastic",
+          "Your toast, sir, has been burned to perfection. I took the liberty of informing the fire brigade."),
+)
+
 # VOICE_SET=2026-11 makes the candidate tools (design / score / lab page) work on that round alone.
 import os as _os  # noqa: E402
 
 if _os.environ.get("VOICE_SET") == "2026-11":
     STYLES = STYLES_2026_11
+elif _os.environ.get("VOICE_SET") == "2026-11-fun":
+    STYLES = STYLES_2026_11_FUN

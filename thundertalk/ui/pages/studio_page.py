@@ -50,7 +50,7 @@ class StudioPage(QWidget):
     navigate_requested = Signal(str)
     toast_requested = Signal(str, str)
 
-    def __init__(self, settings=None, compose: Optional[bool] = None, make_compose=None) -> None:
+    def __init__(self, settings=None, compose: Optional[bool] = None, make_compose=None, make_sound=None) -> None:
         super().__init__()
         self.setAcceptDrops(True)
         root = QVBoxLayout(self)
@@ -71,7 +71,11 @@ class StudioPage(QWidget):
                 from thundertalk.ui.studio.compose_tab import ComposeTab
                 make_compose = ComposeTab
             self._compose = make_compose(settings)
-        self._keys = ["transcribe", "speak"] + (["compose"] if self._compose is not None else [])
+        if make_sound is None:
+            from thundertalk.ui.studio.sound_tab import SoundTab
+            make_sound = SoundTab
+        self._sound = make_sound(settings)
+        self._keys = ["transcribe", "speak"] + (["compose"] if self._compose is not None else []) + ["sound"]
 
         self._tabs = SegmentedControl(self._tab_options(), "transcribe")
         self._tabs.changed.connect(self._on_tab)
@@ -92,15 +96,16 @@ class StudioPage(QWidget):
         self._busy_poll.setInterval(500)
         self._busy_poll.timeout.connect(self._sync_blocked)
         self._compose_blocked = False
-        if self._compose is not None:
-            self._compose.busy_changed.connect(self._on_compose_busy)
+        self._sound_blocked = False
+        for heavy in self._heavy():
+            heavy.busy_changed.connect(self._on_heavy_busy)
 
     # ── API ───────────────────────────────────────────────────────────
     def set_engine(self, engine) -> None:
         self._transcribe.set_engine(engine)
         self._speak.set_engine(engine)
-        if self._compose is not None:
-            self._compose.set_engine(engine)
+        for heavy in self._heavy():
+            heavy.set_engine(engine)
 
     def show_tab(self, key: str) -> None:
         if key not in self._keys:
@@ -117,6 +122,10 @@ class StudioPage(QWidget):
         return self._speak
 
     @property
+    def sound_tab(self):
+        return self._sound
+
+    @property
     def compose_tab(self):
         """The Compose tab, or None where music is not offered."""
         return self._compose
@@ -130,7 +139,11 @@ class StudioPage(QWidget):
 
     # ── internals ─────────────────────────────────────────────────────
     def _all_tabs(self) -> list:
-        return [self._transcribe, self._speak] + ([self._compose] if self._compose is not None else [])
+        return [self._transcribe, self._speak] + self._heavy()
+
+    def _heavy(self) -> list:
+        """Tabs that run a large model in its own process: one of them at a time."""
+        return ([self._compose] if self._compose is not None else []) + [self._sound]
 
     def _tab_options(self) -> list[tuple[str, str]]:
         return [(k, t(f"studio.tab.{k}")) for k in self._keys]
@@ -142,18 +155,26 @@ class StudioPage(QWidget):
             self._speak.stop_playback()
         if key != "compose" and self._compose is not None:
             self._compose.stop_playback()
+        if key != "sound":
+            self._sound.stop_playback()
 
-    def _on_compose_busy(self, on: bool) -> None:
-        self._speak.set_blocked(on)
-        self._transcribe.set_blocked(on)
+    def _on_heavy_busy(self, _on: bool) -> None:
+        any_heavy = any(h.busy() for h in self._heavy())
+        self._speak.set_blocked(any_heavy)
+        self._transcribe.set_blocked(any_heavy)
+        self._sync_blocked()
 
     def _sync_blocked(self) -> None:
-        if self._compose is None:
-            return
-        other = self._speak.busy() or self._transcribe.busy()
-        if other != self._compose_blocked:
-            self._compose_blocked = other
-            self._compose.set_blocked(other)
+        light = self._speak.busy() or self._transcribe.busy()
+        if self._compose is not None:
+            blocked = light or self._sound.busy()
+            if blocked != self._compose_blocked:
+                self._compose_blocked = blocked
+                self._compose.set_blocked(blocked)
+        blocked = light or (self._compose is not None and self._compose.busy())
+        if blocked != self._sound_blocked:
+            self._sound_blocked = blocked
+            self._sound.set_blocked(blocked)
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -163,16 +184,15 @@ class StudioPage(QWidget):
         super().showEvent(ev)
         for tab in self._all_tabs():
             tab.refresh()
-        if self._compose is not None:
-            self._sync_blocked()
-            self._busy_poll.start()
+        self._sync_blocked()
+        self._busy_poll.start()
 
     def hideEvent(self, ev) -> None:
         super().hideEvent(ev)
         self._busy_poll.stop()
         self._speak.stop_playback()
-        if self._compose is not None:
-            self._compose.stop_playback()
+        for heavy in self._heavy():
+            heavy.stop_playback()
 
     def shutdown(self) -> None:
         """Called when the app quits."""
@@ -191,6 +211,9 @@ class StudioPage(QWidget):
         files = [u.toLocalFile() for u in urls if u.isLocalFile()]
         web = [u.toString() for u in urls if u.scheme() in ("http", "https")]
         if not files and not web:
+            return
+        if self._tabs.current() == "sound" and len(files) == 1 and not web:
+            self._sound.load_video(files[0])
             return
         self.show_tab("transcribe")
         if len(files) == 1 and not web:

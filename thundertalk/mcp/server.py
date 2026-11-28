@@ -191,17 +191,21 @@ def run_batch(jobs: list[list[str]], redo: bool = False, stop_on_error: bool = F
 
 @_tool
 def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "",
-               speed: float = 1.0, language: str = "auto", polish: bool = False, scene: str = "auto") -> str:
+               speed: float = 1.0, language: str = "auto", polish: bool = False, scene: str = "auto",
+               effect: str = "none") -> str:
     """Text-to-speech / 配音 / 朗读 (zh, en, mixed) to .m4a .wav .mp3.
     engine: auto | best | apple | kokoro | voxcpm2 | indextts | longcat, or cloud openai | gemini |
     elevenlabs | custom only if the user asked. voice: id from
     list_local_voices, or my:<id> for a cloned voice (voxcpm2/indextts/longcat). speed 0.5–2.
     polish=True for voice-overs: 4 takes per sentence, best kept, ~4x slower. [pause 0.8] in text sets a pause.
-    scene (my: voices): explain | chat | story | mixed | opener | auto."""
+    scene (my: voices): explain | chat | story | mixed | opener | auto.
+    effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs)."""
     args = ["speak", "--text", text, "--out", str(Path(output_path).expanduser()),
             "--engine", engine, "--speed", str(speed), "--language", language]
     if polish:
         args.append("--polish")
+    if effect and effect != "none":
+        args += ["--effect", effect]
     if scene and scene != "auto":
         args += ["--scene", scene]
     if voice:
@@ -297,7 +301,7 @@ def local_status() -> str:
 
 
 _HEADLESS = ("transcribe", "notes", "burn", "translate", "compose", "speak", "voices",
-             "history", "models", "status", "cloud", "eval", "jobs", "foley", "sfx")
+             "history", "models", "status", "cloud", "eval", "jobs", "foley", "sfx", "fx")
 
 
 @_tool

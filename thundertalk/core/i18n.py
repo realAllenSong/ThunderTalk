@@ -627,6 +627,7 @@ _STRINGS: dict[str, dict[str, str]] = {
 # UI v2 strings live in their own module to keep this table reviewable.
 from thundertalk.core.i18n_extra import EXTRA as _EXTRA  # noqa: E402
 from thundertalk.core.i18n_studio import STUDIO as _STUDIO  # noqa: E402
+from thundertalk.core.i18n_sound import SOUND as _SOUND  # noqa: E402
 
 from thundertalk.core.i18n_cleanup import CLEANUP as _CLEANUP  # noqa: E402
 
@@ -638,6 +639,7 @@ _STRINGS.update(_APPLE)
 _STRINGS.update(_CLEANUP)
 _STRINGS.update(_EXTRA)
 _STRINGS.update(_STUDIO)
+_STRINGS.update(_SOUND)
 
 
 def t(key: str) -> str:

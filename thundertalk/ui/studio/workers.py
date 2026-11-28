@@ -435,3 +435,25 @@ class LyricCheckWorker(_Worker):
                 return music_check.check_take(Path(self._path),
                                              lambda x: engine.recognize(x, 16000).text,
                                              meta=meta, between=between)
+
+
+class SoundWorker(_Worker):
+    """One Studio ▸ Sound job in its own process: sound effects from a description
+    (``kind="sfx"``) or sound for a video (``kind="foley"``). ``event`` relays the
+    process's stage / progress / waiting_memory tuples."""
+
+    event = Signal(object)
+
+    def __init__(self, kind: str, **job) -> None:
+        super().__init__()
+        self._kind, self._job = kind, job
+
+    def work(self):
+        from thundertalk.core import foley, sfx
+        mod, err = (sfx, sfx.SfxError) if self._kind == "sfx" else (foley, foley.FoleyError)
+        try:
+            return mod.generate(**self._job, on_event=self.event.emit, cancel=self._cancel)
+        except err as exc:
+            if exc.code == "cancelled":
+                raise MusicCancelled() from None
+            raise RuntimeError(exc.code if not exc.detail else f"{exc.code}: {exc.detail}") from None

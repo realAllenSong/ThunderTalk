@@ -113,6 +113,8 @@ def _parser() -> argparse.ArgumentParser:
     sp.add_argument("--voice", default="")
     sp.add_argument("--language", default="auto", choices=("auto", "zh", "en"))
     sp.add_argument("--speed", type=float, default=1.0)
+    sp.add_argument("--effect", choices=("none", "cartoon", "monster", "robot", "telephone", "megaphone", "hall", "echo"),
+                    default="none", help="a fun effect on the finished voice (default none)")
     sp.add_argument("--scene", default="auto",
                     help="for my:<id> voices: explain | chat | story | mixed | opener, the recording of that "
                          "way of speaking; auto = the mixed one for Chinese-English text, else the main one")
@@ -138,6 +140,11 @@ def _parser() -> argparse.ArgumentParser:
     add_foley(sub)
     from thundertalk.cli_sfx import add_parser as add_sfx
     add_sfx(sub)
+    fx = sub.add_parser("fx", help="a fun voice effect on an audio file (cartoon, robot, telephone, …)")
+    fx.add_argument("input", help="audio file (wav, m4a, mp3, …)")
+    fx.add_argument("--effect", required=True,
+                    choices=("cartoon", "monster", "robot", "telephone", "megaphone", "hall", "echo"))
+    fx.add_argument("--out", required=True, help="output .wav / .m4a / .mp3")
     from thundertalk.cli_cloud import add_parser as add_cloud
     add_cloud(sub)
     se = sub.add_parser("serve", help="local speech API: streaming recognition (WebSocket) + speech (HTTP)")
@@ -580,15 +587,20 @@ def cmd_speak(a, out: _Out) -> dict:
                 asr.unload()
     out.stage("write")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    audio = r.audio
+    effect = getattr(a, "effect", "none") or "none"
+    if effect != "none":
+        from thundertalk.core import voice_fx
+        audio = voice_fx.apply(audio, r.sample_rate, effect)
     try:
-        audio_io.export_audio(str(dest), r.audio, r.sample_rate)
+        audio_io.export_audio(str(dest), audio, r.sample_rate)
     except audio_io.AudioDecodeError as exc:
         raise CliError("ffmpeg_missing" if str(exc) == "ffmpeg_missing" else "failed", str(exc)) from exc
     out.progress(1.0)
     return {"output": str(dest), "engine": bid, "voice": voice_id, "language": lang,
             "duration": round(r.duration, 2), "seconds": round(time.monotonic() - t0, 2),
             "sample_rate": r.sample_rate, "warnings": r.warnings, "polish": polish,
-            "read_back": asr is not None}
+            "read_back": asr is not None, **({"effect": effect} if effect != "none" else {})}
 
 
 def _readback_engine(out):
@@ -665,7 +677,7 @@ def cmd_status(_a, out: _Out) -> dict:
     return {
         "version": thundertalk.__version__, "cli_version": 3,
         "capabilities": ["transcribe", "batch", "notes", "burn", "translate", "speak", "voices", "compose", "history", "models",
-                         "cloud", "jobs", "service", "serve", "foley", "sfx"],
+                         "cloud", "jobs", "service", "serve", "foley", "sfx", "fx"],
         "service": service.available() is not None,
         "asr": {"downloaded": downloaded, "dictation_model": settings.get("active_model_id") or "",
                 "auto": resolve_asr("auto", settings) if downloaded else "",
@@ -780,13 +792,13 @@ def _absolute(ns: argparse.Namespace) -> dict:
 
 def _handler(command: str):
     if command not in (*COMMANDS, "notes", "burn", "translate", "history", "models", "compose", "cloud", "eval",
-                       "batch", "foley", "sfx"):
+                       "batch", "foley", "sfx", "fx"):
         raise CliError("bad_args", "Missing command: transcribe, speak, voices or status")
     handler = COMMANDS.get(command)
     if handler is None:
         from thundertalk import cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_sfx, cli_studio
         module = (cli_music if command == "compose" else cli_cloud if command == "cloud"
-                  else cli_foley if command == "foley" else cli_sfx if command == "sfx"
+                  else cli_foley if command == "foley" else cli_sfx if command in ("sfx", "fx")
                   else cli_eval if command == "eval" else cli_batch if command == "batch"
                   else cli_studio if command in ("notes", "burn", "translate") else cli_library)
         handler = getattr(module, "cmd_" + command)

@@ -10,8 +10,8 @@ STUDIO: dict[str, dict[str, str]] = {
     # ── page ─────────────────────────────────────────────────────────
     "studio.title": {"en": "Studio", "zh": "工作室"},
     "studio.subtitle": {
-        "en": "Turn recordings into text, text into natural speech, and ideas into music — all on this Mac.",
-        "zh": "把录音变成文字，把文字读成自然的语音，把想法写成音乐——全部在这台 Mac 上完成。",
+        "en": "Turn recordings into text, text into natural speech, ideas into music, and silent clips into sound — all on this Mac.",
+        "zh": "把录音变成文字，把文字读成自然的语音，把想法写成音乐，给无声的画面配上声音——全部在这台 Mac 上完成。",
     },
     "studio.tab.transcribe": {"en": "Transcribe", "zh": "转写"},
     "studio.tab.speak": {"en": "Speak", "zh": "朗读"},
