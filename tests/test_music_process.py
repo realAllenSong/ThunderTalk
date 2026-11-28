@@ -271,21 +271,43 @@ def test_critical_pressure_aborts(env):
     assert err.value.code == "music:memory_low:50"
 
 
-def test_stall_watchdog_kills_a_silent_child(env):
-    env.step = 10.0
+def test_stall_watchdog_kills_a_silent_child(env, monkeypatch):
+    env.step = 4.0
+    monkeypatch.setattr(mp.MusicProcess, "_child_cpu", lambda self: 12.0)     # no CPU used: stuck
     with pytest.raises(mp.MusicError) as err:
         _run(env, lambda child: None)
     assert err.value.code == "music:stalled"
     assert env.child.terminated
 
 
+def test_a_slow_load_that_still_uses_cpu_is_not_a_stall(env, monkeypatch):
+    """Loading 10 GB while macOS swaps can take minutes without an event."""
+    env.step = 4.0
+    monkeypatch.setattr(mp.MusicProcess, "_child_cpu", lambda self: env.now[0] * 0.02)   # 2 % of a core
+    result, _, _ = _run(env, lambda child: child.emit("done") if child.polls == 150 else None)    # 10 min silent
+    assert result == "done"
+
+
+def test_a_paused_process_is_not_a_stall(env, monkeypatch):
+    """SIGSTOP from a job queue or a sleeping Mac freezes the worker too."""
+    monkeypatch.setattr(mp.MusicProcess, "_child_cpu", lambda self: 12.0)
+
+    def script(child):
+        if child.polls == 5:
+            env.now[0] += 1200                   # the whole job was paused for 20 minutes
+        if child.polls == 10:
+            child.emit("done")
+    result, _, _ = _run(env, script)
+    assert result == "done"
+
+
 def test_pause_is_not_a_stall(env):
-    env.step = 10.0
+    env.step = 4.0
 
     def script(child):
         if child.polls == 1:
             DICTATION.begin()
-        if child.polls == 30:
+        if child.polls == 60:
             DICTATION.end()
             child.emit("done")
 

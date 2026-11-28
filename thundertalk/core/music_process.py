@@ -25,6 +25,8 @@ ADMIT_LEFT_FRACTION = 0.17  # abort line (15 %) plus a small margin, so a starte
 WARN_FREE_PERCENT = 25
 ABORT_FREE_PERCENT = 15
 STALL_S = 180.0
+STALL_CPU_S = 1.0                 # a worker that used this much CPU since its last event is slow, not stuck
+SUSPEND_GAP_S = 5.0               # a longer gap between two watch rounds means this process was paused
 CANCEL_GRACE_S = 10.0
 EXIT_GRACE_S = 10.0
 KILL_WAIT_S = 10.0
@@ -143,12 +145,20 @@ class MusicProcess:
 
     def _watch(self, connection, on_event: OnEvent, cancel: threading.Event) -> str:
         now = self._clock()
-        last_event = next_memory = now
+        last_event = next_memory = previous = now
+        cpu_at_event = self._child_cpu()
         cancel_at = None
         low = 0
         warned = False
         while True:
             now = self._clock()
+            if now - previous > SUSPEND_GAP_S:
+                # Paused as a whole (Mac asleep, SIGSTOP from a job queue): the
+                # worker was frozen too, so the gap is not a stall.
+                last_event += now - previous
+                if cancel_at is not None:
+                    cancel_at += now - previous
+            previous = now
             if now >= next_memory:
                 next_memory = now + MEMORY_EVERY_S
                 free = memory_policy.free_percent()
@@ -173,7 +183,11 @@ class MusicProcess:
             if cancel_at is not None and now - cancel_at > CANCEL_GRACE_S:
                 return "cancelled"
             if now - last_event > STALL_S:
-                raise MusicError("music:stalled")
+                cpu = self._child_cpu()
+                if cpu is not None and cpu_at_event is not None and cpu - cpu_at_event >= STALL_CPU_S:
+                    last_event, cpu_at_event = now, cpu     # loading slowly under memory pressure
+                else:
+                    raise MusicError("music:stalled")
             try:
                 event = connection.recv() if connection.poll(POLL_S) else None
             except (EOFError, OSError):
@@ -185,6 +199,7 @@ class MusicProcess:
                     return "cancelled"
                 raise MusicError("worker_stopped")
             last_event = self._clock()
+            cpu_at_event = self._child_cpu()
             kind = event[0]
             if kind in ("done", "cancelled"):
                 self._clean = True
@@ -193,6 +208,18 @@ class MusicProcess:
                 self._clean = True
                 raise MusicError(event[1], event[2] if len(event) > 2 else "")
             on_event(event)
+
+    def _child_cpu(self) -> Optional[float]:
+        """CPU seconds the worker has used, or ``None`` when it cannot be read."""
+        pid = self.pid
+        if pid is None:
+            return None
+        try:
+            import psutil
+            t = psutil.Process(pid).cpu_times()
+            return t.user + t.system
+        except Exception:
+            return None
 
     def _alive(self) -> bool:
         process = self._process
