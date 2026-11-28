@@ -195,8 +195,13 @@ def video_seconds(path: str) -> float:
     raise ValueError("no video duration")
 
 
-def frames(path: str, fps: float, start: float, length: float):
-    """RGB frames sampled at ``fps`` from ``start`` for ``length`` seconds."""
+def frames(path: str, fps: float, start: float, length: float, transform=None):
+    """Frames sampled at ``fps`` from ``start`` for ``length`` seconds.
+
+    Without ``transform``: a numpy stack of RGB frames. With it, each decoded
+    frame is transformed as soon as it is decoded (once, even when the fps grid
+    repeats it) and only the results are kept: a 10 s 1080p clip held ~2 GB of
+    raw frames before preprocessing, the transformed frames take a fraction."""
     import av
     import numpy as np
     out = []
@@ -212,15 +217,19 @@ def frames(path: str, fps: float, start: float, length: float):
                 continue
             if t >= end:
                 break
-            arr = None
+            item = None
             while t >= next_t and next_t < end:
-                if arr is None:
-                    arr = frame.to_ndarray(format="rgb24")
                 if next_t >= start - 1e-6:
-                    out.append(arr)
+                    if item is None:
+                        arr = frame.to_ndarray(format="rgb24")
+                        item = transform(arr) if transform else arr
+                    out.append(item)
                 next_t += step
     if not out:
         raise ValueError("no frames in window")
+    if transform:
+        import torch
+        return torch.stack(out)
     return np.stack(out)
 
 
@@ -255,8 +264,8 @@ def join(pieces: list, starts: list[float], seconds: float, sr: int = SAMPLE_RAT
     return out
 
 
-SYNC_BATCH = 8              # 16-frame segments per Synchformer call
-SIGLIP_BATCH = 16           # 512 px frames per SigLIP2 call (a 15 s window has 120)
+SYNC_BATCH = 2              # 16-frame segments per Synchformer call
+SIGLIP_BATCH = 4           # 512 px frames per SigLIP2 call (a 15 s window has 120)
 
 
 def _sync_features(x, model, batch: int = SYNC_BATCH):
@@ -287,12 +296,13 @@ def encode_window(path: str, start: float, length: float, prompt: str, model, cf
     from hunyuanvideo_foley.utils.config_utils import AttributeDict
     from hunyuanvideo_foley.utils.feature_utils import encode_text_feat, encode_video_with_siglip2
     with torch.inference_mode():
-        sig = frames(path, SIGLIP_FPS, start, length)
-        imgs = torch.stack([model.siglip2_preprocess(Image.fromarray(f).convert("RGB")) for f in sig])
+        imgs = frames(path, SIGLIP_FPS, start, length,
+                      lambda f: model.siglip2_preprocess(Image.fromarray(f).convert("RGB")))
         siglip = encode_video_with_siglip2(imgs.to(model.device).unsqueeze(0), model,
                                           batch_size=SIGLIP_BATCH).to(model.device)
-        syn = frames(path, SYNC_FPS, start, length)
-        syn = model.syncformer_preprocess(torch.from_numpy(syn).permute(0, 3, 1, 2)).unsqueeze(0)
+        syn = frames(path, SYNC_FPS, start, length,
+                     lambda f: model.syncformer_preprocess(torch.from_numpy(f).permute(2, 0, 1)))
+        syn = syn.unsqueeze(0)
         sync = _sync_features(syn, model)
         audio_len = syn.shape[1] / SYNC_FPS
         text, _ = encode_text_feat([DEFAULT_NEGATIVE_PROMPT, prompt], model)
@@ -372,14 +382,15 @@ def mux(video_in: str, audio, sr: int, video_out: str) -> bool:
     return had_audio
 
 
-def footprint_gb() -> float:
-    """This process's physical footprint (what Activity Monitor shows as Memory,
-    GPU buffers included on Apple silicon); 0.0 where it cannot be read."""
+def footprint_gb(pid: int | None = None) -> float:
+    """A process's physical footprint (what Activity Monitor shows as Memory,
+    GPU buffers included on Apple silicon), this one by default; 0.0 where it
+    cannot be read."""
     import ctypes
     import os
     try:
         info = (ctypes.c_uint64 * 40)()
-        if ctypes.CDLL("libc.dylib").proc_pid_rusage(os.getpid(), 2, info) != 0:       # RUSAGE_INFO_V2
+        if ctypes.CDLL("libc.dylib").proc_pid_rusage(pid or os.getpid(), 2, info) != 0:       # RUSAGE_INFO_V2
             return 0.0
         return round(info[9] / 2**30, 2)        # after the 16-byte uuid: ..., resident, phys_footprint
     except (OSError, AttributeError):
@@ -394,6 +405,7 @@ class _Meter:
         import threading
         self.peaks: dict[str, float] = {}
         self.stage = "start"
+        self.child: int | None = None          # a helper process whose footprint counts too
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, args=(every,), daemon=True)
         self._thread.start()
@@ -404,6 +416,8 @@ class _Meter:
 
     def _sample(self):
         gb = footprint_gb()
+        if self.child:
+            gb = round(gb + footprint_gb(self.child), 2)
         if gb > self.peaks.get(self.stage, 0.0):
             self.peaks[self.stage] = gb
 
@@ -417,6 +431,156 @@ class _Meter:
         self.enter("end")
         self._stop.set()
         return {k: v for k, v in self.peaks.items() if k not in ("start", "end")}
+
+
+def _encode_child(conn, video: str, spans: list, prompt: str, paths: dict) -> None:
+    """Encoder process (MLX engine): reads the picture and the prompt, sends the
+    features back as numpy and exits, so every byte PyTorch held is returned to
+    macOS before the generator loads (``empty_cache`` alone left ~6 GB counted)."""
+    import os
+    import threading
+    parent = os.getppid()
+
+    def orphan_watch():                     # the worker was killed: stop instead of encoding for no one
+        while True:
+            time.sleep(1.0)
+            if os.getppid() != parent:
+                os._exit(1)
+    threading.Thread(target=orphan_watch, daemon=True).start()
+    try:
+        _prepare_imports()
+        enc, cfg = load_feature_models(paths, _device())
+        out = []
+        for start, length in spans:
+            v, tx, al = encode_window(video, start, length, prompt, enc, cfg)
+            out.append((_features_np(v, tx), al))
+        conn.send(("ok", out))
+    except Exception as exc:                                # noqa: BLE001 - reported to the worker
+        conn.send(("error", f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=4)}"[-1500:]))
+    finally:
+        conn.close()
+
+
+def encode_in_child(video: str, spans: list, prompt: str, paths: dict, cancel, meter) -> list:
+    import multiprocessing as mp
+    ctx = mp.get_context("spawn")
+    recv, send = ctx.Pipe(duplex=False)
+    proc = ctx.Process(target=_encode_child, args=(send, video, spans, prompt, paths), daemon=True)
+    # The worker is itself a daemon process, which multiprocessing forbids to have
+    # children; the child is a daemon too (and watches for an orphaned parent).
+    me = mp.current_process()
+    was = me._config.get("daemon")
+    me._config["daemon"] = False
+    try:
+        proc.start()
+    finally:
+        me._config["daemon"] = was
+    send.close()
+    meter.child = proc.pid
+    try:
+        while not recv.poll(0.2):
+            if cancel.is_set():
+                proc.terminate()
+                raise _Cancelled()
+            if not proc.is_alive() and not recv.poll(0):
+                raise RuntimeError(f"encoder process exited ({proc.exitcode})")
+        status, payload = recv.recv()
+    finally:
+        proc.join(timeout=30)
+        if proc.is_alive():
+            proc.kill()
+        meter.child = None
+    if status != "ok":
+        raise RuntimeError(payload)
+    return payload
+
+
+MLX_BITS = 8                 # 8-bit: same sound as bf16 (latents within 2 %), 6.7 GB instead of 11 GB
+
+
+def mlx_available() -> bool:
+    try:
+        import mlx.core  # noqa: F401
+        import foley_mlx.sample  # noqa: F401
+        return True
+    except Exception:                                       # noqa: BLE001 - any import problem means "use torch"
+        return False
+
+
+def mlx_dir(paths: dict, bits: int = MLX_BITS) -> Path:
+    return Path(paths["weights"]).parent / f"hunyuanvideo-foley-mlx-q{bits}"
+
+
+def ensure_mlx_weights(paths: dict, bits: int = MLX_BITS) -> tuple[Path, bool]:
+    """The MLX copy of the generator and audio VAE, converted once from the
+    downloaded PyTorch checkpoint (streamed, ~1 min). Returns (folder, converted_now)."""
+    out = mlx_dir(paths, bits)
+    if (out / "foley_mlx.json").exists() and (out / "dac_decoder.safetensors").exists():
+        return out, False
+    from foley_mlx.convert import convert
+    convert(paths["weights"], out, bits=bits)
+    return out, True
+
+
+def _gate(go, cancel) -> None:
+    """Dictation first: wait while ``go`` is cleared, stop when cancelled."""
+    while not go.wait(0.1):
+        if cancel.is_set():
+            raise _Cancelled()
+    if cancel.is_set():
+        raise _Cancelled()
+
+
+def _features_np(visual, texts) -> dict:
+    return {"siglip": visual.siglip2_feat.float().cpu().numpy(), "sync": visual.syncformer_feat.float().cpu().numpy(),
+            "text": texts.text_feat.float().cpu().numpy(), "uncond": texts.uncond_text_feat.float().cpu().numpy()}
+
+
+def generate_mlx(folder: Path, encoded: list, job: dict, go, cancel, on_step, send) -> list:
+    """Stage 2 on MLX: the generator, one window at a time. Returns [(latents np, audio_len)]."""
+    import mlx.core as mx
+    from foley_mlx.sample import generate, load_model
+    mx.set_cache_limit(512 << 20)          # freed buffers are returned, not hoarded between windows
+    model = load_model(folder)
+    seed = job.get("seed")
+    steps = int(job.get("steps", 50))
+    out = []
+    try:
+        for k, (feats, audio_len) in enumerate(encoded):
+            send(("stage", f"window {k + 1}/{len(encoded)}" if len(encoded) > 1 else "generate"))
+            a = lambda name: mx.array(feats[name]).astype(mx.bfloat16)   # noqa: E731
+            _gate(go, cancel)
+
+            def step(_i):
+                on_step()
+                _gate(go, cancel)
+            lat = generate(model, a("siglip"), a("sync"), a("text"), a("uncond"), audio_len, steps=steps,
+                           guidance=float(job.get("guidance", 4.5)),
+                           seed=None if seed is None else int(seed) * 1000 + k, on_step=step)
+            import numpy as np
+            out.append((np.array(lat), audio_len))
+            del lat
+            mx.clear_cache()
+    finally:
+        model = None
+        mx.clear_cache()
+    return out
+
+
+def decode_mlx(folder: Path, latents: list) -> list:
+    import mlx.core as mx
+    import numpy as np
+    from foley_mlx.dac import load_decoder
+    dec = load_decoder(folder)
+    pieces = []
+    try:
+        for lat, audio_len in latents:
+            audio = np.array(dec(mx.array(lat)))[0]
+            pieces.append(audio[..., : int(round(audio_len * SAMPLE_RATE))])
+    finally:
+        dec = None
+        mx.clear_cache()
+    return pieces
 
 
 def run(job: dict, send, go, cancel) -> dict:
@@ -455,49 +619,71 @@ def run(job: dict, send, go, cancel) -> dict:
             meter.enter(event[1])
         plain_send(event)
 
+    engine = job.get("engine") or ("mlx" if mlx_available() else "torch")
     send(("stage", "read_video"))
     t = time.monotonic()
-    encoders, cfg = load_feature_models(job["paths"], device)
-    encoded = []
-    for start, length in spans:
-        stop_if_cancelled()
-        encoded.append(encode_window(video, start, length, job.get("prompt", ""), encoders, cfg))
-    encoders = None
-    release()
+    if engine == "mlx":
+        encoded = encode_in_child(video, spans, job.get("prompt", ""), job["paths"], cancel, meter)
+    else:
+        encoders, cfg = load_feature_models(job["paths"], device)
+        encoded = []
+        for start, length in spans:
+            stop_if_cancelled()
+            encoded.append(encode_window(video, start, length, job.get("prompt", ""), encoders, cfg))
+        encoders = None
+        release()
     timings["read_video"] = time.monotonic() - t
 
-    send(("stage", "load_model"))
-    t = time.monotonic()
-    stop_if_cancelled()
-    generator = load_foley_model(job["paths"], cfg, device)
-    timings["load_model"] = time.monotonic() - t
-    model = AttributeDict({"foley_model": _Stepper(generator, go, cancel, on_step),
-                           "dac_model": _KeepLatents(), "device": device})
-    if job.get("seed") is not None:
-        torch.manual_seed(int(job["seed"]))
-    t = time.monotonic()
-    latents = []
-    for k, (visual, texts, audio_len) in enumerate(encoded):
-        send(("stage", f"window {k + 1}/{len(spans)}" if len(spans) > 1 else "generate"))
-        lat, _ = denoise_process(visual, texts, audio_len, model, cfg,
-                                 guidance_scale=float(job.get("guidance", 4.5)), num_inference_steps=steps)
-        latents.append((lat, audio_len))
-    timings["generate"] = time.monotonic() - t
-    model = generator = None
-    release()
+    if engine == "mlx":
+        send(("stage", "load_model"))
+        t = time.monotonic()
+        stop_if_cancelled()
+        folder, converted = ensure_mlx_weights(job["paths"])
+        if converted:
+            timings["prepare_model"] = time.monotonic() - t
+            t = time.monotonic()
+        timings["load_model"] = time.monotonic() - t
+        t = time.monotonic()
+        latents = generate_mlx(folder, encoded, job, go, cancel, on_step, send)
+        timings["generate"] = time.monotonic() - t
+        send(("stage", "decode"))
+        t = time.monotonic()
+        stop_if_cancelled()
+        pieces = decode_mlx(folder, latents)
+        timings["decode"] = time.monotonic() - t
+    else:
+        send(("stage", "load_model"))
+        t = time.monotonic()
+        stop_if_cancelled()
+        generator = load_foley_model(job["paths"], cfg, device)
+        timings["load_model"] = time.monotonic() - t
+        model = AttributeDict({"foley_model": _Stepper(generator, go, cancel, on_step),
+                               "dac_model": _KeepLatents(), "device": device})
+        if job.get("seed") is not None:
+            torch.manual_seed(int(job["seed"]))
+        t = time.monotonic()
+        latents = []
+        for k, (visual, texts, audio_len) in enumerate(encoded):
+            send(("stage", f"window {k + 1}/{len(spans)}" if len(spans) > 1 else "generate"))
+            lat, _ = denoise_process(visual, texts, audio_len, model, cfg,
+                                     guidance_scale=float(job.get("guidance", 4.5)), num_inference_steps=steps)
+            latents.append((lat, audio_len))
+        timings["generate"] = time.monotonic() - t
+        model = generator = None
+        release()
 
-    send(("stage", "decode"))
-    t = time.monotonic()
-    stop_if_cancelled()
-    dac = load_decoder(job["paths"], device)
-    pieces = []
-    with torch.no_grad():
-        for lat, audio_len in latents:
-            audio = dac.decode(lat.to(device=device, dtype=torch.float32)).float().cpu().numpy()[0]
-            pieces.append(audio[..., : int(round(audio_len * SAMPLE_RATE))])
-    dac = None
-    release()
-    timings["decode"] = time.monotonic() - t
+        send(("stage", "decode"))
+        t = time.monotonic()
+        stop_if_cancelled()
+        dac = load_decoder(job["paths"], device)
+        pieces = []
+        with torch.no_grad():
+            for lat, audio_len in latents:
+                audio = dac.decode(lat.to(device=device, dtype=torch.float32)).float().cpu().numpy()[0]
+                pieces.append(audio[..., : int(round(audio_len * SAMPLE_RATE))])
+        dac = None
+        release()
+        timings["decode"] = time.monotonic() - t
     audio = join(pieces, [s for s, _ in spans], seconds, SAMPLE_RATE)
 
     send(("stage", "write"))
@@ -505,7 +691,7 @@ def run(job: dict, send, go, cancel) -> dict:
     result = {"peak_memory_gb": peaks, "duration": round(seconds, 2), "windows": len(spans), "steps": steps,
               "load_seconds": round(timings["load_model"], 1), "generate_seconds": round(timings["generate"], 1),
               "stage_seconds": {k: round(v, 1) for k, v in timings.items()},
-              "device": device.type, "sample_rate": SAMPLE_RATE}
+              "device": device.type, "engine": engine, "sample_rate": SAMPLE_RATE}
     if job.get("audio_out"):
         sf.write(job["audio_out"], audio.T, SAMPLE_RATE)
         result["audio"] = job["audio_out"]

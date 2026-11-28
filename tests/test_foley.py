@@ -222,16 +222,17 @@ def test_foley_jobs_go_through_the_app_queue_and_mcp():
 
 
 def test_foley_starts_only_when_the_generator_fits_and_then_tolerates_pressure(monkeypatch):
-    """GPU memory cannot be swapped, so the 10.6 GB generator must fit before
-    it starts; once running, a slower Mac is accepted, a frozen one never."""
+    """GPU memory cannot be swapped, so the largest stage (~6.7 GB, the MLX 8-bit
+    generator) must fit before it starts; once running, a slower Mac is accepted,
+    a frozen one never."""
     from thundertalk.core import memory_policy, music_process
     monkeypatch.setattr(music_process, "_release_gpu", lambda: True)
     P = foley._process_class()
     rules = dict(free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
-    monkeypatch.setattr(memory_policy, "free_percent", lambda: 25)           # 9 GB free on 36 GB
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 18)           # 6.6 GB free on 36 GB
     with pytest.raises(music_process.MusicError):
         music_process.admit(foley.RAM_NEED_MB, 36864, **rules)
-    monkeypatch.setattr(memory_policy, "free_percent", lambda: 33)           # 12.2 GB free
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 25)           # 9.2 GB free
     music_process.admit(foley.RAM_NEED_MB, 36864, **rules)
     assert P.admit_wait_s >= 600                                             # waits rather than failing
     assert P.abort_free_percent < music_process.ABORT_FREE_PERCENT
@@ -267,3 +268,59 @@ def test_the_footprint_reads_this_process():
     import platform
     gb = foley_worker.footprint_gb()
     assert (gb > 0.01) if platform.system() == "Darwin" else gb == 0.0
+
+
+def _tiny_video(path, frames=30, fps=10, size=(48, 32)):
+    import av
+    import numpy as np
+    with av.open(str(path), "w") as c:
+        s = c.add_stream("mpeg4", rate=fps)
+        s.width, s.height, s.pix_fmt = size[0], size[1], "yuv420p"
+        for i in range(frames):
+            img = np.full((size[1], size[0], 3), (i * 8) % 255, dtype=np.uint8)
+            for p in s.encode(av.VideoFrame.from_ndarray(img, format="rgb24")):
+                c.mux(p)
+        for p in s.encode():
+            c.mux(p)
+
+
+def test_frames_transformed_while_decoding_equal_transforming_afterwards(tmp_path):
+    """Streaming the preprocessing (to stop holding raw 1080p frames) must not change a value."""
+    from thundertalk.core import runtime
+    try:
+        runtime.activate("foley")
+    except Exception:                                       # noqa: BLE001 - component not installed here
+        pass
+    pytest.importorskip("av")
+    torch = pytest.importorskip("torch")
+    from thundertalk.core import foley_worker as fw
+    v = tmp_path / "v.mp4"
+    _tiny_video(v)
+    fn = lambda f: torch.from_numpy(f).permute(2, 0, 1).float().mean(0, keepdim=True) / 255   # noqa: E731
+    for fps, start, length in ((25, 0.0, 3.0), (8, 0.0, 3.0), (25, 1.0, 1.5)):
+        raw = fw.frames(str(v), fps, start, length)
+        streamed = fw.frames(str(v), fps, start, length, fn)
+        assert streamed.shape[0] == raw.shape[0]
+        assert torch.equal(streamed, torch.stack([fn(f) for f in raw]))
+
+
+def test_mlx_weights_are_converted_once(tmp_path, monkeypatch):
+    from thundertalk.core import foley_worker as fw
+    paths = {"weights": str(tmp_path / "hunyuanvideo-foley")}
+    out = fw.mlx_dir(paths)
+    out.mkdir()
+    (out / "foley_mlx.json").write_text("{}")
+    (out / "dac_decoder.safetensors").write_bytes(b"x")
+    assert fw.ensure_mlx_weights(paths) == (out, False)       # already there: no conversion, no import
+
+
+def test_encoder_child_errors_reach_the_job(tmp_path):
+    """The MLX engine reads the picture in its own process; its failure must surface, not hang."""
+    import threading
+    from thundertalk.core import foley_worker as fw
+    meter = fw._Meter()
+    with pytest.raises(RuntimeError):
+        fw.encode_in_child(str(tmp_path / "missing.mp4"), [(0.0, 2.0)], "", {"weights": str(tmp_path),
+                           "siglip2": str(tmp_path), "clap": str(tmp_path)}, threading.Event(), meter)
+    meter.close()
+    assert meter.child is None

@@ -44,11 +44,12 @@ LICENSE_NOTE = {
            "英国和韩国，并附有使用限制。下载即表示你接受该协议。"),
 }
 MAX_STEPS, DEFAULT_STEPS, DEFAULT_GUIDANCE = 100, 50, 4.5
-# The largest stage (the generator) keeps 10.6 GB on the GPU (measured), and GPU
-# memory cannot be swapped out, so a job starts only when that much is free
-# (reclaimable pages count) and otherwise waits; once running, other apps may be
-# compressed and swapped (a slower Mac for a few minutes is accepted).
-RAM_NEED_MB = 11000
+# The largest stage keeps ~6.7 GB on the GPU (MLX 8-bit generator; the encoders,
+# reading frames one at a time, peak ~6 GB; measured), and GPU memory cannot be
+# swapped out, so a job starts only when that much is free (reclaimable pages
+# count) and otherwise waits; once running, other apps may be compressed and
+# swapped (a slower Mac for a few minutes is accepted).
+RAM_NEED_MB = 7500
 ADMIT_FREE_PERCENT = 10
 ADMIT_LEFT_FRACTION = 0.01         # ~0.4 GB spare on a 36 GB Mac beyond RAM_NEED_MB
 ADMIT_WAIT_S = 1800.0              # wait up to 30 min for memory, then fail with foley:memory:<pct>
