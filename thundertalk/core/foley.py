@@ -13,9 +13,11 @@ shown before the download.
 
 Jobs run in a spawned process (``core/foley_worker.py``) managed like
 Compose's: memory admission, dictation first, cancel, and the process exit
-frees the GPU heap. Measured on an M3 Max (36 GB): a 10.7 s clip in about
-2 min of generation (50 steps); loading is staged (encoders ~3 GB, then the
-generator 10.6 GB, then the VAE 1.5 GB), so the peak is the generator alone.
+frees the GPU heap. The generator and audio VAE run on MLX in 8 bits (converted
+once from the downloaded checkpoint; the PyTorch copies are then deleted, 11.8
+GB); the encoders run on PyTorch in a short-lived child process. Measured on an
+M3 Max (36 GB): a 29.3 s clip in 232 s (generation 193 s, 3 windows), peaks
+6.4 GB reading the picture and 7.2 GB generating.
 """
 from __future__ import annotations
 
