@@ -517,9 +517,27 @@ def ensure_mlx_weights(paths: dict, bits: int = MLX_BITS) -> tuple[Path, bool]:
     out = mlx_dir(paths, bits)
     if (out / "foley_mlx.json").exists() and (out / "dac_decoder.safetensors").exists():
         return out, False
+    if not (Path(paths["weights"]) / TORCH_ONLY_FILES[0]).is_file():
+        raise RuntimeError("foley weights incomplete: download HunyuanVideo-Foley again")
     from foley_mlx.convert import convert
     convert(paths["weights"], out, bits=bits)
     return out, True
+
+
+TORCH_ONLY_FILES = ("hunyuanvideo_foley.pth", "vae_128d_48k.pth")    # 10.3 + 1.5 GB, unused once on MLX
+
+
+def drop_torch_weights(paths: dict) -> float:
+    """After the first complete MLX job, delete the PyTorch generator and VAE
+    (the encoders still read synchformer_state_dict.pth). Kept until then so a
+    bad conversion can be redone. Returns the GB freed."""
+    freed = 0.0
+    for name in TORCH_ONLY_FILES:
+        f = Path(paths["weights"]) / name
+        if f.is_file():
+            freed += f.stat().st_size / 1e9
+            f.unlink()
+    return round(freed, 1)
 
 
 def _gate(go, cancel) -> None:
@@ -619,6 +637,7 @@ def run(job: dict, send, go, cancel) -> dict:
             meter.enter(event[1])
         plain_send(event)
 
+    # The PyTorch generator is deleted after the first MLX job, so MLX is the only path from then on.
     engine = job.get("engine") or ("mlx" if mlx_available() else "torch")
     send(("stage", "read_video"))
     t = time.monotonic()
@@ -651,6 +670,10 @@ def run(job: dict, send, go, cancel) -> dict:
         stop_if_cancelled()
         pieces = decode_mlx(folder, latents)
         timings["decode"] = time.monotonic() - t
+        freed = drop_torch_weights(job["paths"])
+        if freed:
+            print(f"[foley] removed the PyTorch generator and VAE ({freed} GB); MLX copy in {folder}",
+                  file=sys.stderr, flush=True)
     else:
         send(("stage", "load_model"))
         t = time.monotonic()

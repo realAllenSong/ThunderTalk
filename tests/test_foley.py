@@ -324,3 +324,17 @@ def test_encoder_child_errors_reach_the_job(tmp_path):
                            "siglip2": str(tmp_path), "clap": str(tmp_path)}, threading.Event(), meter)
     meter.close()
     assert meter.child is None
+
+
+def test_torch_generator_is_dropped_only_after_mlx_works(tmp_path):
+    from thundertalk.core import foley_worker as fw
+    w = tmp_path / "hunyuanvideo-foley"
+    w.mkdir()
+    for name in (*fw.TORCH_ONLY_FILES, "synchformer_state_dict.pth"):
+        (w / name).write_bytes(b"x" * 1000)
+    paths = {"weights": str(w)}
+    assert fw.drop_torch_weights(paths) >= 0
+    assert not any((w / n).exists() for n in fw.TORCH_ONLY_FILES)
+    assert (w / "synchformer_state_dict.pth").exists()          # the encoders still need it
+    with pytest.raises(RuntimeError):                            # no MLX copy and nothing to convert from
+        fw.ensure_mlx_weights(paths)
