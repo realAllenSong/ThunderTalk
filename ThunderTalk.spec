@@ -87,6 +87,8 @@ custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
 custom_datas += [(str(_f), str(_f.parent)) for _f in sorted(Path("thundertalk/core/foley_shims").rglob("*"))
                  if _f.is_file() and "__pycache__" not in _f.parts and not _f.name.startswith(".")]
 hidden_imports += ["thundertalk.core.foley", "thundertalk.core.foley_worker", "thundertalk.cli_foley"]
+# The upstream foley code imports PIL modules ThunderTalk itself never does (ImageEnhance, ImageStat).
+hidden_imports += collect_submodules("PIL")
 for _file in _stdlib.rglob("*.py"):
     _rel = _file.relative_to(_stdlib)
     if not any(p in _skip_stdlib for p in _rel.parts):
