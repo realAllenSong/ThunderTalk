@@ -220,3 +220,18 @@ def test_foley_jobs_go_through_the_app_queue_and_mcp():
     finally:
         server._cli = orig
     assert calls[0][:2] == ("foley", "/v.mp4") and "--prompt" in calls[0] and "--out" in calls[0]
+
+
+def test_foley_runs_under_memory_pressure_that_would_stop_compose(monkeypatch):
+    """The user accepts a slower Mac for a few minutes, never a frozen one."""
+    from thundertalk.core import memory_policy, music_process
+    monkeypatch.setattr(music_process, "_release_gpu", lambda: True)
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 17)
+    with pytest.raises(music_process.MusicError):
+        music_process.admit(15000, 36864)                                    # Compose keeps its 40 % rule
+    P = foley._process_class()
+    music_process.admit(15000, 36864, free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 8)
+    with pytest.raises(music_process.MusicError):
+        music_process.admit(15000, 36864, free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
+    assert P.abort_free_percent < music_process.ABORT_FREE_PERCENT

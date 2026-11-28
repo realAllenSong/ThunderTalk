@@ -68,7 +68,8 @@ def _release_gpu() -> bool:
     return speech.release_gpu()
 
 
-def admit(ram_need_mb: int, total_mb: int) -> None:
+def admit(ram_need_mb: int, total_mb: int, *, free_percent: int = ADMIT_FREE_PERCENT,
+          left_fraction: float = ADMIT_LEFT_FRACTION) -> None:
     """Raise ``MusicError`` unless the job may load now (call under ``GPU_LOCK``)."""
     if not _release_gpu():
         raise MusicError("model_busy")
@@ -76,11 +77,17 @@ def admit(ram_need_mb: int, total_mb: int) -> None:
     if free is None:
         return                          # no gauge (tests off-mac): rely on the watchdog
     left_mb = total_mb * free / 100 - ram_need_mb
-    if free < ADMIT_FREE_PERCENT or (total_mb > 0 and left_mb < ADMIT_LEFT_FRACTION * total_mb):
+    if free < free_percent or (total_mb > 0 and left_fraction and left_mb < left_fraction * total_mb):
         raise MusicError(f"music:memory:{free}")
 
 
 class MusicProcess:
+    # Memory rules; a subclass for another kind of job may set its own.
+    admit_free_percent = ADMIT_FREE_PERCENT
+    admit_left_fraction = ADMIT_LEFT_FRACTION
+    warn_free_percent = WARN_FREE_PERCENT
+    abort_free_percent = ABORT_FREE_PERCENT
+
     def __init__(self, clock=time.monotonic) -> None:
         self._clock = clock
         self._process = None
@@ -105,7 +112,8 @@ class MusicProcess:
         try:
             with self._lock:
                 with GPU_LOCK:
-                    admit(ram_need_mb, total_mb or total_memory_mb())
+                    admit(ram_need_mb, total_mb or total_memory_mb(), free_percent=self.admit_free_percent,
+                          left_fraction=self.admit_left_fraction)
                     connection = self._spawn(request)
                 self._clean = False
                 try:
@@ -144,10 +152,10 @@ class MusicProcess:
             if now >= next_memory:
                 next_memory = now + MEMORY_EVERY_S
                 free = memory_policy.free_percent()
-                low = low + 1 if free is not None and free < ABORT_FREE_PERCENT else 0
+                low = low + 1 if free is not None and free < self.abort_free_percent else 0
                 if low >= 2 or memory_policy.pressure_level() == memory_policy.PRESSURE_CRITICAL:
                     raise MusicError(f"music:memory_low:{free if free is not None else '?'}")
-                if free is not None and free < WARN_FREE_PERCENT:
+                if free is not None and free < self.warn_free_percent:
                     if not warned:
                         on_event(("memory_low_warn", free))
                     warned = True

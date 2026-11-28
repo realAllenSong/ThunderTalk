@@ -42,6 +42,8 @@ LICENSE_NOTE = {
            "英国和韩国，并附有使用限制。下载即表示你接受该协议。"),
 }
 MAX_STEPS, DEFAULT_STEPS, DEFAULT_GUIDANCE = 100, 50, 4.5
+ADMIT_FREE_PERCENT = 10            # start with ≥ 10 % free: macOS compresses / swaps the rest
+ABORT_FREE_PERCENT = 5             # stop below 5 % free (twice), or at critical pressure
 RAM_NEED_MB = 9000                 # measured peak ~7.6 GB RSS plus MPS working set
 
 INFO = BackendInfo(
@@ -130,7 +132,16 @@ def _process_class():
     class _FoleyProcess(MusicProcess):
         """Compose's process manager (admission, dictation first, cancel, kill)
         with the foley worker as the child. The worker's ``done`` event carries
-        the result, which the manager would otherwise swallow."""
+        the result, which the manager would otherwise swallow.
+
+        Looser memory rules than Compose: a sound-for-video job may run while
+        the Mac compresses and swaps other apps (slower for a few minutes is
+        accepted); it stops only when free memory nearly runs out or macOS
+        reports critical pressure, so the Mac never freezes."""
+        admit_free_percent = ADMIT_FREE_PERCENT
+        admit_left_fraction = 0.0
+        warn_free_percent = 10
+        abort_free_percent = ABORT_FREE_PERCENT
 
         def _spawn(self, request):
             import multiprocessing

@@ -296,6 +296,9 @@ def mux(video_in: str, audio, sr: int, video_out: str) -> bool:
     import av
     import numpy as np
     had_audio = False
+    audio = np.atleast_2d(audio)
+    if audio.shape[0] == 1:
+        audio = np.repeat(audio, 2, axis=0)              # the model is mono; players and platforms expect stereo
     with av.open(video_in) as src, av.open(video_out, "w") as dst:
         vin = src.streams.video[0]
         had_audio = bool(src.streams.audio)
