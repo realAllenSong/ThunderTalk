@@ -87,48 +87,33 @@ def _device():
     return torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
 
 
-def load_models(paths: dict, device):
-    """The upstream model set, with every checkpoint read as plain tensors.
+def _plain(weights: Path, name: str):
+    import torch
+    return torch.load(weights / name, map_location="cpu", weights_only=True, mmap=True)
 
-    ``paths``: ``weights`` (folder with the .pth files and config.yaml),
-    ``siglip2`` and ``clap`` (folders of the two Hugging Face encoders)."""
+
+def load_feature_models(paths: dict, device):
+    """Stage 1: the encoders that read the picture (SigLIP2, Synchformer) and the prompt (CLAP).
+
+    ``paths``: ``weights`` (folder with the .pth files and config.yaml), ``siglip2``
+    and ``clap`` (folders of the two Hugging Face encoders). Every checkpoint is
+    read as plain tensors."""
     import torch
     from torchvision import transforms
     from torchvision.transforms import v2
     from transformers import AutoModel, AutoTokenizer, ClapTextModelWithProjection
-    from hunyuanvideo_foley.models.dac_vae.model.dac import DAC
-    from hunyuanvideo_foley.models.hifi_foley import HunyuanVideoFoley
     from hunyuanvideo_foley.models.synchformer import Synchformer
     from hunyuanvideo_foley.utils.config_utils import AttributeDict, load_yaml
 
     weights = Path(paths["weights"])
     cfg = load_yaml(str(weights / "config.yaml"))
-
-    def plain(name):
-        return torch.load(weights / name, map_location="cpu", weights_only=True, mmap=True)
-
-    foley = HunyuanVideoFoley(cfg, dtype=torch.bfloat16, device=device)
-    missing, unexpected = foley.load_state_dict(plain("hunyuanvideo_foley.pth"), strict=False)
-    if unexpected:
-        raise RuntimeError(f"unexpected weights: {unexpected[:3]}")
-    foley = foley.to(device=device, dtype=torch.bfloat16).eval()
-
-    vae_ckpt = plain("vae_128d_48k.pth")
-    dac = DAC(**vae_ckpt["metadata"]["kwargs"])
-    dac.load_state_dict(vae_ckpt["state_dict"])
-    dac = dac.to(device).eval().requires_grad_(False)
-
     sync = Synchformer()
-    sync.load_state_dict(plain("synchformer_state_dict.pth"))
+    sync.load_state_dict(_plain(weights, "synchformer_state_dict.pth"))
     sync = sync.to(device).eval()
-
     siglip2 = AutoModel.from_pretrained(paths["siglip2"]).to(device).eval()
     clap_tok = AutoTokenizer.from_pretrained(paths["clap"])
     clap = ClapTextModelWithProjection.from_pretrained(paths["clap"]).to(device).eval()
-
     model = AttributeDict({
-        "foley_model": foley,
-        "dac_model": dac,
         "siglip2_preprocess": transforms.Compose([
             transforms.Resize((512, 512)), transforms.ToTensor(),
             transforms.Normalize(mean=[0.5, 0.5, 0.5], std=[0.5, 0.5, 0.5])]),
@@ -143,6 +128,45 @@ def load_models(paths: dict, device):
         "device": device,
     })
     return model, cfg
+
+
+def load_foley_model(paths: dict, cfg, device):
+    """Stage 2: the 10 GB generator, alone on the GPU."""
+    import torch
+    from hunyuanvideo_foley.models.hifi_foley import HunyuanVideoFoley
+    foley = HunyuanVideoFoley(cfg, dtype=torch.bfloat16, device=device)
+    _missing, unexpected = foley.load_state_dict(_plain(Path(paths["weights"]), "hunyuanvideo_foley.pth"), strict=False)
+    if unexpected:
+        raise RuntimeError(f"unexpected weights: {unexpected[:3]}")
+    return foley.to(device=device, dtype=torch.bfloat16).eval()
+
+
+def load_decoder(paths: dict, device):
+    """Stage 3: the audio VAE that turns latents into 48 kHz sound."""
+    from hunyuanvideo_foley.models.dac_vae.model.dac import DAC
+    ckpt = _plain(Path(paths["weights"]), "vae_128d_48k.pth")
+    dac = DAC(**ckpt["metadata"]["kwargs"])
+    dac.load_state_dict(ckpt["state_dict"])
+    return dac.to(device).eval().requires_grad_(False)
+
+
+def release() -> None:
+    """Give the GPU memory of models the caller has dropped back before the next stage loads."""
+    import gc
+    import torch
+    gc.collect()
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+
+
+class _KeepLatents:
+    """Stands in for the audio VAE during denoising: the upstream loop decodes
+    at its end; returning the latents untouched lets the 10 GB generator be
+    released before the VAE is loaded."""
+    sample_rate = SAMPLE_RATE
+
+    def decode(self, latents):
+        return latents
 
 
 def video_seconds(path: str) -> float:
@@ -324,9 +348,12 @@ def mux(video_in: str, audio, sr: int, video_out: str) -> bool:
 
 
 def run(job: dict, send, go, cancel) -> dict:
-    import numpy as np
+    """Three stages so that at most one large model is on the GPU at a time:
+    encoders (~3 GB) → generator (~10 GB) → audio VAE (~1.5 GB). Loading all of
+    them at once needed ~15 GB of free memory and stalled on a busy Mac."""
     import soundfile as sf
     import torch
+    from hunyuanvideo_foley.utils.config_utils import AttributeDict
     from hunyuanvideo_foley.utils.model_utils import denoise_process
 
     video = job["video"]
@@ -342,37 +369,68 @@ def run(job: dict, send, go, cancel) -> dict:
         done_steps[0] += 1
         send(("progress", round(done_steps[0] / total_steps, 3)))
 
-    send(("stage", "load_model"))
-    t0 = time.monotonic()
+    def stop_if_cancelled():
+        if cancel.is_set():
+            raise _Cancelled()
+
     device = _device()
-    model, cfg = load_models(job["paths"], device)
-    load_s = time.monotonic() - t0
-    model.foley_model = _Stepper(model.foley_model, go, cancel, on_step)
+    timings = {}
+
+    send(("stage", "read_video"))
+    t = time.monotonic()
+    encoders, cfg = load_feature_models(job["paths"], device)
+    encoded = []
+    for start, length in spans:
+        stop_if_cancelled()
+        encoded.append(encode_window(video, start, length, job.get("prompt", ""), encoders, cfg))
+    encoders = None
+    release()
+    timings["read_video"] = time.monotonic() - t
+
+    send(("stage", "load_model"))
+    t = time.monotonic()
+    stop_if_cancelled()
+    generator = load_foley_model(job["paths"], cfg, device)
+    timings["load_model"] = time.monotonic() - t
+    model = AttributeDict({"foley_model": _Stepper(generator, go, cancel, on_step),
+                           "dac_model": _KeepLatents(), "device": device})
     if job.get("seed") is not None:
         torch.manual_seed(int(job["seed"]))
-
-    pieces, starts = [], []
-    t1 = time.monotonic()
-    for k, (start, length) in enumerate(spans):
+    t = time.monotonic()
+    latents = []
+    for k, (visual, texts, audio_len) in enumerate(encoded):
         send(("stage", f"window {k + 1}/{len(spans)}" if len(spans) > 1 else "generate"))
-        visual, texts, audio_len = encode_window(video, start, length, job.get("prompt", ""), model, cfg)
-        audio, sr = denoise_process(visual, texts, audio_len, model, cfg,
-                                    guidance_scale=float(job.get("guidance", 4.5)),
-                                    num_inference_steps=steps)
-        pieces.append(audio[0].float().cpu().numpy())
-        starts.append(start)
-    audio = join(pieces, starts, seconds, sr)
-    gen_s = time.monotonic() - t1
+        lat, _ = denoise_process(visual, texts, audio_len, model, cfg,
+                                 guidance_scale=float(job.get("guidance", 4.5)), num_inference_steps=steps)
+        latents.append((lat, audio_len))
+    timings["generate"] = time.monotonic() - t
+    model = generator = None
+    release()
+
+    send(("stage", "decode"))
+    t = time.monotonic()
+    stop_if_cancelled()
+    dac = load_decoder(job["paths"], device)
+    pieces = []
+    with torch.no_grad():
+        for lat, audio_len in latents:
+            audio = dac.decode(lat.to(device=device, dtype=torch.float32)).float().cpu().numpy()[0]
+            pieces.append(audio[..., : int(round(audio_len * SAMPLE_RATE))])
+    dac = None
+    release()
+    timings["decode"] = time.monotonic() - t
+    audio = join(pieces, [s for s, _ in spans], seconds, SAMPLE_RATE)
 
     send(("stage", "write"))
     result = {"duration": round(seconds, 2), "windows": len(spans), "steps": steps,
-              "load_seconds": round(load_s, 1), "generate_seconds": round(gen_s, 1),
-              "device": device.type, "sample_rate": sr}
+              "load_seconds": round(timings["load_model"], 1), "generate_seconds": round(timings["generate"], 1),
+              "stage_seconds": {k: round(v, 1) for k, v in timings.items()},
+              "device": device.type, "sample_rate": SAMPLE_RATE}
     if job.get("audio_out"):
-        sf.write(job["audio_out"], audio.T, sr)
+        sf.write(job["audio_out"], audio.T, SAMPLE_RATE)
         result["audio"] = job["audio_out"]
     if job.get("video_out"):
-        result["replaced_audio"] = mux(video, audio, sr, job["video_out"])
+        result["replaced_audio"] = mux(video, audio, SAMPLE_RATE, job["video_out"])
         result["output"] = job["video_out"]
     else:
         result["output"] = job.get("audio_out", "")
