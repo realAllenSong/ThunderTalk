@@ -37,13 +37,13 @@ def env(monkeypatch):
     monkeypatch.setattr(policy, "start", lambda: None)
     monkeypatch.setattr(memory, "POLICY", policy)
     monkeypatch.setattr(memory, "trim_caches", lambda: None)
-    state = SimpleNamespace(free=[60], pressure=1, released=True, child=None, now=now, step=0.1)
+    state = SimpleNamespace(free=[60], pressure=1, pressure_fn=None, released=True, child=None, now=now, step=0.1)
 
     def free():
         return state.free.pop(0) if len(state.free) > 1 else state.free[0]
 
     monkeypatch.setattr(memory, "free_percent", free)
-    monkeypatch.setattr(memory, "pressure_level", lambda: state.pressure)
+    monkeypatch.setattr(memory, "pressure_level", lambda: state.pressure_fn() if state.pressure_fn else state.pressure)
     monkeypatch.setattr(mp, "_release_gpu", lambda: state.released)
 
     class Connection:
@@ -432,3 +432,33 @@ def test_compose_still_fails_at_once_when_memory_is_short(env):
     with pytest.raises(mp.MusicError) as err:
         _run(env, lambda child: None)
     assert err.value.code == "music:memory:20"
+
+
+class _Tolerant(mp.MusicProcess):
+    critical_readings = 3
+
+
+def test_a_moment_of_critical_pressure_is_tolerated_when_allowed(env):
+    """Loading a 10 GB model can touch critical pressure for a second while
+    macOS swaps other apps out; only a held critical state stops the job."""
+    env.step = 0.5
+    readings = iter([memory.PRESSURE_CRITICAL, memory.PRESSURE_CRITICAL] + [1] * 1000)
+    env.pressure_fn = lambda: next(readings)
+
+    def script(child):
+        if child.polls == 20:
+            child.emit("done")
+    env.child = Child(script)
+    result = _Tolerant(clock=lambda: env.now[0]).run("request", lambda e: None, threading.Event(),
+                                                     ram_need_mb=12000, total_mb=65536)
+    assert result == "done"
+
+
+def test_held_critical_pressure_still_stops_a_tolerant_job(env):
+    env.step = 0.5
+    env.pressure = memory.PRESSURE_CRITICAL
+    env.child = Child(lambda child: None)
+    with pytest.raises(mp.MusicError) as err:
+        _Tolerant(clock=lambda: env.now[0]).run("request", lambda e: None, threading.Event(),
+                                                ram_need_mb=12000, total_mb=65536)
+    assert err.value.code.startswith("music:memory_low:") and "critical for 3 s" in err.value.detail

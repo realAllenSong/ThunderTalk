@@ -52,7 +52,8 @@ RAM_NEED_MB = 11000
 ADMIT_FREE_PERCENT = 10
 ADMIT_LEFT_FRACTION = 0.01         # ~0.4 GB spare on a 36 GB Mac beyond RAM_NEED_MB
 ADMIT_WAIT_S = 1800.0              # wait up to 30 min for memory, then fail with foley:memory:<pct>
-ABORT_FREE_PERCENT = 5             # stop below 5 % free (twice), or at critical pressure
+ABORT_FREE_PERCENT = 5             # stop below 5 % free (twice), or at critical pressure ...
+CRITICAL_READINGS = 3              # ... held for 3 s: loading the generator can touch it for a moment
 
 INFO = BackendInfo(
     id=ID, name="HunyuanVideo-Foley XXL",
@@ -150,6 +151,7 @@ def _process_class():
         admit_free_percent = ADMIT_FREE_PERCENT
         admit_left_fraction = ADMIT_LEFT_FRACTION
         admit_wait_s = ADMIT_WAIT_S
+        critical_readings = CRITICAL_READINGS
         warn_free_percent = 10
         abort_free_percent = ABORT_FREE_PERCENT
 

@@ -91,6 +91,7 @@ class MusicProcess:
     warn_free_percent = WARN_FREE_PERCENT
     abort_free_percent = ABORT_FREE_PERCENT
     admit_wait_s = 0.0              # > 0: wait this long for memory instead of failing at once
+    critical_readings = 1           # stop after this many critical-pressure readings in a row (1 per second)
 
     def __init__(self, clock=time.monotonic) -> None:
         self._clock = clock
@@ -174,7 +175,7 @@ class MusicProcess:
         last_event = next_memory = previous = now
         cpu_at_event = self._child_cpu()
         cancel_at = None
-        low = 0
+        low = critical = 0
         warned = False
         while True:
             now = self._clock()
@@ -189,8 +190,11 @@ class MusicProcess:
                 next_memory = now + MEMORY_EVERY_S
                 free = memory_policy.free_percent()
                 low = low + 1 if free is not None and free < self.abort_free_percent else 0
-                if low >= 2 or memory_policy.pressure_level() == memory_policy.PRESSURE_CRITICAL:
-                    raise MusicError(f"music:memory_low:{free if free is not None else '?'}")
+                critical = critical + 1 if memory_policy.pressure_level() == memory_policy.PRESSURE_CRITICAL else 0
+                if low >= 2 or critical >= self.critical_readings:
+                    raise MusicError(f"music:memory_low:{free if free is not None else '?'}",
+                                     f"macOS memory pressure critical for {critical} s" if critical
+                                     else f"only {free}% of memory free")
                 if free is not None and free < self.warn_free_percent:
                     if not warned:
                         on_event(("memory_low_warn", free))
