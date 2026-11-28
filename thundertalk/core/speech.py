@@ -284,7 +284,8 @@ def _download_hf_dir(d: Download, cb, cancel) -> None:
     target.mkdir(parents=True, exist_ok=True)
     fetched = target / (_hf_dir_marker(d) + ".fetched")
     if not d.convert_bf16 or not fetched.is_file():
-        models._hf_snapshot(d.source, target, list(d.allow), None, cb, cancel, revision=d.revision or None)
+        pinned = {"revision": d.revision} if d.revision else {}
+        models._hf_snapshot(d.source, target, list(d.allow), None, cb, cancel, **pinned)
         if d.convert_bf16:
             fetched.write_text(d.source)
     if d.convert_bf16:

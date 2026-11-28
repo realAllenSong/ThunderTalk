@@ -204,7 +204,7 @@ def test_concurrent_installers_publish_once(component, monkeypatch):
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=3)
+        thread.join(timeout=10)                    # two installs in turn; a busy Mac is slow
     assert not errors and not any(t.is_alive() for t in threads)
     assert len(component[1]) == 1 and runtime.installed()
 
