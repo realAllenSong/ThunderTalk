@@ -134,11 +134,26 @@ def load_foley_model(paths: dict, cfg, device):
     """Stage 2: the 10 GB generator, alone on the GPU."""
     import torch
     from hunyuanvideo_foley.models.hifi_foley import HunyuanVideoFoley
-    foley = HunyuanVideoFoley(cfg, dtype=torch.bfloat16, device=device)
-    _missing, unexpected = foley.load_state_dict(_plain(Path(paths["weights"]), "hunyuanvideo_foley.pth"), strict=False)
+    # Built empty ("meta"), then each weight moves from the memory-mapped file to
+    # the GPU one tensor at a time and is attached as is. Building on the GPU and
+    # copying the checkpoint in held 10 GB of GPU memory plus the 10 GB file at
+    # once and drove a 36 GB Mac to critical pressure in seconds; this way the
+    # peak is the model alone (~10.6 GB) and loading takes ~6 s.
+    with torch.device("meta"):
+        foley = HunyuanVideoFoley(cfg, dtype=torch.bfloat16, device=torch.device("meta"))
+    weights = _plain(Path(paths["weights"]), "hunyuanvideo_foley.pth")
+    for name in list(weights):
+        tensor = weights[name]
+        weights[name] = tensor.to(device, dtype=torch.bfloat16) if tensor.is_floating_point() else tensor.to(device)
+        del tensor
+    missing, unexpected = foley.load_state_dict(weights, strict=False, assign=True)
+    del weights
     if unexpected:
         raise RuntimeError(f"unexpected weights: {unexpected[:3]}")
-    return foley.to(device=device, dtype=torch.bfloat16).eval()
+    empty = [n for n, t in [*foley.named_parameters(), *foley.named_buffers()] if t.is_meta]
+    if missing or empty:
+        raise RuntimeError(f"weights missing from the checkpoint: {(missing or empty)[:3]}")
+    return foley.eval().requires_grad_(False)
 
 
 def load_decoder(paths: dict, device):

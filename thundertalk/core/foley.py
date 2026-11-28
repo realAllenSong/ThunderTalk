@@ -13,7 +13,8 @@ shown before the download.
 Jobs run in a spawned process (``core/foley_worker.py``) managed like
 Compose's: memory admission, dictation first, cancel, and the process exit
 frees the GPU heap. Measured on an M3 Max (36 GB): a 10.7 s clip in about
-2 min of generation (50 steps) plus ~40 s of loading; peak ~8 GB.
+2 min of generation (50 steps); loading is staged (encoders ~3 GB, then the
+generator 10.6 GB, then the VAE 1.5 GB), so the peak is the generator alone.
 """
 from __future__ import annotations
 
@@ -42,9 +43,15 @@ LICENSE_NOTE = {
            "英国和韩国，并附有使用限制。下载即表示你接受该协议。"),
 }
 MAX_STEPS, DEFAULT_STEPS, DEFAULT_GUIDANCE = 100, 50, 4.5
-ADMIT_FREE_PERCENT = 10            # start with ≥ 10 % free: macOS compresses / swaps the rest
+# The largest stage (the generator) keeps 10.6 GB on the GPU (measured), and GPU
+# memory cannot be swapped out, so a job starts only when that much is free
+# (reclaimable pages count) and otherwise waits; once running, other apps may be
+# compressed and swapped (a slower Mac for a few minutes is accepted).
+RAM_NEED_MB = 11000
+ADMIT_FREE_PERCENT = 10
+ADMIT_LEFT_FRACTION = 0.01         # ~0.4 GB spare on a 36 GB Mac beyond RAM_NEED_MB
+ADMIT_WAIT_S = 1800.0              # wait up to 30 min for memory, then fail with foley:memory:<pct>
 ABORT_FREE_PERCENT = 5             # stop below 5 % free (twice), or at critical pressure
-RAM_NEED_MB = 9000                 # measured peak ~7.6 GB RSS plus MPS working set
 
 INFO = BackendInfo(
     id=ID, name="HunyuanVideo-Foley XXL",
@@ -134,12 +141,14 @@ def _process_class():
         with the foley worker as the child. The worker's ``done`` event carries
         the result, which the manager would otherwise swallow.
 
-        Looser memory rules than Compose: a sound-for-video job may run while
-        the Mac compresses and swaps other apps (slower for a few minutes is
-        accepted); it stops only when free memory nearly runs out or macOS
-        reports critical pressure, so the Mac never freezes."""
+        Memory rules: it waits (up to ``ADMIT_WAIT_S``) until the generator
+        fits in free memory, then may run while the Mac compresses and swaps
+        other apps (slower for a few minutes is accepted); it stops only when
+        free memory nearly runs out or macOS reports critical pressure, so the
+        Mac never freezes."""
         admit_free_percent = ADMIT_FREE_PERCENT
-        admit_left_fraction = 0.0
+        admit_left_fraction = ADMIT_LEFT_FRACTION
+        admit_wait_s = ADMIT_WAIT_S
         warn_free_percent = 10
         abort_free_percent = ABORT_FREE_PERCENT
 

@@ -2,7 +2,6 @@
 No model is loaded here; the end-to-end run is measured separately."""
 from __future__ import annotations
 
-import io
 import threading
 import zipfile
 from types import SimpleNamespace
@@ -222,16 +221,30 @@ def test_foley_jobs_go_through_the_app_queue_and_mcp():
     assert calls[0][:2] == ("foley", "/v.mp4") and "--prompt" in calls[0] and "--out" in calls[0]
 
 
-def test_foley_runs_under_memory_pressure_that_would_stop_compose(monkeypatch):
-    """The user accepts a slower Mac for a few minutes, never a frozen one."""
+def test_foley_starts_only_when_the_generator_fits_and_then_tolerates_pressure(monkeypatch):
+    """GPU memory cannot be swapped, so the 10.6 GB generator must fit before
+    it starts; once running, a slower Mac is accepted, a frozen one never."""
     from thundertalk.core import memory_policy, music_process
     monkeypatch.setattr(music_process, "_release_gpu", lambda: True)
-    monkeypatch.setattr(memory_policy, "free_percent", lambda: 17)
-    with pytest.raises(music_process.MusicError):
-        music_process.admit(15000, 36864)                                    # Compose keeps its 40 % rule
     P = foley._process_class()
-    music_process.admit(15000, 36864, free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
-    monkeypatch.setattr(memory_policy, "free_percent", lambda: 8)
+    rules = dict(free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 25)           # 9 GB free on 36 GB
     with pytest.raises(music_process.MusicError):
-        music_process.admit(15000, 36864, free_percent=P.admit_free_percent, left_fraction=P.admit_left_fraction)
+        music_process.admit(foley.RAM_NEED_MB, 36864, **rules)
+    monkeypatch.setattr(memory_policy, "free_percent", lambda: 33)           # 12.2 GB free
+    music_process.admit(foley.RAM_NEED_MB, 36864, **rules)
+    assert P.admit_wait_s >= 600                                             # waits rather than failing
     assert P.abort_free_percent < music_process.ABORT_FREE_PERCENT
+
+
+def test_the_cli_reports_waiting_for_memory(monkeypatch, tmp_path):
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+
+    def fake_generate(path, **kw):
+        kw["on_event"](("waiting_memory", 21))
+        return {"output": kw["video_out"]}
+    monkeypatch.setattr(foley, "ready", lambda: True)
+    monkeypatch.setattr(foley, "generate", fake_generate)
+    rc, events = _run(["foley", str(video), "--out", str(tmp_path / "o.mp4")])
+    assert rc == 0 and {"type": "stage", "label": "waiting_for_memory", "free_percent": 21} in events

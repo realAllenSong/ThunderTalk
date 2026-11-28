@@ -52,6 +52,8 @@ def cmd_foley(a, out) -> dict:
             out.stage(e[1])
         elif kind == "progress":
             out.progress(e[1])
+        elif kind == "waiting_memory":
+            out.emit(type="stage", label="waiting_for_memory", free_percent=e[1])
         elif kind == "memory_low_warn":
             out.emit(type="stage", label="memory_low", free_percent=e[1])
     try:

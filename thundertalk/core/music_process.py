@@ -26,6 +26,7 @@ WARN_FREE_PERCENT = 25
 ABORT_FREE_PERCENT = 15
 STALL_S = 180.0
 STALL_CPU_S = 1.0                 # a worker that used this much CPU since its last event is slow, not stuck
+ADMIT_RETRY_S = 5.0               # how often a job that waits for memory checks again
 SUSPEND_GAP_S = 5.0               # a longer gap between two watch rounds means this process was paused
 CANCEL_GRACE_S = 10.0
 EXIT_GRACE_S = 10.0
@@ -89,6 +90,7 @@ class MusicProcess:
     admit_left_fraction = ADMIT_LEFT_FRACTION
     warn_free_percent = WARN_FREE_PERCENT
     abort_free_percent = ABORT_FREE_PERCENT
+    admit_wait_s = 0.0              # > 0: wait this long for memory instead of failing at once
 
     def __init__(self, clock=time.monotonic) -> None:
         self._clock = clock
@@ -113,10 +115,10 @@ class MusicProcess:
             raise MusicError("model_busy")
         try:
             with self._lock:
-                with GPU_LOCK:
-                    admit(ram_need_mb, total_mb or total_memory_mb(), free_percent=self.admit_free_percent,
-                          left_fraction=self.admit_left_fraction)
-                    connection = self._spawn(request)
+                connection = self._admit_and_spawn(request, on_event, cancel, ram_need_mb,
+                                                   total_mb or total_memory_mb())
+                if connection is None:
+                    return "cancelled"
                 self._clean = False
                 try:
                     return self._watch(connection, on_event, cancel)
@@ -125,6 +127,30 @@ class MusicProcess:
                     self._stop(EXIT_GRACE_S if self._clean else 0.0)
         finally:
             EXTRA_MODEL.release()
+
+    def _admit_and_spawn(self, request, on_event: OnEvent, cancel: threading.Event,
+                         ram_need_mb: int, total_mb: int):
+        """Start the worker once memory admits it; ``None`` if cancelled while waiting.
+        With ``admit_wait_s`` the job waits (reporting ``("waiting_memory", free)``
+        once) rather than failing while other apps hold the memory."""
+        deadline = self._clock() + self.admit_wait_s
+        told = False
+        while True:
+            with GPU_LOCK:
+                try:
+                    admit(ram_need_mb, total_mb, free_percent=self.admit_free_percent,
+                          left_fraction=self.admit_left_fraction)
+                except MusicError as exc:
+                    if not exc.code.startswith("music:memory:") or self._clock() >= deadline:
+                        raise
+                    free = exc.code.rsplit(":", 1)[1]
+                else:
+                    return self._spawn(request)
+            if not told:
+                on_event(("waiting_memory", int(free) if free.isdigit() else None))
+                told = True
+            if cancel.wait(ADMIT_RETRY_S):
+                return None
 
     def _spawn(self, request):
         from thundertalk.core.music_worker import _serve

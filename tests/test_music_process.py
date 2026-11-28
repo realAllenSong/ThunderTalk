@@ -386,3 +386,49 @@ def test_child_surviving_kill_is_kept_for_the_idle_sweep(env, monkeypatch):
 
 def test_total_memory_reads_hw_memsize():
     assert mp.total_memory_mb() > 1024
+
+
+class _Waiting(mp.MusicProcess):
+    admit_wait_s = 60.0
+
+
+def _run_waiting(env, script, cancel=None):
+    env.child = Child(script)
+    events = []
+    result = _Waiting(clock=lambda: env.now[0]).run("request", events.append, cancel or threading.Event(),
+                                                     ram_need_mb=12000, total_mb=65536)
+    return result, events
+
+
+def test_a_job_allowed_to_wait_starts_once_memory_frees(env, monkeypatch):
+    monkeypatch.setattr(mp, "ADMIT_RETRY_S", 0.001)
+    env.free = [20, 20, 20, 60]                  # three refusals, then room
+
+    def done(child):
+        child.emit("done")
+    result, events = _run_waiting(env, done)
+    assert result == "done" and events.count(("waiting_memory", 20)) == 1
+
+
+def test_waiting_for_memory_can_be_cancelled_and_has_a_deadline(env, monkeypatch):
+    monkeypatch.setattr(mp, "ADMIT_RETRY_S", 0.001)
+    env.free = [20]
+    cancel = threading.Event()
+    cancel.set()
+    assert _run_waiting(env, lambda child: None, cancel)[0] == "cancelled"
+    assert not hasattr(env.child, "request")                                       # never spawned
+
+    def tick(_):
+        env.now[0] += 30.0                       # each retry: 30 s later
+        return False
+    monkeypatch.setattr(threading.Event, "wait", lambda self, timeout=None: tick(timeout))
+    with pytest.raises(mp.MusicError) as err:
+        _run_waiting(env, lambda child: None)
+    assert err.value.code == "music:memory:20"
+
+
+def test_compose_still_fails_at_once_when_memory_is_short(env):
+    env.free = [20]
+    with pytest.raises(mp.MusicError) as err:
+        _run(env, lambda child: None)
+    assert err.value.code == "music:memory:20"
