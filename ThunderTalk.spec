@@ -81,7 +81,12 @@ custom_datas = [(str(_p), "assets" if _p.is_file() else f"assets/{_p.name}")
                 for _p in sorted(Path("assets").iterdir()) if not _p.name.startswith(".")]
 custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/runtime_music_manifest.json', 'thundertalk/core'),
+                 ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core'),
                  ('third_party/acestep', 'third_party/acestep')]
+# Sound for video: the worker puts these import stand-ins on sys.path as plain files.
+custom_datas += [(str(_f), str(_f.parent)) for _f in sorted(Path("thundertalk/core/foley_shims").rglob("*"))
+                 if _f.is_file() and "__pycache__" not in _f.parts and not _f.name.startswith(".")]
+hidden_imports += ["thundertalk.core.foley", "thundertalk.core.foley_worker", "thundertalk.cli_foley"]
 for _file in _stdlib.rglob("*.py"):
     _rel = _file.relative_to(_stdlib)
     if not any(p in _skip_stdlib for p in _rel.parts):

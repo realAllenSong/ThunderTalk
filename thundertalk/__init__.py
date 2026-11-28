@@ -3,7 +3,7 @@
 import os
 import sys
 
-__version__ = "1.20.1"
+__version__ = "1.21.0"
 
 
 def asset_path(filename: str) -> str:

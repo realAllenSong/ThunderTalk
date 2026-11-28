@@ -2,6 +2,14 @@
 
 ThunderTalk 每个版本新增和修复的内容。带测量数据的完整说明见每个 [GitHub Release](https://github.com/realAllenSong/ThunderTalk/releases)。
 
+## v1.21.0 (2026-11-28)
+
+- **给无声视频配音效：`thundertalk foley VIDEO --out OUT`**（MCP：`add_sound_to_video`）。腾讯的 HunyuanVideo-Foley XXL 看画面生成同步的音效，48 kHz，可以用英文 `--prompt` 引导。输出 `.mp4/.mov/.m4v` 得到配好音的视频（画面原样复制，原声被替换），输出 `.wav` 只要音效；超过 15 秒的视频分段生成，段与段之间交叉淡化。需要单独下载约 15 GB（`models download hunyuanvideo-foley --accept-license`），使用《腾讯混元社区许可协议》，该协议不适用于欧盟、英国和韩国；代码按固定提交下载并校验哈希，所有权重都只按纯数据读取。目前只有命令行和 Agent 可用，工作室界面还没有。
+  - 36 GB M3 Max 实测（50 步）：8 秒视频共 154 秒（读视频 10.5 秒、加载 7.3 秒、生成 127 秒、解码 4.5 秒）；29 秒视频共 365 秒（分 3 段，生成 319 秒）。内存峰值 11.4 GB；29 秒那段全程 macOS 内存压力正常。
+  - 模型分阶段加载（先看画面和读提示词的编码器，再是生成模型，最后是音频解码器），同一时间内存里只有一个大模型。生成模型先建空壳，再从文件逐个放入权重：原来先建好模型再拷权重，模型和文件同时占内存（约 20 GB），几秒内就把 Mac 推到内存危急。视频编码器改为每次处理几帧：一次全部处理时，29 秒视频在第一阶段就到了 20 GB，现在是 9.6 GB，提取的特征不变。
+  - 空闲内存够装下生成模型才开始，否则排队等待（最多 30 分钟，可取消，显示为 `waiting_for_memory`）。运行期间其他应用可能被压缩或换出，Mac 会慢几分钟；macOS 报告内存危急时会停止。任务走 App 的任务队列，每一步之间给听写让路。
+- **修复：** 进程被其他工具暂停过（比如内存紧张时由任务队列暂停）之后，以及内存紧张下模型加载较慢时，作曲（和配音效）任务不再误报 `stalled`。只有完全不再使用 CPU 的进程才判定为卡死。
+
 ## v1.20.1 (2026-11-22)
 
 - **Kokoro 的英文发音修好了。**英文原先由 espeak 转成音标，而 Kokoro 不认识其中的 "-er" 音（teacher、water、better、calendar、computer、customer……），于是被悄悄略掉了："my teach said the wet would be better"、"the lad to the up floor"。现在英文单词按 Kokoro 自带的发音词典来读。12 句英文、两个音色，用 Whisper large-v3-turbo 回读：修之前 252 个词错 49 个（19.4%），修之后错 2 个（0.8%）。中文输出逐字节不变，中文里夹的英文单词也一起修好了，生成速度不变。凡是用 Kokoro 朗读的地方都受益：工作室 ▸ 朗读、`thundertalk speak`、MCP 和 `thundertalk serve`。

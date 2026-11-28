@@ -89,6 +89,14 @@ On the measured 36 GiB M3 Max, turbo generated 60 s in about 32 s (13.0 GiB peak
 
 Use genre, mood and instruments for style prompts; Compose warns on real artist names and offers to remove them. When distributing to streaming platforms, disclose AI-generated music through the platform or distributor's disclosure process.
 
+### Sound for video (command line and agents)
+
+`thundertalk foley VIDEO --out OUT` adds sound effects to a silent clip, timed to what happens in the picture: footsteps when a foot lands, a splash when something hits the water. An optional `--prompt` in English steers it ("rain on a tin roof, distant thunder"). Writing `.mp4/.mov/.m4v` gives the video with the new sound (the picture is copied untouched, any original sound is replaced); writing `.wav` gives the sound alone. Agents use the MCP tool `add_sound_to_video`. There is no Studio screen for it yet.
+
+It runs [HunyuanVideo-Foley](https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley) XXL (Tencent) on your Mac. The model is an opt-in download of about 15 GB that needs `thundertalk models download hunyuanvideo-foley --accept-license`: it is under the Tencent Hunyuan Community License, which does not apply in the European Union, the United Kingdom or South Korea. It needs a Mac with at least 24 GB of RAM, and a job starts only when about 11 GB is free; until then it waits, for up to 30 minutes. Clips longer than 15 s are done in overlapping pieces joined with a crossfade.
+
+On a 36 GB M3 Max, an 8-second clip took 154 s in all (127 s of generation at 50 steps), and a 29-second clip took 365 s, with 11.4 GB at the peak.
+
 ## Features
 
 **Dictation**
@@ -106,7 +114,7 @@ Use genre, mood and instruments for style prompts; Compose warns on real artist 
 
 - ThunderTalk ASR 0.6B (the default, tuned for names and dictation), Qwen3-ASR 0.6B and 1.7B, Fun-ASR-Nano, SenseVoice-Small, NVIDIA Parakeet-TDT, MOSS-Transcribe-Diarize (speaker labels) and Apple's built-in recognizer (nothing to download). The app reads your hardware and recommends one; `thundertalk eval` measures them on your own Mac. Details: [Supported models](#supported-models).
 
-**Studio:** transcribe files and links (YouTube, Bilibili and more), batch exports, subtitles, meeting notes, text to speech with cloned voices, and original songs. See [Studio](#studio).
+**Studio:** transcribe files and links (YouTube, Bilibili and more), batch exports, subtitles, meeting notes, text to speech with cloned voices, and original songs. Sound effects for silent video from the command line. See [Studio](#studio).
 
 **For agents and scripts:** the `thundertalk` command line covers every Studio feature with JSON-lines output and batches; `ThunderTalk --mcp` is an MCP server for Claude Code, Codex, Cursor and other agents. While the app is open, their jobs wait in one queue and give way to your dictation. `thundertalk serve` is a local streaming speech API for voice agents. See [Command line](#command-line).
 
@@ -178,6 +186,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 "$TT" --cli burn video.mp4 --subtitles talk.srt --out subtitled.mp4 --soft
 "$TT" --cli translate --text 'Hello' --source-language eng --target cmn --out translated.txt
 "$TT" --cli compose --instrumental --style 'gentle piano, warm guitar' --length 10 --model turbo --planner off
+"$TT" --cli foley clip.mp4 --out clip-with-sound.mp4 --prompt 'footsteps on gravel, birds'
 "$TT" --cli speak --text 'Hello 你好' --out hi.m4a --engine best
 "$TT" --cli speak --text-file script.txt --voice voxcpm2:lively-explainer-zh --polish --out voiceover.wav
 "$TT" --cli voices add reference.wav --name Demo --transcript 'The words spoken in this clip.'
