@@ -1294,7 +1294,7 @@ def test_compose_tab_is_offered_only_where_music_runs(qapp, isolated_home):
     page = _page(compose=False)
     try:
         assert page.compose_tab is None
-        assert [k for k, _ in page._tab_options()] == ["transcribe", "speak"]
+        assert [k for k, _ in page._tab_options()] == ["transcribe", "speak", "sound"]
         page.show_tab("compose")                                      # ignored, no crash
     finally:
         page.shutdown()
@@ -1308,7 +1308,7 @@ def test_compose_tab_switching_and_labels(qapp, isolated_home):
     from thundertalk.core import i18n
     page = _page(compose=True)
     try:
-        assert [k for k, _ in page._tab_options()] == ["transcribe", "speak", "compose"]
+        assert [k for k, _ in page._tab_options()] == ["transcribe", "speak", "compose", "sound"]
         page.show_tab("compose")
         assert page.compose_tab.isVisible() and not page.speak_tab.isVisible()
         page.show_tab("speak")

@@ -158,8 +158,9 @@ class StudioPage(QWidget):
         if key != "sound":
             self._sound.stop_playback()
 
-    def _on_heavy_busy(self, _on: bool) -> None:
-        any_heavy = any(h.busy() for h in self._heavy())
+    def _on_heavy_busy(self, on: bool) -> None:
+        # The signal can arrive before the tab's own state says busy: trust it either way.
+        any_heavy = on or any(h.busy() for h in self._heavy())
         self._speak.set_blocked(any_heavy)
         self._transcribe.set_blocked(any_heavy)
         self._sync_blocked()
