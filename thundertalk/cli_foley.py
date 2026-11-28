@@ -1,7 +1,7 @@
 """`thundertalk foley VIDEO --out OUT`: sound effects for a (silent) video.
 
-HunyuanVideo-Foley XXL watches the clip and generates matching 48 kHz stereo
-sound; ``--prompt`` steers it ("rain on a tin roof, distant thunder"). ``--out``
+HunyuanVideo-Foley XXL watches the clip and generates matching 48 kHz sound
+(mono .wav; a stereo track in the video); ``--prompt`` steers it ("rain on a tin roof, distant thunder"). ``--out``
 ending in .mp4/.mov/.m4v writes the video with the new sound (the picture is
 copied, any original sound is replaced); ending in .wav writes the sound only.
 ``--audio-out`` adds a .wav beside a video output. Clips longer than 15 s are

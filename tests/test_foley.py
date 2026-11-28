@@ -248,3 +248,22 @@ def test_the_cli_reports_waiting_for_memory(monkeypatch, tmp_path):
     monkeypatch.setattr(foley, "generate", fake_generate)
     rc, events = _run(["foley", str(video), "--out", str(tmp_path / "o.mp4")])
     assert rc == 0 and {"type": "stage", "label": "waiting_for_memory", "free_percent": 21} in events
+
+
+def test_the_meter_keeps_a_peak_per_stage(monkeypatch, capsys):
+    readings = iter([1.0, 3.0, 2.0, 5.0, 4.0, 4.0, 4.0])
+    monkeypatch.setattr(foley_worker, "footprint_gb", lambda: next(readings, 4.0))
+    m = foley_worker._Meter(every=3600)                    # sampled only at stage changes here
+    m.enter("read_video")
+    m._sample()
+    m.enter("load_model")
+    m._sample()
+    peaks = m.close()
+    assert peaks == {"read_video": 3.0, "load_model": 5.0}
+    assert "[foley] load_model: peak 5.0 GB" in capsys.readouterr().err
+
+
+def test_the_footprint_reads_this_process():
+    import platform
+    gb = foley_worker.footprint_gb()
+    assert (gb > 0.01) if platform.system() == "Darwin" else gb == 0.0

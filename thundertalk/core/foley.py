@@ -1,6 +1,7 @@
 """Sound for silent video: HunyuanVideo-Foley (Tencent) watches a clip and
 generates the matching sound — footsteps when a foot lands, a splash when
-someone hits the water — as 48 kHz stereo, optionally steered by a prompt.
+someone hits the water — as 48 kHz mono (a stereo track in the video),
+optionally steered by a prompt.
 
 Opt-in Studio/CLI feature. Nothing is downloaded until the user asks: the
 ``foley`` runtime component (upstream code at a pinned commit plus a few

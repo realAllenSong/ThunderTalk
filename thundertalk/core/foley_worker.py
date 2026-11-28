@@ -255,20 +255,29 @@ def join(pieces: list, starts: list[float], seconds: float, sr: int = SAMPLE_RAT
     return out
 
 
-def _sync_features(x, model):
-    """Upstream ``encode_video_with_sync`` without the hard-coded ``.cuda()``."""
+SYNC_BATCH = 8              # 16-frame segments per Synchformer call
+SIGLIP_BATCH = 16           # 512 px frames per SigLIP2 call (a 15 s window has 120)
+
+
+def _sync_features(x, model, batch: int = SYNC_BATCH):
+    """Upstream ``encode_video_with_sync`` without the hard-coded ``.cuda()``, a
+    few segments per call: all of a 15 s window at once (45 segments of
+    space-time attention) took ~10 GB of GPU memory on top of the encoders and
+    pushed a 29 s clip past 20 GB. Same features either way."""
     import torch
     from einops import rearrange
     b, t = x.shape[:2]
     seg, hop = 16, 8
     n = (t - seg) // hop + 1
-    x = torch.stack([x[:, i * hop:i * hop + seg] for i in range(n)], dim=1).to(model.device)
+    x = torch.stack([x[:, i * hop:i * hop + seg] for i in range(n)], dim=1)
     x = rearrange(x, "b s t c h w -> (b s) 1 t c h w")
     dev = torch.device(model.device).type
-    with torch.autocast(device_type=dev, enabled=dev != "cpu",
-                        dtype=torch.half if dev == "cuda" else torch.bfloat16):
-        y = model.syncformer_model(x)
-    return rearrange(y, "(b s) 1 t d -> b (s t) d", b=b)
+    out = []
+    for i in range(0, x.shape[0], batch):
+        with torch.autocast(device_type=dev, enabled=dev != "cpu",
+                            dtype=torch.half if dev == "cuda" else torch.bfloat16):
+            out.append(model.syncformer_model(x[i:i + batch].to(model.device)))
+    return rearrange(torch.cat(out), "(b s) 1 t d -> b (s t) d", b=b)
 
 
 def encode_window(path: str, start: float, length: float, prompt: str, model, cfg):
@@ -280,7 +289,8 @@ def encode_window(path: str, start: float, length: float, prompt: str, model, cf
     with torch.inference_mode():
         sig = frames(path, SIGLIP_FPS, start, length)
         imgs = torch.stack([model.siglip2_preprocess(Image.fromarray(f).convert("RGB")) for f in sig])
-        siglip = encode_video_with_siglip2(imgs.to(model.device).unsqueeze(0), model).to(model.device)
+        siglip = encode_video_with_siglip2(imgs.to(model.device).unsqueeze(0), model,
+                                          batch_size=SIGLIP_BATCH).to(model.device)
         syn = frames(path, SYNC_FPS, start, length)
         syn = model.syncformer_preprocess(torch.from_numpy(syn).permute(0, 3, 1, 2)).unsqueeze(0)
         sync = _sync_features(syn, model)
@@ -362,6 +372,53 @@ def mux(video_in: str, audio, sr: int, video_out: str) -> bool:
     return had_audio
 
 
+def footprint_gb() -> float:
+    """This process's physical footprint (what Activity Monitor shows as Memory,
+    GPU buffers included on Apple silicon); 0.0 where it cannot be read."""
+    import ctypes
+    import os
+    try:
+        info = (ctypes.c_uint64 * 40)()
+        if ctypes.CDLL("libc.dylib").proc_pid_rusage(os.getpid(), 2, info) != 0:       # RUSAGE_INFO_V2
+            return 0.0
+        return round(info[9] / 2**30, 2)        # after the 16-byte uuid: ..., resident, phys_footprint
+    except (OSError, AttributeError):
+        return 0.0
+
+
+class _Meter:
+    """Peak footprint per stage, sampled in the background; each finished stage
+    is also logged to stderr so a run that gets stopped still leaves numbers."""
+
+    def __init__(self, every: float = 0.25) -> None:
+        import threading
+        self.peaks: dict[str, float] = {}
+        self.stage = "start"
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, args=(every,), daemon=True)
+        self._thread.start()
+
+    def _loop(self, every):
+        while not self._stop.wait(every):
+            self._sample()
+
+    def _sample(self):
+        gb = footprint_gb()
+        if gb > self.peaks.get(self.stage, 0.0):
+            self.peaks[self.stage] = gb
+
+    def enter(self, stage: str) -> None:
+        self._sample()
+        if self.stage in self.peaks:
+            print(f"[foley] {self.stage}: peak {self.peaks[self.stage]} GB", file=sys.stderr, flush=True)
+        self.stage = stage
+
+    def close(self) -> dict:
+        self.enter("end")
+        self._stop.set()
+        return {k: v for k, v in self.peaks.items() if k not in ("start", "end")}
+
+
 def run(job: dict, send, go, cancel) -> dict:
     """Three stages so that at most one large model is on the GPU at a time:
     encoders (~3 GB) → generator (~10 GB) → audio VAE (~1.5 GB). Loading all of
@@ -390,6 +447,13 @@ def run(job: dict, send, go, cancel) -> dict:
 
     device = _device()
     timings = {}
+    meter = _Meter()
+    plain_send = send
+
+    def send(event):                                        # noqa: F811 - the stage also names the meter's bucket
+        if event[0] == "stage":
+            meter.enter(event[1])
+        plain_send(event)
 
     send(("stage", "read_video"))
     t = time.monotonic()
@@ -437,7 +501,8 @@ def run(job: dict, send, go, cancel) -> dict:
     audio = join(pieces, [s for s, _ in spans], seconds, SAMPLE_RATE)
 
     send(("stage", "write"))
-    result = {"duration": round(seconds, 2), "windows": len(spans), "steps": steps,
+    peaks = meter.close()
+    result = {"peak_memory_gb": peaks, "duration": round(seconds, 2), "windows": len(spans), "steps": steps,
               "load_seconds": round(timings["load_model"], 1), "generate_seconds": round(timings["generate"], 1),
               "stage_seconds": {k: round(v, 1) for k, v in timings.items()},
               "device": device.type, "sample_rate": SAMPLE_RATE}
