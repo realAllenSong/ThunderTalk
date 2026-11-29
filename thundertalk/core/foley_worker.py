@@ -622,7 +622,7 @@ def decode_mlx(folder: Path, latents: list) -> list:
     pieces = []
     try:
         for lat, audio_len in latents:
-            audio = np.array(dec(mx.array(lat)))[0]
+            audio = np.array(dec.decode(mx.array(lat)))[0]          # 1 s chunks: same audio, flat memory
             pieces.append(audio[..., : int(round(audio_len * SAMPLE_RATE))])
     finally:
         dec = None
