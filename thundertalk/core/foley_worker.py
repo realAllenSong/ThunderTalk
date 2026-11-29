@@ -554,6 +554,35 @@ def _features_np(visual, texts) -> dict:
             "text": texts.text_feat.float().cpu().numpy(), "uncond": texts.uncond_text_feat.float().cpu().numpy()}
 
 
+MLX_ENCODER_FILES = ("siglip2_vision.safetensors", "synchformer_visual.safetensors", "clap_text.safetensors")
+
+
+def mlx_encoders_present(folder: Path) -> bool:
+    return all((folder / f).is_file() for f in MLX_ENCODER_FILES) and (folder / "clap_tokenizer").is_dir()
+
+
+def encode_mlx(folder: Path, video: str, spans: list, prompt: str, stop_if_cancelled) -> list:
+    """Stage 1 on MLX, in this process: SigLIP2 (float32), Synchformer (bf16) and CLAP. A 10.7 s
+    1080p clip: 8.9 s and 2.9 GB peak, against ~10 s and ~6 GB for the PyTorch encoders."""
+    import mlx.core as mx
+    import numpy as np
+    from foley_mlx.features import Encoders, encode
+    mx.set_cache_limit(512 << 20)           # freed activations go back to macOS, not into a cache
+    enc = Encoders.load(folder)
+    out = []
+    try:
+        for start, length in spans:
+            stop_if_cancelled()
+            f = encode(enc, video, start, length, prompt, siglip_batch=4, sync_batch=2)
+            mx.clear_cache()
+            out.append(({k: np.array(f[k]).astype(np.float32) for k in ("siglip", "sync", "text", "uncond")},
+                        f["audio_len"]))
+    finally:
+        enc = None
+        mx.clear_cache()
+    return out
+
+
 def generate_mlx(folder: Path, encoded: list, job: dict, go, cancel, on_step, send) -> list:
     """Stage 2 on MLX: the generator, one window at a time. Returns [(latents np, audio_len)]."""
     import mlx.core as mx
@@ -641,7 +670,9 @@ def run(job: dict, send, go, cancel) -> dict:
     engine = job.get("engine") or ("mlx" if mlx_available() else "torch")
     send(("stage", "read_video"))
     t = time.monotonic()
-    if engine == "mlx":
+    if engine == "mlx" and mlx_encoders_present(mlx_dir(job["paths"])):
+        encoded = encode_mlx(mlx_dir(job["paths"]), video, spans, job.get("prompt", ""), stop_if_cancelled)
+    elif engine == "mlx":
         encoded = encode_in_child(video, spans, job.get("prompt", ""), job["paths"], cancel, meter)
     else:
         encoders, cfg = load_feature_models(job["paths"], device)

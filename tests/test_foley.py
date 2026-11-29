@@ -338,3 +338,13 @@ def test_torch_generator_is_dropped_only_after_mlx_works(tmp_path):
     assert (w / "synchformer_state_dict.pth").exists()          # the encoders still need it
     with pytest.raises(RuntimeError):                            # no MLX copy and nothing to convert from
         fw.ensure_mlx_weights(paths)
+
+
+def test_mlx_encoders_are_used_only_when_all_their_files_are_there(tmp_path):
+    from thundertalk.core import foley_worker as fw
+    assert not fw.mlx_encoders_present(tmp_path)
+    for name in fw.MLX_ENCODER_FILES:
+        (tmp_path / name).write_bytes(b"x")
+    assert not fw.mlx_encoders_present(tmp_path)            # tokenizer still missing
+    (tmp_path / "clap_tokenizer").mkdir()
+    assert fw.mlx_encoders_present(tmp_path)
