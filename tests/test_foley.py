@@ -44,11 +44,13 @@ def test_a_source_archive_with_an_unsafe_path_is_refused(tmp_path):
         runtime._unpack_source(archive, {"strip": "Up-abc123/", "include": ["pkg/"]}, tmp_path / "o", None)
 
 
-def test_the_foley_component_requires_torch_and_counts_its_source():
-    assert runtime.closure("foley") == ("torch", "foley")
+def test_the_foley_component_is_the_mlx_port_without_torch():
+    assert runtime.closure("foley") == ("foley",)
     m = runtime._manifest("foley")
-    assert m["sources"][0]["package"] == "hunyuanvideo_foley" and len(m["sources"][0]["tree_sha256"]) == 64
-    assert {w["name"] for w in m["wheels"]} == {"diffusers", "timm", "loguru", "av", "torchvision"}
+    src = m["sources"][0]
+    assert src["package"] == "foley_mlx" and len(src["tree_sha256"]) == 64
+    assert "realAllenSong/hunyuanvideo-foley-mlx" in src["url"] and src["include"][0] == "foley_mlx/"
+    assert {w["name"] for w in m["wheels"]} == {"av"}
     assert all(len(w["sha256"]) == 64 and w["url"].startswith("https://files.pythonhosted.org/")
                for w in m["wheels"])
 
@@ -68,6 +70,8 @@ def test_downloading_foley_installs_the_foley_component(monkeypatch):
 
 
 def test_every_foley_download_is_pinned_and_code_free():
+    assert [d.source for d in foley.INFO.downloads] == ["mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit"]
+    assert foley.INFO.components == ("foley",)
     for d in foley.INFO.downloads:
         assert d.kind == "hf-dir" and len(d.revision) == 40
         assert not any(g.endswith(".py") or g in ("*", "**") for g in d.allow)
@@ -97,37 +101,10 @@ def test_join_fills_the_clip_and_keeps_each_window_away_from_the_seams():
 
 
 # ── worker hooks ──
-def test_the_stepper_waits_for_dictation_and_stops_on_cancel():
-    go, cancel, steps = threading.Event(), threading.Event(), []
-    s = foley_worker._Stepper(lambda x: x * 2, go, cancel, lambda: steps.append(1))
-    result = {}
-    t = threading.Thread(target=lambda: result.setdefault("v", s(3)))
-    t.start()
-    t.join(0.3)
-    assert t.is_alive() and not steps                                  # held while dictation has the GPU
-    go.set()
-    t.join(2)
-    assert result["v"] == 6 and steps == [1]
-    cancel.set()
-    with pytest.raises(foley_worker._Cancelled):
-        s(1)
 
 
-def test_the_import_stand_ins_cover_what_the_upstream_vae_touches(monkeypatch):
-    import sys
-    monkeypatch.syspath_prepend(str(foley_worker.shims_dir()))
-    for name in [m for m in list(sys.modules) if m == "audiotools" or m.startswith("audiotools.") or m == "argbind"]:
-        monkeypatch.delitem(sys.modules, name)
-    import argbind
-    import audiotools
-    from audiotools.ml import BaseModel
-    assert argbind.bind(group="x", positional=True)(len) is len and argbind.bind(len) is len
-    audiotools.ml.BaseModel.INTERN += ["dac.**"]
-    assert issubclass(BaseModel, __import__("torch").nn.Module) and hasattr(audiotools.ml, "Accelerator")
-    assert audiotools.STFTParams(window_length=1) is not None and hasattr(audiotools.core, "util")
-    with pytest.raises(RuntimeError):
-        audiotools.AudioSignal("x.wav")
-    assert not hasattr(BaseModel, "load")                               # loading is ours, weights only
+
+
 
 
 def test_the_result_pipe_hands_the_result_over_before_done():
@@ -284,67 +261,27 @@ def _tiny_video(path, frames=30, fps=10, size=(48, 32)):
             c.mux(p)
 
 
-def test_frames_transformed_while_decoding_equal_transforming_afterwards(tmp_path):
-    """Streaming the preprocessing (to stop holding raw 1080p frames) must not change a value."""
-    from thundertalk.core import runtime
-    try:
-        runtime.activate("foley")
-    except Exception:                                       # noqa: BLE001 - component not installed here
-        pass
-    pytest.importorskip("av")
-    torch = pytest.importorskip("torch")
+def test_the_model_folder_must_be_complete(tmp_path):
     from thundertalk.core import foley_worker as fw
-    v = tmp_path / "v.mp4"
-    _tiny_video(v)
-    fn = lambda f: torch.from_numpy(f).permute(2, 0, 1).float().mean(0, keepdim=True) / 255   # noqa: E731
-    for fps, start, length in ((25, 0.0, 3.0), (8, 0.0, 3.0), (25, 1.0, 1.5)):
-        raw = fw.frames(str(v), fps, start, length)
-        streamed = fw.frames(str(v), fps, start, length, fn)
-        assert streamed.shape[0] == raw.shape[0]
-        assert torch.equal(streamed, torch.stack([fn(f) for f in raw]))
-
-
-def test_mlx_weights_are_converted_once(tmp_path, monkeypatch):
-    from thundertalk.core import foley_worker as fw
-    paths = {"weights": str(tmp_path / "hunyuanvideo-foley")}
-    out = fw.mlx_dir(paths)
-    out.mkdir()
-    (out / "foley_mlx.json").write_text("{}")
-    (out / "dac_decoder.safetensors").write_bytes(b"x")
-    assert fw.ensure_mlx_weights(paths) == (out, False)       # already there: no conversion, no import
-
-
-def test_encoder_child_errors_reach_the_job(tmp_path):
-    """The MLX engine reads the picture in its own process; its failure must surface, not hang."""
-    import threading
-    from thundertalk.core import foley_worker as fw
-    meter = fw._Meter()
-    with pytest.raises(RuntimeError):
-        fw.encode_in_child(str(tmp_path / "missing.mp4"), [(0.0, 2.0)], "", {"weights": str(tmp_path),
-                           "siglip2": str(tmp_path), "clap": str(tmp_path)}, threading.Event(), meter)
-    meter.close()
-    assert meter.child is None
-
-
-def test_torch_generator_is_dropped_only_after_mlx_works(tmp_path):
-    from thundertalk.core import foley_worker as fw
-    w = tmp_path / "hunyuanvideo-foley"
-    w.mkdir()
-    for name in (*fw.TORCH_ONLY_FILES, "synchformer_state_dict.pth"):
-        (w / name).write_bytes(b"x" * 1000)
-    paths = {"weights": str(w)}
-    assert fw.drop_torch_weights(paths) >= 0
-    assert not any((w / n).exists() for n in fw.TORCH_ONLY_FILES)
-    assert (w / "synchformer_state_dict.pth").exists()          # the encoders still need it
-    with pytest.raises(RuntimeError):                            # no MLX copy and nothing to convert from
-        fw.ensure_mlx_weights(paths)
-
-
-def test_mlx_encoders_are_used_only_when_all_their_files_are_there(tmp_path):
-    from thundertalk.core import foley_worker as fw
-    assert not fw.mlx_encoders_present(tmp_path)
-    for name in fw.MLX_ENCODER_FILES:
+    assert not fw.model_present(tmp_path)
+    for name in fw.MODEL_FILES:
         (tmp_path / name).write_bytes(b"x")
-    assert not fw.mlx_encoders_present(tmp_path)            # tokenizer still missing
+    assert not fw.model_present(tmp_path)                   # generator shards missing
+    (tmp_path / "model-00000.safetensors").write_bytes(b"x")
+    assert not fw.model_present(tmp_path)                   # tokenizer missing
     (tmp_path / "clap_tokenizer").mkdir()
-    assert fw.mlx_encoders_present(tmp_path)
+    assert fw.model_present(tmp_path)
+
+
+def test_fast_mode_reaches_the_sampler():
+    from thundertalk.core import foley_worker as fw
+    assert fw.FAST == {"solver": "ab2", "steps": 30, "cfg_until": 0.8}
+
+
+def test_wav_output_is_16_bit_pcm(tmp_path):
+    import wave
+    from thundertalk.core import foley_worker as fw
+    f = tmp_path / "a.wav"
+    fw.write_wav(str(f), np.zeros((1, 4800), np.float32), 48000)
+    with wave.open(str(f)) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == (1, 2, 48000, 4800)

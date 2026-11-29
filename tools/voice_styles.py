@@ -244,6 +244,79 @@ STYLES_2026_11_FUN: tuple[Style, ...] = (
           "Your toast, sir, has been burned to perfection. I took the liberty of informing the fire brigade."),
 )
 
+
+# Social-media signature voices (2026-11-29): the archetypes people know from CapCut/剪映/抖音 and
+# TikTok's built-in readers. Designed from descriptions (sound-alike in role, pace and energy),
+# never cloned from a platform's or a person's recordings, and named generically.
+STYLES_2026_11_SOCIAL: tuple[Style, ...] = (
+    Style("viral-recap", "爆款解说", "Viral recap", "chinese", "m", "social",
+          "年轻男声，音色明亮略带鼻音，语速很快，咬字利落，情绪始终在线，像抖音上最火的电影解说，句尾干脆不拖音",
+          "注意看，这个男人叫小帅。他刚下班回家，就发现自己的冰箱里，多了一个不属于他的东西。"),
+    Style("monkey-king", "猴王腔", "Monkey king", "chinese", "m", "social",
+          "调皮的猴王嗓音，声音尖亮，略带沙哑，语调上扬，说话蹦蹦跳跳，带着得意和挑衅，经典神话剧配音的感觉",
+          "嘿嘿，俺老孙来也！就你这点小把戏，还想瞒过俺的火眼金睛？看棒！"),
+    Style("piggy-monk", "憨憨猪哥", "Piggy monk", "chinese", "m", "social",
+          "憨厚贪吃的胖和尚嗓音，声音粗而闷，带点鼻音，慢吞吞，爱抱怨又好笑",
+          "哎呀猴哥，咱歇会儿吧，俺老猪肚子都饿扁了，前面那户人家，好像在蒸馒头呢。"),
+    Style("roaring-bro", "咆哮哥", "Roaring bro", "chinese", "m", "social",
+          "情绪崩溃的咆哮男声，音量很大，一句比一句激动，连珠炮一样不停顿，夸张又搞笑",
+          "有没有！有没有！我就问你有没有！说好的五分钟，你看看现在几点了！几点了！"),
+    Style("emperor", "皇上", "The emperor", "chinese", "m", "social",
+          "古装剧里的皇帝，声音浑厚威严，语速缓慢，拖长音，居高临下，带点慵懒",
+          "朕……知道了。此事，就交给爱卿去办吧。办好了，朕重重有赏；办砸了嘛……退下吧。"),
+    Style("strict-nanny", "恶嬷嬷", "Strict nanny", "chinese", "f", "social",
+          "宫斗剧里尖酸刻薄的老嬷嬷，嗓音尖细沙哑，阴阳怪气，语气凶狠",
+          "哼，小蹄子，规矩都学到哪里去了？今儿个不把这院子扫干净，就别想吃饭！"),
+    Style("blunt-sister", "直爽大姐", "Blunt sister", "chinese", "f", "social",
+          "说话直来直去的东北大姐，嗓门敞亮，语速快，干脆利落，有点泼辣，很有喜感",
+          "我跟你说啊，这事儿就这么定了，你也别磨叽了，行就行，不行拉倒，多大点事儿！"),
+    Style("story-mambo", "讲故事姐姐", "Story sister", "chinese", "f", "social",
+          "温柔又俏皮的年轻女声，讲故事时声音软软的，起伏明显，带着笑意，像在哄人听睡前故事",
+          "从前有一只小兔子，它特别特别爱吃胡萝卜。有一天呀，它在森林里发现了一根，比它还高的胡萝卜！"),
+    Style("taiwan-guy", "台湾男生", "Taiwanese guy", "chinese", "m", "social",
+          "台湾年轻男生，台湾腔明显，说话温和，尾音上扬，常带语气词，像在跟朋友聊天",
+          "欸我跟你讲喔，这家店真的超好吃的啦，你一定要来试试看，不好吃我请客好不好。"),
+    Style("epic-narrator", "壮阔旁白", "Epic narrator", "chinese", "m", "social",
+          "浑厚宏大的史诗男声旁白，低沉有磁性，语速沉稳，气势磅礴，像大片和纪录片开场",
+          "五千年前，在这片辽阔的土地上，一个古老的文明，正悄然崛起。"),
+    Style("asmr-f", "ASMR 女声", "ASMR (female)", "chinese", "f", "social",
+          "贴着麦克风的轻柔女声耳语，气声很多，非常慢，很安静，让人放松想睡",
+          "放轻松……慢慢地，深呼吸……今天辛苦了，现在什么都不用想，闭上眼睛就好。"),
+    Style("asmr-m", "ASMR 男声", "ASMR (male)", "chinese", "m", "social",
+          "低沉温柔的男声耳语，贴近麦克风，气声明显，语速很慢，温暖安心",
+          "嘘……别说话，听我说。今晚的月亮很亮，你很安全，慢慢睡吧，我在这里。"),
+    Style("clickbait", "八卦营销号", "Clickbait gossip", "chinese", "m", "social",
+          "营销号男声，语气夸张又神秘，故意制造悬念，抑扬顿挫很大，带点幸灾乐祸",
+          "震惊！某知名网红深夜现身街头，身边的神秘人竟然是他！真相让所有人都没想到！"),
+    Style("gossip-girl", "娱乐扒妹", "Gossip girl", "chinese", "f", "social",
+          "爱八卦的年轻女生，语速快，语气兴奋又神秘，像在跟闺蜜爆料，时不时压低声音",
+          "姐妹们，我跟你们说个大瓜！就是那个，对，就是他，昨天被拍到了，你们猜跟谁在一起？"),
+    Style("web-novel", "网文解说", "Web-novel recap", "chinese", "m", "social",
+          "网络小说推文男声，节奏紧凑，语气爽快，充满反转的兴奋感，像在讲逆袭爽文",
+          "他本是被退婚的废柴少爷，谁也没想到，三年之后，他带着一身神秘力量，强势归来！"),
+    Style("lazy-lamb", "慵懒小羊", "Lazy lamb", "chinese", "m", "social",
+          "卡通小羊的声音，奶声奶气，懒洋洋的，拖着长音，像刚睡醒，很可爱",
+          "哎呀……好困呀……能不能再睡五分钟……就五分钟嘛……"),
+    Style("dopey-bear", "憨憨熊", "Dopey bear", "chinese", "m", "social",
+          "憨厚的卡通熊嗓音，声音低沉圆润，带东北口音，反应慢半拍，傻乎乎的很可爱",
+          "俺也不知道咋回事儿，蜂蜜罐子它自己就空了，真不是俺吃的，俺发誓！"),
+    Style("drama-princess", "琼瑶女主", "Drama princess", "chinese", "f", "social",
+          "古装言情剧女主角，声音柔弱婉转，带着哭腔，情绪浓烈，一字一顿，深情又委屈",
+          "你知不知道，我等了你多少个日日夜夜……你怎么可以，就这样，丢下我一个人……"),
+    Style("buddha", "佛祖", "The Buddha", "chinese", "m", "social",
+          "庄严慈悲的佛祖嗓音，极其低沉浑厚，语速很慢，带着回响般的空灵感，平静而有威严",
+          "阿弥陀佛。施主，放下执念，方得自在。一切因缘，自有定数。"),
+    Style("tiktok-reader", "TikTok 朗读女声", "TikTok reader", "english", "f", "social",
+          "A bright, upbeat young American woman reading on-screen text, slightly synthetic and very even, cheerful, clear and a little fast",
+          "Wait for it. This is my cat, and she has absolutely no idea what is about to happen."),
+    Style("granny-en", "外婆", "Granny", "english", "f", "social",
+          "A sweet, slightly shaky elderly grandmother, warm and slow, gently amused",
+          "Oh sweetie, back in my day we didn't have phones. We had to yell across the street, and we liked it."),
+    Style("wacky-en", "搞怪男声", "Wacky", "english", "m", "social",
+          "A goofy cartoon-like man with a high, squeaky, elastic voice, fast and full of silly energy",
+          "Hey hey hey! Guess who just ate the last slice of pizza? That's right, this guy! Woo-hoo!"),
+)
+
 # VOICE_SET=2026-11 makes the candidate tools (design / score / lab page) work on that round alone.
 import os as _os  # noqa: E402
 
@@ -251,3 +324,5 @@ if _os.environ.get("VOICE_SET") == "2026-11":
     STYLES = STYLES_2026_11
 elif _os.environ.get("VOICE_SET") == "2026-11-fun":
     STYLES = STYLES_2026_11_FUN
+elif _os.environ.get("VOICE_SET") == "2026-11-social":
+    STYLES = STYLES_2026_11_SOCIAL

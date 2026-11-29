@@ -5,8 +5,10 @@ HunyuanVideo-Foley XXL watches the clip and generates matching 48 kHz sound
 ending in .mp4/.mov/.m4v writes the video with the new sound (the picture is
 copied, any original sound is replaced); ending in .wav writes the sound only.
 ``--audio-out`` adds a .wav beside a video output. Clips longer than 15 s are
-done in overlapping windows. Needs ``models download hunyuanvideo-foley
---accept-license`` first (~15 GB; Tencent Hunyuan Community License).
+done in overlapping windows. ``--fast`` uses a second-order sampler with 30
+steps (about half the time, same quality in our tests). Runs on MLX. Needs
+``models download hunyuanvideo-foley --accept-license`` first (7.1 GB; Tencent
+Hunyuan Community License).
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ def add_parser(sub) -> None:
     p.add_argument("--prompt", default="", help="what should be heard, in English (optional)")
     p.add_argument("--steps", type=int, default=50, help="denoising steps, 10–100 (default 50)")
     p.add_argument("--guidance", type=float, default=4.5, help="prompt strength (default 4.5)")
+    p.add_argument("--fast", action="store_true", help="about half the time: AB2 sampler, 30 steps")
     p.add_argument("--seed", type=int)
 
 
@@ -43,7 +46,7 @@ def cmd_foley(a, out) -> dict:
         raise CliError("bad_args", f"--steps must be 10–{foley.MAX_STEPS}")
     if not foley.ready():
         raise CliError("no_model", "Download it first: thundertalk models download hunyuanvideo-foley "
-                                   "--accept-license (~15 GB). " + foley.LICENSE_NOTE["en"])
+                                   "--accept-license (7.1 GB). " + foley.LICENSE_NOTE["en"])
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     def event(e):
@@ -58,6 +61,7 @@ def cmd_foley(a, out) -> dict:
             out.emit(type="stage", label="memory_low", free_percent=e[1])
     try:
         result = foley.generate(str(video), prompt=a.prompt, steps=a.steps, guidance=a.guidance, seed=a.seed,
+                                fast=getattr(a, "fast", False),
                                 video_out=str(dest) if ext in VIDEO_EXT else "",
                                 audio_out=str(dest) if ext == ".wav" else audio_out, on_event=event)
     except foley.FoleyError as exc:

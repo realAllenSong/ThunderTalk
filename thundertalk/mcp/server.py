@@ -134,14 +134,14 @@ def subtitle_video(video_path: str, output_path: str, subtitles: str | None = No
 
 @_tool
 def add_sound_to_video(video_path: str, output_path: str, prompt: str | None = None,
-                       audio_path: str | None = None, steps: int = 50) -> str:
+                       audio_path: str | None = None, steps: int = 50, fast: bool = False) -> str:
     """Generate sound effects for a (silent) video, in sync with the picture / 自动配音效
     (HunyuanVideo-Foley). output_path .mp4/.mov writes the video with the new sound (original
-    sound replaced); .wav writes the sound only. prompt (English) steers it. About 8 s of
-    work per second of video. Needs `models download hunyuanvideo-foley --accept-license`
-    (~15 GB; ask the user first: Tencent licence, not valid in the EU/UK/South Korea)."""
+    sound replaced); .wav writes the sound only. prompt (English) steers it. About 7 s of
+    work per second of video; fast=True about half that. Needs `models download hunyuanvideo-foley
+    --accept-license` (7.1 GB; ask the user first: Tencent licence, not valid in the EU/UK/South Korea)."""
     args = _options(["foley", video_path], out=output_path, prompt=prompt, audio_out=audio_path)
-    return _compact(_cli(*args, "--steps", str(int(steps)), timeout=7200))
+    return _compact(_cli(*args, "--steps", str(int(steps)), *(["--fast"] if fast else []), timeout=7200))
 
 
 @_tool

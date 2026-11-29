@@ -83,9 +83,7 @@ custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/runtime_music_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core'),
                  ('third_party/acestep', 'third_party/acestep')]
-# Sound for video: the worker puts these import stand-ins on sys.path as plain files.
-custom_datas += [(str(_f), str(_f.parent)) for _f in sorted(Path("thundertalk/core/foley_shims").rglob("*"))
-                 if _f.is_file() and "__pycache__" not in _f.parts and not _f.name.startswith(".")]
+# Sound for video runs the open-source MLX port (foley_mlx), downloaded as the "foley" runtime component.
 hidden_imports += ["thundertalk.core.foley", "thundertalk.core.foley_worker", "thundertalk.cli_foley"]
 # Sound effects: Stable Audio 3 on MLX (adapted from mlx-audio, MIT; its licence text ships beside it).
 hidden_imports += ["thundertalk.core.sfx", "thundertalk.core.sfx_worker", "thundertalk.cli_sfx",
@@ -97,7 +95,7 @@ custom_datas += [('thundertalk/core/stable_audio_3/LICENSE-mlx-audio', 'thundert
 hidden_imports += collect_submodules("thundertalk.core.moss_sfx")
 custom_datas += [('thundertalk/core/moss_sfx/LICENSE', 'thundertalk/core/moss_sfx'),
                  ('thundertalk/core/moss_sfx/NOTICE', 'thundertalk/core/moss_sfx')]
-# The upstream foley code imports PIL modules ThunderTalk itself never does (ImageEnhance, ImageStat).
+# foley_mlx resizes frames with PIL; keep all of PIL so the runtime component finds what it imports.
 hidden_imports += collect_submodules("PIL")
 for _file in _stdlib.rglob("*.py"):
     _rel = _file.relative_to(_stdlib)

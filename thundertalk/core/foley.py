@@ -4,20 +4,18 @@ someone hits the water — as 48 kHz mono (a stereo track in the video),
 optionally steered by a prompt.
 
 Opt-in Studio/CLI feature. Nothing is downloaded until the user asks: the
-``foley`` runtime component (upstream code at a pinned commit plus a few
-wheels) and ~15 GB of weights (the XXL model, its audio VAE, Synchformer,
-SigLIP2 for vision and CLAP for the prompt), all at pinned revisions. The
-weights are under the Tencent Hunyuan Community License, which does not apply
-in the European Union, the United Kingdom or South Korea; ``LICENSE_NOTE`` is
-shown before the download.
+``foley`` runtime component (the open-source MLX port, foley_mlx, at a pinned
+commit, plus PyAV) and the 7.1 GB MLX package from mlx-community at a pinned
+revision (the 8-bit XXL generator, its DAC audio decoder, and the SigLIP2,
+Synchformer and CLAP encoders). No PyTorch. The weights are under the Tencent
+Hunyuan Community License, which does not apply in the European Union, the
+United Kingdom or South Korea; ``LICENSE_NOTE`` is shown before the download.
 
 Jobs run in a spawned process (``core/foley_worker.py``) managed like
 Compose's: memory admission, dictation first, cancel, and the process exit
-frees the GPU heap. The generator and audio VAE run on MLX in 8 bits (converted
-once from the downloaded checkpoint; the PyTorch copies are then deleted, 11.8
-GB); the encoders run on PyTorch in a short-lived child process. Measured on an
-M3 Max (36 GB): a 29.3 s clip in 232 s (generation 193 s, 3 windows), peaks
-6.4 GB reading the picture and 7.2 GB generating.
+frees the GPU heap. Everything runs on MLX: reading the picture (encoders),
+generating (8-bit generator) and decoding (DAC in 1 s chunks). Measured on an
+M3 Max (36 GB): an 8 s clip in 60 s, peak 8.6 GB.
 """
 from __future__ import annotations
 
@@ -28,15 +26,12 @@ from typing import Callable, Optional
 from thundertalk.core.tts_backends.base import BackendInfo, Download
 
 ID = "hunyuanvideo-foley"
-REPO = "tencent/HunyuanVideo-Foley"
-SIGLIP2_REPO = "google/siglip2-base-patch16-512"
-CLAP_REPO = "laion/larger_clap_general"
-REVISIONS = {
-    REPO: "3abd4e833b95b8db0fc9c687afc52483a48e9a97",
-    SIGLIP2_REPO: "a89f5c5093f902bf39d3cd4d81d2c09867f0724b",
-    CLAP_REPO: "ada0c23a36c4e8582805bb38fec3905903f18b41",
-}
-WEIGHTS_DIR, SIGLIP2_DIR, CLAP_DIR = "hunyuanvideo-foley", "siglip2-base-patch16-512", "larger-clap-general"
+REPO = "mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit"      # MLX port by realAllenSong (hunyuanvideo-foley-mlx)
+REVISION = "ff71c52f427ea04c84941688e365718bdb6c3fc3"
+WEIGHTS_DIR = "hunyuanvideo-foley-mlx-q8"
+WEIGHT_FILES = ("config.yaml", "foley_mlx.json", "model.safetensors.index.json", "model-*.safetensors",
+                "dac_decoder.safetensors", "siglip2_vision.safetensors", "synchformer_visual.safetensors",
+                "clap_text.safetensors", "clap_tokenizer/*", "LICENSE", "NOTICE", "NOTICE-MLX-PORT")
 LICENSE_URL = "https://huggingface.co/tencent/HunyuanVideo-Foley/blob/main/LICENSE"
 LICENSE_NOTE = {
     "en": ("HunyuanVideo-Foley is made by Tencent and licensed under the Tencent Hunyuan Community License "
@@ -64,16 +59,9 @@ INFO = BackendInfo(
     blurb_zh="根据画面给无声视频配上同步的音效（腾讯）。",
     languages=(), supports_presets=False, supports_clone=False, needs_gpu=True,
     downloads=(
-        Download("hf-dir", REPO, dest=WEIGHTS_DIR, size_mb=12740, revision=REVISIONS[REPO],
-                 allow=("config.yaml", "hunyuanvideo_foley.pth", "vae_128d_48k.pth",
-                        "synchformer_state_dict.pth", "LICENSE", "NOTICE")),
-        Download("hf-dir", SIGLIP2_REPO, dest=SIGLIP2_DIR, size_mb=1504, revision=REVISIONS[SIGLIP2_REPO],
-                 allow=("config.json", "model.safetensors", "preprocessor_config.json")),
-        Download("hf-dir", CLAP_REPO, dest=CLAP_DIR, size_mb=780, revision=REVISIONS[CLAP_REPO],
-                 allow=("config.json", "pytorch_model.bin", "tokenizer.json", "tokenizer_config.json",
-                        "vocab.json", "merges.txt", "special_tokens_map.json")),
+        Download("hf-dir", REPO, dest=WEIGHTS_DIR, size_mb=6800, revision=REVISION, allow=WEIGHT_FILES),
     ),
-    components=("torch", "foley"),
+    components=("foley",),
 )
 
 
@@ -85,8 +73,7 @@ class FoleyError(RuntimeError):
 
 def paths() -> dict:
     from thundertalk.core import models
-    root = models.get_models_dir()
-    return {"weights": str(root / WEIGHTS_DIR), "siglip2": str(root / SIGLIP2_DIR), "clap": str(root / CLAP_DIR)}
+    return {"weights": str(models.get_models_dir() / WEIGHTS_DIR)}
 
 
 def missing() -> list[Download]:
@@ -107,7 +94,7 @@ def download(progress: Optional[Callable[[int, str], None]] = None,
 
 def generate(video: str, *, prompt: str = "", video_out: str = "", audio_out: str = "",
              steps: int = DEFAULT_STEPS, guidance: float = DEFAULT_GUIDANCE, seed: Optional[int] = None,
-             on_event: Callable[[tuple], None] = lambda e: None,
+             fast: bool = False, on_event: Callable[[tuple], None] = lambda e: None,
              cancel: Optional[threading.Event] = None) -> dict:
     """Run one job in the worker process; returns the worker's result dict.
     Raises ``FoleyError`` (``no_model``, ``model_busy``, ``foley:memory:<pct>``,
@@ -119,7 +106,7 @@ def generate(video: str, *, prompt: str = "", video_out: str = "", audio_out: st
     if not video_out and not audio_out:
         raise FoleyError("bad_args", "Nothing to write")
     job = {"video": str(Path(video).expanduser().resolve()), "prompt": prompt, "steps": int(steps),
-           "guidance": float(guidance), "seed": seed, "paths": paths(),
+           "guidance": float(guidance), "seed": seed, "fast": bool(fast), "paths": paths(),
            "video_out": video_out, "audio_out": audio_out}
     result: dict = {}
 
