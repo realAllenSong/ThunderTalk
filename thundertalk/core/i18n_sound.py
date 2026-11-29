@@ -18,6 +18,8 @@ SOUND: dict[str, dict[str, str]] = {
                          "zh": "Stable Audio 3 · Stability AI · 3.4 GB · M3 Max 上每个版本约 0.3 秒"},
     "sound.facts.best": {"en": "MOSS-SoundEffect · OpenMOSS (Fudan) · 6.4 GB · follows the description more closely · about 45 s a take on an M3 Max",
                          "zh": "MOSS-SoundEffect · 复旦 OpenMOSS · 6.4 GB · 更贴合描述 · M3 Max 上每个版本约 45 秒"},
+    "sound.facts.foley_fast": {"en": "Tencent · 7.1 GB download · about half the time of Best (30 steps, second-order sampler), the same quality in our tests · dictation goes first",
+                               "zh": "腾讯 · 下载 7.1 GB · 时间约为精细档的一半（30 步，二阶采样），我们测试中质量相同 · 听写优先"},
     "sound.facts.foley": {"en": "Tencent · 7.1 GB download · an 8 s clip takes about a minute on an M3 Max · about 8.6 GB while working · dictation goes first",
                           "zh": "腾讯 · 下载 7.1 GB · M3 Max 上 8 秒视频约 1 分钟 · 工作时约 8.6 GB · 听写优先"},
     "sound.ready": {"en": "✓ Downloaded", "zh": "✓ 已下载"},

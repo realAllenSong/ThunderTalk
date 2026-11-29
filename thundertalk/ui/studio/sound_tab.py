@@ -163,6 +163,11 @@ class SoundTab(QWidget):
         head.addWidget(self._engine)
         self._foley_name = _caption("HunyuanVideo-Foley XXL")
         head.addWidget(self._foley_name)
+        quality = self._pref("foley_quality", "best")
+        self._vquality = SegmentedControl([(k, t(f"sound.engine.{k}")) for k in ENGINES],
+                                          quality if quality in ENGINES else "best")
+        self._vquality.changed.connect(self._on_vquality)
+        head.addWidget(self._vquality)
         head.addStretch()
         self._ready_lbl = QLabel()
         self._ready_lbl.setFont(theme.font(12))
@@ -386,6 +391,7 @@ class SoundTab(QWidget):
         mode = self._mode.current()
         self._mode.set_options([(k, t(f"sound.mode.{k}")) for k in MODES])
         self._engine.set_options([(k, t(f"sound.engine.{k}")) for k in ENGINES])
+        self._vquality.set_options([(k, t(f"sound.engine.{k}")) for k in ENGINES])
         self._lead.setText(t(f"sound.lead.{mode}"))
         self._cap_engine.setText(t("sound.engine"))
         self._cap_describe.setText(t("sound.describe"))
@@ -461,6 +467,7 @@ class SoundTab(QWidget):
         self._engine.setVisible(not video)
         self._cap_engine.setVisible(not video)
         self._foley_name.setVisible(video)
+        self._vquality.setVisible(video)
         self._takes_card.setVisible(not video and bool(self._rows))
         self._done_card.setVisible(video and bool(self._last_out))
         self.retranslate()
@@ -469,12 +476,17 @@ class SoundTab(QWidget):
         self._save_pref("sound_engine", key)
         self._refresh()
 
+    def _on_vquality(self, key: str) -> None:
+        self._save_pref("foley_quality", key)
+        self._refresh()
+
     def _refresh(self) -> None:
         video = self._video_mode()
         ready = self._ready()
         working = self._job is not None
         downloading = self._dl is not None
-        self._facts.setText(t("sound.facts.foley" if video else f"sound.facts.{self._engine.current()}"))
+        self._facts.setText(t(("sound.facts.foley_fast" if self._vquality.current() == "fast" else "sound.facts.foley")
+                              if video else f"sound.facts.{self._engine.current()}"))
         self._ready_lbl.setText(t("sound.ready") if ready else "")
         size = self._info().size_mb if hasattr(self._info(), "size_mb") else 0
         self._dl_btn.setText(t("sound.download").format(size=f"{size / 1000:.1f} GB"))
@@ -492,6 +504,7 @@ class SoundTab(QWidget):
         self._go.setVisible(not working)
         self._cancel.setVisible(working)
         self._engine.setEnabled(not working)
+        self._vquality.setEnabled(not working)
         self._mode.setEnabled(not working)
         foot = "sound.foot.video" if video else f"sound.foot.text.{self._engine.current()}"
         self._footer.setText(t(foot))
@@ -549,7 +562,8 @@ class SoundTab(QWidget):
         if self._video_mode():
             src = Path(self._video)
             folder = music.new_job_dir(f"foley-{src.stem}")
-            job = {"video": str(src), "prompt": self._vprompt.text().strip()}
+            job = {"video": str(src), "prompt": self._vprompt.text().strip(),
+                   "fast": self._vquality.current() == "fast"}
             if self._out_mp4.isChecked():
                 job["video_out"] = str(folder / f"{src.stem}-sound.mp4")
             if self._out_wav.isChecked():
