@@ -139,7 +139,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "{n} variants available",
         "zh": "可用变体 {n} 个",
     },
-    "models.btn.activate": {"en": "Activate", "zh": "激活"},
+    "models.btn.activate": {"en": "Use", "zh": "使用"},
     "models.moss.labels": {
         "en": "Speaker labels in dictation",
         "zh": "听写时保留说话人标签",
@@ -148,7 +148,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Prefix turns with S01:/S02: when 2+ speakers are detected. Solo speech stays plain.",
         "zh": "检测到 2 人以上说话时按 S01:/S02: 分行输出；单人语音保持纯文本。",
     },
-    "models.btn.active": {"en": "✓ Active", "zh": "✓ 当前"},
+    "models.btn.active": {"en": "In use", "zh": "使用中"},
     "models.btn.translator": {"en": "✓ Translator", "zh": "✓ 翻译器"},
     "models.btn.loading": {"en": "Loading…", "zh": "加载中…"},
     "models.btn.download": {"en": "Download", "zh": "下载"},

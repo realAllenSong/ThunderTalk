@@ -352,8 +352,8 @@ class VariantRow(QWidget):
         self._status_badge = None
         self._status_badge_key = "models.experimental" if info.experimental else "models.recommended"
         if info.experimental or (is_recommended and compatible):
-            self._status_badge = theme.badge(t(self._status_badge_key),
-                                             "muted" if info.experimental else "green", upper=not info.experimental)
+            self._status_badge = theme.badge(t(self._status_badge_key) if info.experimental else t("models.best_for_you"),
+                                             "muted" if info.experimental else "orange")
             name_row.addWidget(self._status_badge)
         name_row.addStretch()
         left.addLayout(name_row)
@@ -408,7 +408,7 @@ class VariantRow(QWidget):
 
     def retranslate(self):
         if self._status_badge is not None:
-            self._status_badge.setText(t(self._status_badge_key))
+            self._status_badge.setText(t(self._status_badge_key) if self.info.experimental else t("models.best_for_you"))
         info = self.info
         self._vlabel.setText(f"{info.name} · {_variant(info)}")
         self._facts.setText(_facts(info))
@@ -526,13 +526,13 @@ class VariantRow(QWidget):
                 " font-size: 12px; font-weight: 600; }")
         elif is_asr_active:
             self._style("secondary", t("models.btn.active"), False)
-            fg, bg, bd = theme.PASTELS["green"]
+            fg, bg, bd = theme.PASTELS["orange"]
             self._btn.setStyleSheet(
                 f"QPushButton {{ background: {bg}; color: {fg};"
                 f" border: 1px solid {bd}; border-radius: 5px; padding: 0 14px;"
                 " font-size: 12px; font-weight: 600; }")
         elif downloaded:
-            self._style("primary", t("models.btn.activate"), True)
+            self._style("secondary", t("models.btn.activate"), True)
         elif self.info.built_in:
             self._style("secondary", t("apple.btn.setup"), True)
         elif self.info.download_url:
@@ -591,12 +591,11 @@ class FamilyCard(theme.Card):
         name.setFont(theme.font_serif(20))
         name.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
         top.addWidget(name)
-        if family == _BEST_FAMILY and any(is_variant_compatible(v) for v in variants):
-            top.addWidget(theme.badge(t("models.best_for_you"), "orange", upper=True))
         top.addStretch()
         layout.addLayout(top)
 
-        rec_id = get_recommended_id(family)
+        rec_id = get_recommended_id(family) if family == _BEST_FAMILY else None   # one pick on the page
+        variants = sorted(variants, key=lambda v: v.id != rec_id)                 # the pick leads its family
         for v in variants:
             row = VariantRow(v, active_id, is_recommended=(v.id == rec_id),
                              compatible=is_variant_compatible(v))
@@ -641,9 +640,6 @@ class _HardwareCard(theme.Card):
         self._sub.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
         col.addWidget(self._sub)
         ly.addLayout(col, stretch=1)
-        self._chip_box = QHBoxLayout()
-        ly.addLayout(self._chip_box)
-        self._chip: Optional[QLabel] = None
 
     def set_info(self, hw, mlx: bool) -> None:
         if hw is None:
@@ -653,18 +649,15 @@ class _HardwareCard(theme.Card):
         bits = []
         if hw.memory_gb:
             bits.append(t("models.hw.ram").format(gb=f"{hw.memory_gb:.0f}"))
+        if mlx:
+            bits.append(t("models.hw.mlx_ready"))
+        elif hw.platform_tag == "nvidia":
+            bits.append(t("models.hw.nvidia"))
+        else:
+            bits.append(t("models.hw.cpu_mode"))
         if hw.gpu and hw.gpu != "Unknown" and hw.gpu != hw.cpu:
             bits.append(hw.gpu)
         self._sub.setText("  ·  ".join(bits))
-        if self._chip is not None:
-            self._chip.deleteLater()
-        if mlx:
-            self._chip = theme.badge(t("models.hw.mlx_ready"), "green", upper=True)
-        elif hw.platform_tag == "nvidia":
-            self._chip = theme.badge(t("models.hw.nvidia"), "green")
-        else:
-            self._chip = theme.badge(t("models.hw.cpu_mode"), "neutral")
-        self._chip_box.addWidget(self._chip)
         self.update()
 
     def paintEvent(self, ev) -> None:
@@ -828,8 +821,17 @@ class ModelsPage(QWidget):
         for card in self._family_cards.values():
             card.refresh(self._active_model, self._translator_active, self._current_mode)
 
+    def _subtitle(self) -> str:
+        """One sentence of what is true: the model in use, else the general line."""
+        from thundertalk.core.models import find
+        info = find(self._active_model) if self._active_model else None
+        if info is None:
+            return t("models.subtitle")
+        return t("models.subtitle.in_use").format(name=info.name)
+
     def set_active_model(self, model_id: Optional[str]) -> None:
         self._active_model = model_id
+        self._header.set_subtitle(self._subtitle())
         self._refresh_all_rows()
         if self._cloud_card is not None:
             self._cloud_card.refresh(model_id)
@@ -986,6 +988,6 @@ class ModelsPage(QWidget):
                 row.retranslate()
         self._refresh_all_rows()
         self._header.set_title(t("models.title"))
-        self._header.set_subtitle(t("models.subtitle"))
+        self._header.set_subtitle(self._subtitle())
         if self._mode_card is not None:
             self._mode_card.retranslate()
