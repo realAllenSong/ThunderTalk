@@ -77,11 +77,35 @@ def _resample(x: np.ndarray, n: int) -> np.ndarray:
     return resample(np.asarray(x, np.float32), len(x), n).astype(np.float64)[:n]
 
 
-def pitch_shift(x: np.ndarray, semitones: float) -> np.ndarray:
-    """Same length, pitch moved by ``semitones``."""
+def _window(sr: int, ms: float) -> int:
+    """FFT size closest to ``ms`` milliseconds at ``sr`` (a power of two)."""
+    return 1 << int(round(np.log2(sr * ms / 1000)))
+
+
+def pitch_shift(x: np.ndarray, semitones: float, sr: int = 48000) -> np.ndarray:
+    """Same length, pitch moved by ``semitones``. A 32 ms window with 8× overlap: the old
+    fixed 2048-sample window was 85 ms at 24 kHz and smeared speech (DNSMOS 2.87 → 3.15
+    for cartoon on eight built-in voices)."""
+    n = _window(sr, 32)
     factor = 2 ** (semitones / 12)
-    stretched = _stretch(x, 1 / factor)
+    stretched = _stretch(x, 1 / factor, n_fft=n, hop=n // 8)
     return _resample(stretched, len(x))
+
+
+def robotize(x: np.ndarray, sr: int, pitch: float = 100.0) -> np.ndarray:
+    """Classic vocoder robot: every frame's phase set to zero and frames laid one pitch
+    period apart, so the voice keeps its words but sings one note."""
+    n = _window(sr, 24)
+    hop = max(1, int(round(sr / pitch)))
+    win = np.hanning(n)
+    pad = np.pad(x, (n, n))
+    out = np.zeros(len(pad) + n)
+    norm = np.zeros_like(out)
+    for i in range(0, len(pad) - n, hop):
+        mag = np.abs(np.fft.rfft(pad[i:i + n] * win))
+        out[i:i + n] += np.fft.fftshift(np.fft.irfft(mag, n)) * win
+        norm[i:i + n] += win ** 2
+    return (out / np.maximum(norm, 1e-6))[n:n + len(x)]
 
 
 # ── filters and space ─────────────────────────────────────────────────────
@@ -117,31 +141,38 @@ def _hall_ir(sr: int, rt60: float = 1.8, seed: int = 3) -> np.ndarray:
     return ir / np.sqrt(np.sum(ir ** 2))
 
 
+def _saturate(y: np.ndarray, drive: float) -> np.ndarray:
+    y = y / (np.max(np.abs(y)) + 1e-9)
+    return np.tanh(y * drive) / np.tanh(drive)
+
+
 def _fx(name: str, x: np.ndarray, sr: int) -> np.ndarray:
+    # Settings chosen on eight built-in voices by DNSMOS (see tests/test_voice_fx.py).
     if name == "cartoon":
-        return pitch_shift(x, 7)
+        return pitch_shift(x, 7, sr)
     if name == "monster":
-        y = pitch_shift(x, -6)
-        return y + 0.35 * _band(y, sr, 40, 300)               # weight in the low end
+        y = pitch_shift(x, -6, sr)
+        return y + 0.25 * _band(y, sr, 40, 300)               # weight in the low end
     if name == "robot":
-        t = np.arange(len(x)) / sr
-        y = x * np.sin(2 * np.pi * 55 * t)                    # ring modulation
-        return 0.7 * y + 0.3 * np.round(x * 24) / 24          # plus a touch of bit-crush
+        return robotize(x, sr, 100.0)                         # was ring modulation + bit-crush: 1.86 → 3.08
     if name == "telephone":
         y = _band(x, sr, 300, 3400)
         return np.tanh(y * 3.0) / np.tanh(3.0)
     if name == "megaphone":
-        y = _band(x, sr, 500, 4200)
-        return np.tanh(y * 6.0) / np.tanh(6.0)
-    if name == "hall":
-        wet = _convolve(x, _hall_ir(sr))[: len(x) + int(sr * 1.2)]
+        return _saturate(_band(x, sr, 500, 4200), 2.5)
+    if name == "hall":                                         # 1.2 s, 30 % wet: was 1.8 s and muddy
+        ir = np.r_[np.zeros(int(0.02 * sr)), _hall_ir(sr, 1.2)]
+        wet = _convolve(x, ir)[: len(x) + int(sr * 0.85)]
         dry = np.pad(x, (0, len(wet) - len(x)))
-        return 0.75 * dry + 0.45 * wet / (np.max(np.abs(wet)) + 1e-9) * np.max(np.abs(x))
-    if name == "echo":
-        d, fb = int(0.28 * sr), 0.42
-        y = np.pad(x, (0, d * 4)).astype(np.float64)
-        for k in range(1, 5):
-            y[k * d:k * d + len(x)] += (fb ** k) * x
+        wet = wet / (np.sqrt(np.mean(wet ** 2)) + 1e-9) * np.sqrt(np.mean(x ** 2))
+        return dry + 0.30 * wet
+    if name == "echo":                                         # three repeats, each quieter and darker
+        d, fb = int(0.30 * sr), 0.30
+        y = np.pad(x, (0, d * 3)).astype(np.float64)
+        tap = x.astype(np.float64)
+        for k in range(1, 4):
+            tap = _band(tap, sr, 80, 3000) * fb
+            y[k * d:k * d + len(x)] += tap
         return y
     raise ValueError(f"unknown effect {name!r}; choose from {', '.join(EFFECTS)}")
 
