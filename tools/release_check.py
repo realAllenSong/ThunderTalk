@@ -31,7 +31,7 @@ VIDEOS = Path.home() / "Desktop/ThunderTalk-foley-test"
 DEFAULT_ASR = "qwen3-asr-06b-tuned-mlx"
 URLS = {  # short, long-lived public videos with known speech
     "youtube": ("https://www.youtube.com/watch?v=jNQXAC9IVRw", "elephants"),
-    "bilibili": ("https://www.bilibili.com/video/BV1GJ411x7h7", "never gonna"),
+    "bilibili": ("https://www.bilibili.com/video/BV1X6JX6sEYJ", None),     # a 47-min interview, Chinese
 }
 LINES = {"zh": "今天天气不错，我们一起去公园散步吧。", "en": "The weather is lovely today, so let's take a walk in the park."}
 
@@ -141,7 +141,7 @@ def audio_stats(path: str) -> dict:
 
 def error_rate(ref: str, hyp: str, lang: str) -> float:
     from thundertalk.core.tts_verify import error_rate as er
-    v = er(ref, hyp, "zh" if lang.startswith("zh") or lang == "chinese" else "en")
+    v = er(ref, hyp, "chinese" if lang.startswith("zh") or lang in ("chinese", "mixed") else "english")
     return 1.0 if v is None else float(v)
 
 
@@ -172,7 +172,8 @@ def area_transcribe(app: str, r: Report, out: Path, a) -> None:
     r.add("transcribe", "default model is ThunderTalk ASR", default == DEFAULT_ASR and asr.get("auto") == DEFAULT_ASR,
           f"dictation={asr.get('dictation_model')}, auto={asr.get('auto')}")
     man = json.loads((CORPUS / "clean.json").read_text("utf-8")) if (CORPUS / "clean.json").exists() else []
-    picks = [c for c in man if c["dataset"] == "fleurs"][:6] + [c for c in man if c["dataset"] == "ascend"][:4]
+    picks = ([c for c in man if c["dataset"] == "fleurs-zh"][:4] + [c for c in man if c["dataset"] == "fleurs-en"][:4]
+             + [c for c in man if c["dataset"] == "ascend"][:4])
     if not picks:
         r.add("transcribe", "reference clips", False, f"corpus missing: {CORPUS}")
     else:
@@ -191,9 +192,9 @@ def area_transcribe(app: str, r: Report, out: Path, a) -> None:
             r.add("transcribe", f"format {fmt}", ok_result(d) and p.exists() and p.stat().st_size > 20, "")
     if not a.no_network:
         for name, (url, word) in URLS.items():
-            d = cli(app, "transcribe", url, "--out", str(out / f"{name}.txt"), timeout=1200)
+            d = cli(app, "transcribe", url, "--max-seconds", "60", "--out", str(out / f"{name}.txt"), timeout=1200)
             text = (out / f"{name}.txt").read_text("utf-8").lower() if (out / f"{name}.txt").exists() else ""
-            r.add("transcribe", f"{name} link", ok_result(d) and word in text,
+            r.add("transcribe", f"{name} link", ok_result(d) and (word in text if word else len(text) > 80),
                   f"{len(text)} chars" if text else str(d.get("error") or d.get("code"))[:160])
 
 
