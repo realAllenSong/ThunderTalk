@@ -63,3 +63,46 @@ def test_signing_is_stable_for_the_same_second(monkeypatch):
     client.signed("https://api.bilibili.com/x/web-interface/wbi/view", {"bvid": "BV1X6JX6sEYJ", "x": "a(b)!"})
     q = seen[0].split("?", 1)[1]
     assert q.startswith("bvid=BV1X6JX6sEYJ&wts=1700000000&x=ab&w_rid=") and len(q.rsplit("=", 1)[1]) == 32
+
+
+def test_download_uses_bounded_ranges_and_falls_back_to_the_mirror(tmp_path, monkeypatch):
+    """Bilibili's CDNs answer a plain GET with 403/567; the first mirror may refuse outright."""
+    import io
+    import urllib.error
+
+    from thundertalk.core import bilibili as b
+    blob = bytes(range(256)) * 40000                      # ~10 MB
+    seen = []
+
+    class Resp(io.BytesIO):
+        def __init__(self, data, rng, status=206):
+            super().__init__(data)
+            self.status = status
+            self.headers = {"Content-Range": f"bytes {rng[0]}-{rng[1]}/{len(blob)}"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Client:
+        def open(self, url, timeout=20, headers=None):
+            rng = (headers or {}).get("Range")
+            seen.append((url, rng))
+            if url == "bad" or not rng:
+                raise urllib.error.HTTPError(url, 567, "Unknown", {}, None)
+            lo, hi = (int(x) for x in rng.split("=")[1].split("-"))
+            hi = min(hi, len(blob) - 1)
+            return Resp(blob[lo:hi + 1], (lo, hi))
+
+    path = tmp_path / "a.m4a"
+    for media in ("bad", "good"):
+        try:
+            b._download(Client(), media, str(path), None, None)
+            break
+        except b.BilibiliError as exc:
+            assert exc.code == "network"
+    assert path.read_bytes() == blob
+    assert all(r and r.startswith("bytes=") and not r.endswith("-") for u, r in seen if u == "good")
+    assert len([1 for u, _ in seen if u == "good"]) == 3       # 10 MB in 4 MB ranges

@@ -82,8 +82,8 @@ class _Client:
             urllib.request.HTTPSHandler(context=_ssl_context()))
         self._mixin = ""
 
-    def open(self, url: str, timeout: float = 20):
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": REFERER})
+    def open(self, url: str, timeout: float = 20, headers: Optional[dict] = None):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": REFERER, **(headers or {})})
         return self.opener.open(req, timeout=timeout)
 
     def json(self, url: str) -> dict:
@@ -184,28 +184,47 @@ def fetch(url: str, workdir: str, progress: Optional[Callable[[int, int, int], N
         try:
             _download(client, media, path, progress, cancel)
             return path, title, duration
-        except BilibiliError:
-            raise
-        except Exception as exc:            # try the mirror
+        except BilibiliError as exc:
+            if exc.code == "cancelled":
+                raise
+            last = exc                      # this CDN refused: try the mirror
+        except Exception as exc:
             last = exc
     raise BilibiliError("network", str(last)[:200] if last else "download failed")
 
 
+CHUNK = 4 << 20
+
+
 def _download(client: _Client, media: str, path: str, progress, cancel) -> None:
+    """Fetch the stream in bounded byte ranges. Since late 2026 Bilibili's audio CDNs refuse a
+    plain GET (HTTP 403 / 567) and some mirrors refuse an open-ended range too; 4 MB ranges
+    work on all of them."""
+    done, total = 0, 0
     try:
-        with client.open(media, timeout=30) as r, open(path, "wb") as out:
-            total = int(r.headers.get("Content-Length") or 0)
-            done = 0
+        with open(path, "wb") as out:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise BilibiliError("cancelled")
-                chunk = r.read(1 << 16)
-                if not chunk:
-                    break
-                out.write(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(int(done * 100 / total) if total else -1, done, total)
+                end = done + CHUNK - 1 if not total else min(done + CHUNK, total) - 1
+                with client.open(media, timeout=30, headers={"Range": f"bytes={done}-{end}",
+                                                             "Origin": "https://www.bilibili.com"}) as r:
+                    m = re.search(r"/(\d+)$", r.headers.get("Content-Range") or "")
+                    total = int(m.group(1)) if m else total
+                    got = 0
+                    while True:
+                        if cancel is not None and cancel.is_set():
+                            raise BilibiliError("cancelled")
+                        chunk = r.read(1 << 16)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        got += len(chunk)
+                        done += len(chunk)
+                        if progress:
+                            progress(int(done * 100 / total) if total else -1, done, total)
+                if got == 0 or not total or done >= total or r.status == 200:
+                    break                    # 200 = the server sent everything at once
     except urllib.error.HTTPError as exc:
         raise BilibiliError("blocked" if exc.code in (403, 412, 429) else "network", f"HTTP {exc.code}") from None
     if os.path.getsize(path) == 0:
