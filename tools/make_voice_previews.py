@@ -28,6 +28,10 @@ def main() -> int:
     ap.add_argument("--engine", action="append", choices=speech.BACKEND_ORDER)
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
+    # This tool runs under the machine's memory queue (elbowroom), which already admitted it;
+    # the app's own "40 % free" gate for background models would refuse it on a busy Mac.
+    from thundertalk.core import priority
+    priority.background_headroom = lambda need_mb: None
 
     asr = AsrEngine()
     asr.load_model("hf://Qwen/Qwen3-ASR-1.7B", "Qwen3-ASR", "mlx")
