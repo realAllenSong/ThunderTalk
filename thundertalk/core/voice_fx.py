@@ -28,32 +28,53 @@ def _match_level(y: np.ndarray, ref: np.ndarray) -> np.ndarray:
 # ── pitch: phase-vocoder time stretch, then resample ─────────────────────
 
 def _stretch(x: np.ndarray, rate: float, n_fft: int = 2048, hop: int = 512) -> np.ndarray:
-    """Time-stretch by ``rate`` (>1 shorter) keeping pitch (phase vocoder)."""
+    """Time-stretch by ``rate`` (>1 shorter) keeping pitch: a phase vocoder with identity
+    phase locking (Laroche & Dolson 1999). Each spectral peak advances its own phase and
+    the bins around it keep their offset to it, which removes most of the plain vocoder's
+    metallic "phasiness"."""
     win = np.hanning(n_fft)
     pad = np.pad(x, (n_fft, n_fft))
     frames = 1 + (len(pad) - n_fft) // hop
     spec = np.stack([np.fft.rfft(pad[i * hop:i * hop + n_fft] * win) for i in range(frames)])
     steps = np.arange(0, frames - 1, rate)
-    omega = 2 * np.pi * hop * np.arange(n_fft // 2 + 1) / n_fft
+    bins = n_fft // 2 + 1
+    omega = 2 * np.pi * hop * np.arange(bins) / n_fft
     phase = np.angle(spec[0])
     out = np.zeros(int(len(steps) * hop + n_fft))
     norm = np.zeros_like(out)
+    idx = np.arange(bins)
     for k, s in enumerate(steps):
         i = int(s)
         frac = s - i
         mag = (1 - frac) * np.abs(spec[i]) + frac * np.abs(spec[i + 1])
+        if k:
+            a0, a1 = np.angle(spec[i]), np.angle(spec[i + 1])
+            dphi = a1 - a0 - omega
+            dphi -= 2 * np.pi * np.round(dphi / (2 * np.pi))
+            # peaks: local maxima of the magnitude; every bin belongs to its nearest peak
+            m = np.r_[0.0, mag, 0.0]
+            peaks = np.flatnonzero((m[1:-1] > m[:-2]) & (m[1:-1] >= m[2:]))
+            if peaks.size:
+                peak_phase = prev_phase[peaks] + omega[peaks] + dphi[peaks]
+                edges = (peaks[:-1] + peaks[1:]) / 2
+                owner = peaks[np.searchsorted(edges, idx)]
+                own = np.searchsorted(peaks, owner)
+                phase = peak_phase[own] + (a1 - a1[owner])
+            else:
+                phase = prev_phase + omega + dphi
+        prev_phase = phase
         frame = np.fft.irfft(mag * np.exp(1j * phase), n=n_fft) * win
         out[k * hop:k * hop + n_fft] += frame
         norm[k * hop:k * hop + n_fft] += win ** 2
-        dphi = np.angle(spec[i + 1]) - np.angle(spec[i]) - omega
-        dphi -= 2 * np.pi * np.round(dphi / (2 * np.pi))
-        phase = phase + omega + dphi
     out = out / np.maximum(norm, 1e-6)
     return out[n_fft:n_fft + int(round(len(x) / rate))]
 
 
 def _resample(x: np.ndarray, n: int) -> np.ndarray:
-    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x)
+    """Band-limited resample to ``n`` samples. Linear interpolation here folded everything
+    above the new Nyquist back into the audible band, which made cartoon voices fizz."""
+    from thundertalk.core.audio_io import resample
+    return resample(np.asarray(x, np.float32), len(x), n).astype(np.float64)[:n]
 
 
 def pitch_shift(x: np.ndarray, semitones: float) -> np.ndarray:

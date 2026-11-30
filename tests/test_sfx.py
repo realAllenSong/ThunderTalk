@@ -202,3 +202,11 @@ def test_worker_runs_moss_and_drops_the_text_encoder_after_the_first_encoding(mo
                         "outputs": outs}, events.append, go, cancel)
     assert released == [True, True, True] and r["sample_rate"] == 48000 and r["channels"] == 1
     assert [e for e in events if e[0] == "progress"][-1] == ("progress", 1.0)
+
+
+def test_takes_are_peak_normalized_to_minus_one_dbfs():
+    import numpy as np
+    from thundertalk.core.sfx_worker import PEAK, normalize
+    assert abs(np.abs(normalize(np.array([0.1, -0.05], np.float32))).max() - PEAK) < 1e-6   # quiet MOSS take
+    assert abs(np.abs(normalize(np.array([[1.3, 0.2]], np.float32))).max() - PEAK) < 1e-6   # overshooting SA3
+    assert not normalize(np.zeros(8, np.float32)).any()

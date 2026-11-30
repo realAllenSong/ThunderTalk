@@ -72,3 +72,21 @@ def test_mcp_speak_passes_the_effect():
     finally:
         server._cli = orig
     assert "--effect" in calls[0] and calls[0][calls[0].index("--effect") + 1] == "hall"
+
+
+def test_pitch_shift_drops_what_lands_above_nyquist_instead_of_folding_it_back():
+    sr = 48000
+    t = np.arange(sr) / sr
+    hf = 0.5 * np.sin(2 * np.pi * 18000 * t)            # 18 kHz up a fifth is above 24 kHz
+    from thundertalk.core.voice_fx import pitch_shift
+    y = pitch_shift(hf, 7)
+    assert np.sqrt(np.mean(y[2000:-2000] ** 2)) < 0.01 * np.sqrt(np.mean(hf ** 2))
+
+
+def test_pitch_shift_keeps_a_tones_energy():
+    sr = 48000
+    t = np.arange(sr) / sr
+    x = 0.5 * np.sin(2 * np.pi * 1000 * t)
+    from thundertalk.core.voice_fx import pitch_shift
+    y = pitch_shift(x, 7)[4000:-4000]                    # a plain vocoder loses ~half to phasiness
+    assert abs(np.sqrt(np.mean(y ** 2)) / np.sqrt(np.mean(x[4000:-4000] ** 2)) - 1) < 0.1

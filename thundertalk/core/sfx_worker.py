@@ -13,6 +13,18 @@ class _Cancelled(Exception):
     pass
 
 
+PEAK = 10 ** (-1 / 20)                # -1 dBFS: loud enough to hear, never clipped
+
+
+def normalize(audio):
+    """Peak-normalize a take to -1 dBFS. MOSS often comes out near -20 dBFS peak (barely
+    audible next to speech) and Stable Audio 3 can overshoot 1.0 (clipped on write)."""
+    import numpy as np
+    audio = np.asarray(audio, np.float32)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    return audio * (PEAK / peak) if peak > 1e-4 else audio
+
+
 def _gate(go, cancel) -> None:
     """Dictation first: wait while ``go`` is cleared, stop when cancelled."""
     while not go.wait(0.1):
@@ -68,7 +80,7 @@ def run(job: dict, send, go, cancel) -> dict:
         else:
             audio = model.generate(job["prompt"], duration=job["seconds"], steps=steps, seed=seed)
             step(0)
-        sf.write(path, audio, sample_rate)
+        sf.write(path, normalize(audio), sample_rate)
         seeds.append(seed)
         mx.clear_cache()
     gen_s = time.monotonic() - t
