@@ -38,13 +38,13 @@ from thundertalk.ui.widgets import BrandMark, KeyCaps, StatusDot, Toast, paint_c
 
 _SIDEBAR_W = 224
 
-_PAGES = ["home", "studio", "models", "hotwords", "proofread", "settings", "about"]
+_PAGES = ["home", "models", "hotwords", "proofread", "studio", "settings", "about"]
 _ALIASES = {"settings.cleanup": "proofread"}  # v1.7.0 link target
 
 
 def _nav_items() -> list[str]:
-    return [t("nav.home"), t("nav.studio"), t("nav.models"), t("nav.hotwords"),
-            t("nav.proofread"), t("nav.settings"), t("nav.about")]
+    return [t("nav.home"), t("nav.models"), t("nav.hotwords"), t("nav.proofread"),
+            t("nav.studio"), t("nav.settings"), t("nav.about")]
 
 
 class _Canvas(QWidget):
@@ -378,8 +378,8 @@ class MainWindow(QMainWindow):
             self.navigate("settings")
 
     def _pages(self) -> tuple[QWidget, ...]:
-        return (self._home_page, self._studio_page, self._models_page, self._hotwords_page,
-                self._proofread_page, self._settings_page, self._about_page)
+        return (self._home_page, self._models_page, self._hotwords_page, self._proofread_page,
+                self._studio_page, self._settings_page, self._about_page)
 
     def _retranslate(self) -> None:
         for btn, label in zip(self._nav_buttons, _nav_items()):

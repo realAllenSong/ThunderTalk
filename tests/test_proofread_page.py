@@ -326,8 +326,7 @@ def test_main_window_has_proofread_page(qapp, isolated_home, no_audio_hw, monkey
     settings = Settings()
     w = mw.MainWindow(settings, HistoryStore(), AppState(settings.hotkey))
     labels = [b._label for b in w._nav_buttons]
-    assert labels.index("AI Proofread") == labels.index("Hotwords") + 1
-    assert labels.index("Settings") == labels.index("AI Proofread") + 1
+    assert labels[:7] == ["Home", "Models", "Hotwords", "AI Proofread", "Studio", "Settings", "About"]
     assert not hasattr(w.settings_page, "cleanup_settings")
     w._nav_buttons[labels.index("AI Proofread")].click()
     assert w._stack.currentWidget() is w.proofread_page
