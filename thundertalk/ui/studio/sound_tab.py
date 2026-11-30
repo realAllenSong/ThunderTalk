@@ -16,7 +16,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
-                               QVBoxLayout, QWidget)
+                               QScrollArea, QVBoxLayout, QWidget)
 
 from thundertalk.core import audio_io, foley, music, sfx
 from thundertalk.core.i18n import t
@@ -31,6 +31,7 @@ ENGINES = ("fast", "best")
 ENGINE_NAMES = {"fast": "Stable Audio 3", "best": "MOSS-SoundEffect"}
 QUALITIES = ("best", "fast")
 LENGTHS = (1, 2, 3, 5, 8, 10, 15, 20, 30)
+KEEP_GROUPS = 6                     # the last few jobs' takes stay listed, newest first
 VIDEO_EXT = (".mp4", ".mov", ".m4v")
 
 
@@ -158,6 +159,8 @@ class SoundTab(QWidget):
         self._last_out = ""
         self._queue: list[tuple[str, dict]] = []
         self._kind = ""
+        self._current: dict = {}
+        self._groups: list[QWidget] = []
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -601,8 +604,7 @@ class SoundTab(QWidget):
         self._start(kind, job)
 
     def _start(self, kind: str, job: dict) -> None:
-        if kind == "sfx":
-            self.stop_playback()
+        self._current = dict(job)
         w = self._make_worker(kind, **job)
         self._job = w
         self._kind = kind
@@ -655,22 +657,15 @@ class SoundTab(QWidget):
 
     def _on_done(self, result: dict) -> None:
         if self._kind == "sfx":
-            self._clear_rows()
-            for i, path in enumerate(result.get("outputs", []), 1):
-                row = SoundTakeRow(i, float(result.get("seconds", 0)), path)
-                row.action.connect(lambda a, r=row: self._on_take_action(r, a))
-                self._rows_layout.addWidget(row)
-                self._rows.append(row)
-            n = len(self._rows)
-            self._cap_results.setText(t("sound.results.one") if n == 1 else t("sound.results").format(n=n))
+            self._add_group(result)
             self._takes_card.setVisible(not self._video_mode())
-            if n:
-                self._select(self._rows[0])                           # the first take's waveform, ready to play
+            self._reveal_card(self._takes_card)
         else:
             self._last_out = result.get("output", "")
             self._done_name.setText(f"{Path(self._last_out).name} · {_mmss(float(result.get('duration', 0)))}")
             self._open_btn.setVisible(self._last_out.lower().endswith(VIDEO_EXT + (".wav",)))
             self._done_card.setVisible(self._video_mode())
+            self._reveal_card(self._done_card)
 
     def _on_error(self, code: str) -> None:
         self.toast.emit(friendly_error(code), "error")
@@ -696,15 +691,49 @@ class SoundTab(QWidget):
         self.busy_changed.emit(self.busy())
 
     # ── takes ─────────────────────────────────────────────────────────
-    def _clear_rows(self) -> None:
-        self.stop_playback()
-        self._playing = None
-        self._player.setVisible(False)
-        self._rows_layout.removeWidget(self._player)
-        for r in self._rows:
-            r.setParent(None)
-            r.deleteLater()
-        self._rows = []
+    def _add_group(self, result: dict) -> None:
+        """One job's takes under a one-line label, newest group first; older groups stay."""
+        group = QWidget()
+        group.setStyleSheet("background: transparent;")
+        gly = QVBoxLayout(group)
+        gly.setContentsMargins(0, 6, 0, 6)
+        gly.setSpacing(0)
+        engine = ENGINE_NAMES.get(next((k for k, v in sfx.ALIASES.items() if v == self._current.get("engine")), ""),
+                                  "")
+        prompt = (self._current.get("prompt") or "").strip()
+        head = _muted(" · ".join(b for b in (engine, prompt) if b))
+        head.setToolTip(prompt)
+        gly.addWidget(head)
+        group.rows = []
+        for i, path in enumerate(result.get("outputs", []), 1):
+            row = SoundTakeRow(i, float(result.get("seconds", 0)), path)
+            row.action.connect(lambda a, r=row: self._on_take_action(r, a))
+            gly.addWidget(row)
+            group.rows.append(row)
+        self._rows_layout.insertWidget(0, group)
+        self._groups.insert(0, group)
+        self._rows = [r for g in self._groups for r in g.rows]
+        while len(self._groups) > KEEP_GROUPS:
+            old = self._groups.pop()
+            if self._playing in old.rows:
+                self.stop_playback()
+                self._player.setParent(None)
+                self._player.setVisible(False)
+                self._playing = None
+            old.setParent(None)
+            old.deleteLater()
+        self._rows = [r for g in self._groups for r in g.rows]
+        self._cap_results.setText(t("sound.results.recent"))
+        if group.rows:
+            self._select(group.rows[0])                               # its first take, ready to play
+
+    def _reveal_card(self, card: QWidget) -> None:
+        """Scroll the page so a finished result is in view (it often lands below the fold)."""
+        w = self.parentWidget()
+        while w is not None and not isinstance(w, QScrollArea):
+            w = w.parentWidget()
+        if w is not None:
+            QTimer.singleShot(50, lambda: w.ensureWidgetVisible(card, 0, 24))
 
     def _select(self, row: SoundTakeRow) -> bool:
         """Load ``row`` into the player, which opens right under it."""
@@ -716,8 +745,10 @@ class SoundTab(QWidget):
         if self._player.player.is_playing:
             self._player.toggle()
         self._player.set_audio(x.mean(axis=1) if x.ndim > 1 else x, sr)
-        self._rows_layout.removeWidget(self._player)
-        self._rows_layout.insertWidget(self._rows_layout.indexOf(row) + 1, self._player)
+        ly = row.parentWidget().layout()
+        if self._player.parentWidget() is not None and self._player.parentWidget().layout() is not None:
+            self._player.parentWidget().layout().removeWidget(self._player)
+        ly.insertWidget(ly.indexOf(row) + 1, self._player)
         self._player.setVisible(True)
         self._playing = row
         self._sync_play_icons()

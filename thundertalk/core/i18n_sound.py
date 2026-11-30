@@ -47,6 +47,7 @@ SOUND: dict[str, dict[str, str]] = {
     "sound.generate": {"en": "Generate", "zh": "生成"},
     "sound.results": {"en": "{n} takes", "zh": "{n} 个版本"},
     "sound.results.one": {"en": "1 take", "zh": "1 个版本"},
+    "sound.results.recent": {"en": "Recent sounds", "zh": "最近生成的音效"},
     "sound.take.line": {"en": "Take {i} · {secs} s", "zh": "第 {i} 版 · {secs} 秒"},
     "sound.save": {"en": "Save…", "zh": "另存为…"},
     "sound.reveal": {"en": "Show in Finder", "zh": "在访达中显示"},

@@ -75,11 +75,16 @@ def test_takes_are_listed_after_a_job(qtbot, ready, tmp_path):
     qtbot.addWidget(tab)
     tab._kind = "sfx"
     tab._on_done({"outputs": [str(tmp_path / f"t-{i}.wav") for i in (1, 2)], "seeds": [4, 5], "seconds": 2.0})
-    assert [r.index for r in tab._rows] == [1, 2] and tab._cap_results.text().startswith("2")
+    assert [r.index for r in tab._rows] == [1, 2]
     assert "seed" not in tab._rows[0]._label.text().lower() and "种子" not in tab._rows[0]._label.text()
     tab._kind = "sfx"
     tab._on_done({"outputs": [str(tmp_path / "t-1.wav")], "seeds": [9], "seconds": 2.0})
-    assert len(tab._rows) == 1                                  # a new job replaces the list
+    assert len(tab._rows) == 3 and len(tab._groups) == 2        # a new job's takes go on top; the old ones stay
+    assert tab._groups[0].rows[0].path.endswith("t-1.wav")
+    for _ in range(10):
+        tab._kind = "sfx"
+        tab._on_done({"outputs": [str(tmp_path / "t-1.wav")], "seconds": 2.0})
+    assert len(tab._groups) == 6                                # only the last few jobs are kept
 
 
 def test_sound_and_compose_never_run_together(qtbot, ready):
