@@ -228,7 +228,7 @@ class SoundTab(QWidget):
         self._chips = []
         for i in range(1, 5):
             b = theme.make_button("", "secondary", 26, font_px=12)
-            b.clicked.connect(lambda _=False, i=i: self._prompt.setText(t(f"sound.chip.{i}")))
+            b.clicked.connect(lambda _=False, i=i: self._prompt.setText(t(f"sound.chip.{i}.text")))
             chips.addWidget(b)
             self._chips.append(b)
         chips.addStretch()
