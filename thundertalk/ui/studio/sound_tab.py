@@ -2,8 +2,9 @@
 sound for a silent video (HunyuanVideo-Foley).
 
 Layout follows the approved design (2026-11-28): a two-way switch, one plain
-sentence of what the mode does, an engine card, a make card, then one state at a
-time below it (progress while working, the result when done)."""
+sentence of what the mode does, an engine card (models by name, as in Speak), a
+make card, then the results. A job started while another runs waits in a queue,
+so both modes stay usable. Seeds and steps stay in the CLI and MCP."""
 
 from __future__ import annotations
 
@@ -20,14 +21,15 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBox
 from thundertalk.core import audio_io, foley, music, sfx
 from thundertalk.core.i18n import t
 from thundertalk.ui import theme
-from thundertalk.ui.studio.music_parts import OptionalIntField
-from thundertalk.ui.studio.parts import PlayerBar, RoundButton
+from thundertalk.ui.studio.parts import DropZone, PlayerBar, RoundButton
 from thundertalk.ui.studio.workers import BackendDownloadWorker, SoundWorker, friendly_error
 from thundertalk.ui.styled_dialog import StyledDialog
 from thundertalk.ui.widgets import Rule, SegmentedControl, ThinProgress
 
 MODES = ("text", "video")
 ENGINES = ("fast", "best")
+ENGINE_NAMES = {"fast": "Stable Audio 3", "best": "MOSS-SoundEffect"}
+QUALITIES = ("best", "fast")
 LENGTHS = (1, 2, 3, 5, 8, 10, 15, 20, 30)
 VIDEO_EXT = (".mp4", ".mov", ".m4v")
 
@@ -80,9 +82,9 @@ def _mmss(seconds: float) -> str:
 class SoundTakeRow(QWidget):
     action = Signal(str)                    # "play" | "save" | "reveal"
 
-    def __init__(self, index: int, seed: int, seconds: float, path: str) -> None:
+    def __init__(self, index: int, seconds: float, path: str) -> None:
         super().__init__()
-        self.index, self.seed, self.seconds, self.path = index, seed, seconds, path
+        self.index, self.seconds, self.path = index, seconds, path
         self.setStyleSheet("background: transparent;")
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 8, 0, 8)
@@ -107,9 +109,31 @@ class SoundTakeRow(QWidget):
 
     def retranslate(self) -> None:
         secs = f"{self.seconds:g}"
-        self._label.setText(t("sound.take.line").format(i=self.index, secs=secs, seed=self.seed))
+        self._label.setText(t("sound.take.line").format(i=self.index, secs=secs))
         self._save.setText(t("sound.save"))
         self._reveal.setText(t("sound.reveal"))
+
+
+class VideoDrop(DropZone):
+    """The Transcribe drop target, for one video."""
+
+    def _browse(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, t("sound.video.choose"), str(Path.home()),
+                                              "Video (*.mp4 *.mov *.m4v)")
+        if path:
+            self.file_chosen.emit(path)
+
+    def set_meta(self, text: str) -> None:
+        self._meta = text
+        self._refresh_text()
+
+    def _refresh_text(self) -> None:
+        if not self._path:
+            self._title.setText(t("sound.video.drop"))
+            self._sub.setText(t("sound.video.drop.sub"))
+            return
+        self._title.setText(Path(self._path).name)
+        self._sub.setText(getattr(self, "_meta", "") + "   —   " + t("studio.drop.change"))
 
 
 class SoundTab(QWidget):
@@ -132,6 +156,8 @@ class SoundTab(QWidget):
         self._fraction = 0.0
         self._t0 = 0.0
         self._last_out = ""
+        self._queue: list[tuple[str, dict]] = []
+        self._kind = ""
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -157,17 +183,12 @@ class SoundTab(QWidget):
         self._cap_engine = _caption()
         head.addWidget(self._cap_engine)
         engine = self._pref("sound_engine", "fast")
-        self._engine = SegmentedControl([(k, t(f"sound.engine.{k}")) for k in ENGINES],
+        self._engine = SegmentedControl([(k, ENGINE_NAMES[k]) for k in ENGINES],
                                         engine if engine in ENGINES else "fast")
         self._engine.changed.connect(self._on_engine)
         head.addWidget(self._engine)
-        self._foley_name = _caption("HunyuanVideo-Foley XXL")
-        head.addWidget(self._foley_name)
-        quality = self._pref("foley_quality", "best")
-        self._vquality = SegmentedControl([(k, t(f"sound.engine.{k}")) for k in ENGINES],
-                                          quality if quality in ENGINES else "best")
-        self._vquality.changed.connect(self._on_vquality)
-        head.addWidget(self._vquality)
+        self._foley_engine = SegmentedControl([("foley", "HunyuanVideo-Foley XXL")], "foley")
+        head.addWidget(self._foley_engine)
         head.addStretch()
         self._ready_lbl = QLabel()
         self._ready_lbl.setFont(theme.font(12))
@@ -231,10 +252,6 @@ class SoundTab(QWidget):
             self._takes.addItem(str(n), n)
         self._takes.setCurrentIndex(max(0, min(sfx.MAX_VARIANTS, int(self._pref("sound_takes", 3) or 3)) - 1))
         opts.addWidget(self._takes)
-        self._seed_lbl = _muted()
-        opts.addWidget(self._seed_lbl)
-        self._seed = OptionalIntField(0, 2**30, "", width=96)
-        opts.addWidget(self._seed)
         opts.addStretch()
         tly.addLayout(opts)
         self._hint = _muted()
@@ -243,23 +260,8 @@ class SoundTab(QWidget):
 
         # ── make: for a video ─────────────────────────────────────────
         self._video_card, vly = _card()
-        self._drop = QWidget()
-        self._drop.setObjectName("soundDrop")
-        self._drop.setStyleSheet(f"#soundDrop {{ border: 1.5px dashed {theme.BORDER_DEFAULT};"
-                                 f" border-radius: 12px; background: transparent; }}")
-        dly = QHBoxLayout(self._drop)
-        dly.setContentsMargins(16, 14, 16, 14)
-        dly.setSpacing(12)
-        col = QVBoxLayout()
-        col.setSpacing(2)
-        self._video_name = _caption()
-        col.addWidget(self._video_name)
-        self._video_meta = _muted()
-        col.addWidget(self._video_meta)
-        dly.addLayout(col, 1)
-        self._choose = theme.make_button("", "secondary", 30, font_px=12)
-        self._choose.clicked.connect(self._choose_video)
-        dly.addWidget(self._choose)
+        self._drop = VideoDrop()
+        self._drop.file_chosen.connect(self.load_video)
         vly.addWidget(self._drop)
         self._cap_vprompt = _caption()
         vly.addWidget(self._cap_vprompt)
@@ -277,6 +279,19 @@ class SoundTab(QWidget):
             outs.addWidget(c)
         outs.addStretch()
         vly.addLayout(outs)
+        vly.addWidget(Rule())
+        qrow = QHBoxLayout()
+        qrow.setSpacing(10)
+        self._quality_lbl = _muted()
+        qrow.addWidget(self._quality_lbl)
+        quality = self._pref("foley_quality", "best")
+        self._vquality = SegmentedControl([(k, t(f"sound.quality.{k}")) for k in QUALITIES],
+                                          quality if quality in QUALITIES else "best")
+        self._vquality.changed.connect(self._on_vquality)
+        qrow.addWidget(self._vquality)
+        self._quality_note = _muted()
+        qrow.addWidget(self._quality_note, 1)
+        vly.addLayout(qrow)
         root.addWidget(self._video_card)
 
         # ── action row: lives inside whichever make card is showing ───
@@ -308,14 +323,11 @@ class SoundTab(QWidget):
         self._cap_results = _caption()
         rhead.addWidget(self._cap_results)
         rhead.addStretch()
-        self._reveal_all = theme.make_button("", "ghost", 28, font_px=12)
-        self._reveal_all.clicked.connect(lambda: self._rows and reveal(self._rows[0].path))
-        rhead.addWidget(self._reveal_all)
         rly.addLayout(rhead)
-        self._player = PlayerBar(with_save=False)
+        self._player = PlayerBar(with_save=False, with_button=False)
+        self._player.setContentsMargins(42, 0, 0, 0)          # under the take's label, not its button
         self._player.started.connect(self._sync_play_icons)
         self._player.setVisible(False)
-        rly.addWidget(self._player)
         self._rows_layout = QVBoxLayout()
         self._rows_layout.setSpacing(0)
         rly.addLayout(self._rows_layout)
@@ -375,23 +387,26 @@ class SoundTab(QWidget):
                 w.wait(3000)
 
     def load_video(self, path: str) -> None:
-        """A video dropped on the page while this tab is showing."""
+        """A video dropped on the page (or chosen) while this tab is showing."""
         if not path.lower().endswith(VIDEO_EXT):
             self.toast.emit(t("studio.err.other").format(msg=Path(path).suffix or path), "error")
             return
-        self._mode.set_current("video")
-        self._on_mode("video")
+        if not self._video_mode():
+            self._mode.set_current("video")
+            self._on_mode("video")
         self._video = path
         self._video_seconds = video_duration(path)
-        self._done_card.setVisible(False)
+        self._drop.set_file(path, self._video_seconds)
+        if self._kind != "foley" or self._job is None:
+            self._done_card.setVisible(False)
         self.retranslate()
         self._refresh()
 
     def retranslate(self) -> None:
         mode = self._mode.current()
         self._mode.set_options([(k, t(f"sound.mode.{k}")) for k in MODES])
-        self._engine.set_options([(k, t(f"sound.engine.{k}")) for k in ENGINES])
-        self._vquality.set_options([(k, t(f"sound.engine.{k}")) for k in ENGINES])
+        self._vquality.set_options([(k, t(f"sound.quality.{k}")) for k in QUALITIES])
+        self._quality_lbl.setText(t("sound.quality"))
         self._lead.setText(t(f"sound.lead.{mode}"))
         self._cap_engine.setText(t("sound.engine"))
         self._cap_describe.setText(t("sound.describe"))
@@ -400,23 +415,17 @@ class SoundTab(QWidget):
             b.setText(t(f"sound.chip.{i}"))
         self._len_lbl.setText(t("sound.length"))
         self._takes_lbl.setText(t("sound.takes"))
-        self._seed_lbl.setText(t("sound.seed"))
-        self._seed.setPlaceholderText(t("sound.seed.random"))
         self._hint.setText(t("sound.describe.hint"))
         self._cap_vprompt.setText(t("sound.video.prompt"))
         self._out_mp4.setText(t("sound.video.out.mp4"))
         self._out_wav.setText(t("sound.video.out.wav"))
-        self._choose.setText(t("sound.video.another" if self._video else "sound.video.choose"))
         if self._video:
             from thundertalk.core.foley_worker import windows
             n = len(windows(self._video_seconds)) if self._video_seconds else 1
-            self._video_name.setText(Path(self._video).name)
-            self._video_meta.setText(t("sound.video.meta" if n > 1 else "sound.video.meta.one").format(
+            self._drop.set_meta(t("sound.video.meta" if n > 1 else "sound.video.meta.one").format(
                 dur=_mmss(self._video_seconds), n=n))
         else:
-            self._video_name.setText(t("sound.video.drop"))
-            self._video_meta.setText("")
-        self._reveal_all.setText(t("sound.reveal"))
+            self._drop.retranslate()
         self._done_cap.setText(t("sound.video.done"))
         self._open_btn.setText(t("sound.video.open"))
         self._done_reveal.setText(t("sound.reveal"))
@@ -465,9 +474,7 @@ class SoundTab(QWidget):
         self._video_card.setVisible(video)
         (self._video_ly if video else self._text_ly).addWidget(self._act_host)
         self._engine.setVisible(not video)
-        self._cap_engine.setVisible(not video)
-        self._foley_name.setVisible(video)
-        self._vquality.setVisible(video)
+        self._foley_engine.setVisible(video)
         self._takes_card.setVisible(not video and bool(self._rows))
         self._done_card.setVisible(video and bool(self._last_out))
         self.retranslate()
@@ -485,8 +492,8 @@ class SoundTab(QWidget):
         ready = self._ready()
         working = self._job is not None
         downloading = self._dl is not None
-        self._facts.setText(t(("sound.facts.foley_fast" if self._vquality.current() == "fast" else "sound.facts.foley")
-                              if video else f"sound.facts.{self._engine.current()}"))
+        self._facts.setText(t("sound.facts.foley" if video else f"sound.facts.{self._engine.current()}"))
+        self._quality_note.setText(t(f"sound.quality.note.{self._vquality.current()}"))
         self._ready_lbl.setText(t("sound.ready") if ready else "")
         size = self._info().size_mb if hasattr(self._info(), "size_mb") else 0
         self._dl_btn.setText(t("sound.download").format(size=f"{size / 1000:.1f} GB"))
@@ -494,18 +501,16 @@ class SoundTab(QWidget):
         self._dl_cancel.setVisible(downloading)
         self._dl_bar.setVisible(downloading)
         self._dl_status.setVisible(downloading)
-        self._go.setText(t("sound.video.go" if video else "sound.generate"))
-        can = ready and not working and not downloading and not self._blocked
+        # A job of either kind may be running; a new one joins the queue behind it.
+        self._go.setText(t("sound.queue.add") if working else t("sound.video.go" if video else "sound.generate"))
+        can = ready and not downloading and not self._blocked
         if video:
             can = can and bool(self._video) and (self._out_mp4.isChecked() or self._out_wav.isChecked())
         else:
             can = can and bool(self._prompt.text().strip())
         self._go.setEnabled(can)
-        self._go.setVisible(not working)
         self._cancel.setVisible(working)
-        self._engine.setEnabled(not working)
-        self._vquality.setEnabled(not working)
-        self._mode.setEnabled(not working)
+        self._mode.setEnabled(not downloading)
         foot = "sound.foot.video" if video else f"sound.foot.text.{self._engine.current()}"
         self._footer.setText(t(foot))
 
@@ -577,7 +582,7 @@ class SoundTab(QWidget):
         self._save_pref("sound_takes", takes)
         folder = music.new_job_dir(f"sfx-{prompt[:40]}")
         return "sfx", {"prompt": prompt, "out": str(folder / "take.wav"), "seconds": float(seconds),
-                       "variants": takes, "seed": self._seed.value(), "engine": self._engine_id()}
+                       "variants": takes, "engine": self._engine_id()}
 
     def _generate(self) -> None:
         if not self._go.isEnabled():
@@ -587,7 +592,17 @@ class SoundTab(QWidget):
         except OSError as exc:
             self.toast.emit(t("studio.err.other").format(msg=exc), "error")
             return
-        self.stop_playback()
+        if self._job is not None:
+            self._queue.append((kind, job))
+            self.toast.emit(t("sound.queue.added").format(n=len(self._queue)), "info")
+            self._show_status()
+            self._refresh()
+            return
+        self._start(kind, job)
+
+    def _start(self, kind: str, job: dict) -> None:
+        if kind == "sfx":
+            self.stop_playback()
         w = self._make_worker(kind, **job)
         self._job = w
         self._kind = kind
@@ -597,8 +612,6 @@ class SoundTab(QWidget):
         w.error.connect(self._on_error)
         w.cancelled.connect(lambda: self.toast.emit(t("studio.cancelled"), "info"))
         w.finished.connect(self._on_finished)
-        self._takes_card.setVisible(False)
-        self._done_card.setVisible(False)
         self._bar.setVisible(True)
         self._bar.set_indeterminate(True)
         self._tick.start()
@@ -629,34 +642,41 @@ class SoundTab(QWidget):
         return text if text != key else t("sound.stage.generate")
 
     def _show_status(self) -> None:
-        line = self._stage_text()
+        if self._job is None:
+            return
+        line = t(f"sound.kind.{self._kind}") + " · " + self._stage_text()
         if 0.05 < self._fraction < 0.99:
             left = (time.monotonic() - self._t0) * (1 - self._fraction) / self._fraction
             if left > 60:
                 line += " · " + t("sound.left").format(mins=int(round(left / 60)))
+        if self._queue:
+            line += " · " + t("sound.queue.waiting").format(n=len(self._queue))
         self._status.setText(line)
 
     def _on_done(self, result: dict) -> None:
         if self._kind == "sfx":
             self._clear_rows()
-            for i, (path, seed) in enumerate(zip(result.get("outputs", []), result.get("seeds", [])), 1):
-                row = SoundTakeRow(i, seed, float(result.get("seconds", 0)), path)
+            for i, path in enumerate(result.get("outputs", []), 1):
+                row = SoundTakeRow(i, float(result.get("seconds", 0)), path)
                 row.action.connect(lambda a, r=row: self._on_take_action(r, a))
                 self._rows_layout.addWidget(row)
                 self._rows.append(row)
             n = len(self._rows)
             self._cap_results.setText(t("sound.results.one") if n == 1 else t("sound.results").format(n=n))
-            self._takes_card.setVisible(True)
+            self._takes_card.setVisible(not self._video_mode())
+            if n:
+                self._select(self._rows[0])                           # the first take's waveform, ready to play
         else:
             self._last_out = result.get("output", "")
             self._done_name.setText(f"{Path(self._last_out).name} · {_mmss(float(result.get('duration', 0)))}")
             self._open_btn.setVisible(self._last_out.lower().endswith(VIDEO_EXT + (".wav",)))
-            self._done_card.setVisible(True)
+            self._done_card.setVisible(self._video_mode())
 
     def _on_error(self, code: str) -> None:
         self.toast.emit(friendly_error(code), "error")
 
     def _on_cancel(self) -> None:
+        self._queue.clear()
         if self._job is not None:
             self._job.cancel()
             self._cancel.setEnabled(False)
@@ -668,6 +688,10 @@ class SoundTab(QWidget):
         self._bar.setVisible(False)
         self._status.setText("")
         self._cancel.setEnabled(True)
+        if self._queue:
+            kind, job = self._queue.pop(0)
+            self._start(kind, job)
+            return
         self._refresh()
         self.busy_changed.emit(self.busy())
 
@@ -675,22 +699,34 @@ class SoundTab(QWidget):
     def _clear_rows(self) -> None:
         self.stop_playback()
         self._playing = None
+        self._player.setVisible(False)
+        self._rows_layout.removeWidget(self._player)
         for r in self._rows:
             r.setParent(None)
             r.deleteLater()
         self._rows = []
 
+    def _select(self, row: SoundTakeRow) -> bool:
+        """Load ``row`` into the player, which opens right under it."""
+        try:
+            x, sr = audio_io.read_wav(row.path)
+        except (OSError, ValueError) as exc:
+            self.toast.emit(t("studio.err.other").format(msg=exc), "error")
+            return False
+        if self._player.player.is_playing:
+            self._player.toggle()
+        self._player.set_audio(x.mean(axis=1) if x.ndim > 1 else x, sr)
+        self._rows_layout.removeWidget(self._player)
+        self._rows_layout.insertWidget(self._rows_layout.indexOf(row) + 1, self._player)
+        self._player.setVisible(True)
+        self._playing = row
+        self._sync_play_icons()
+        return True
+
     def _on_take_action(self, row: SoundTakeRow, action: str) -> None:
         if action == "play":
-            if self._playing is not row:
-                try:
-                    x, sr = audio_io.read_wav(row.path)
-                except (OSError, ValueError) as exc:
-                    self.toast.emit(t("studio.err.other").format(msg=exc), "error")
-                    return
-                self._player.set_audio(x.mean(axis=1) if x.ndim > 1 else x, sr)
-                self._player.setVisible(True)
-                self._playing = row
+            if self._playing is not row and not self._select(row):
+                return
             self._player.toggle()
             self._sync_play_icons()
         elif action == "save":

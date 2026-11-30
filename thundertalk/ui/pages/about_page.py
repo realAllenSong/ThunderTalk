@@ -192,6 +192,18 @@ class AboutPage(QWidget):
         credits.setAlignment(Qt.AlignmentFlag.AlignCenter)
         credits.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
         ly.addWidget(credits)
+        ly.addSpacing(10)
+        agents = QLabel(t("about.agents"))
+        agents.setWordWrap(True)
+        agents.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        agents.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 12px;")
+        ly.addWidget(agents)
+        how = QPushButton(t("about.agents.link"))
+        how.setCursor(Qt.CursorShape.PointingHandCursor)
+        how.setStyleSheet(f"QPushButton {{ color: {theme.ACCENT_BLUE}; background: transparent; border: none;"
+                          " font-size: 12px; padding: 2px 6px; text-decoration: underline; }")
+        how.clicked.connect(lambda: webbrowser.open(promo.REPO_URL + "#command-line"))
+        ly.addWidget(how, alignment=Qt.AlignmentFlag.AlignCenter)
 
         ly.addStretch()
 

@@ -81,6 +81,7 @@ DEFAULTS: dict[str, Any] = {
     "studio_language": "auto",
     "studio_speed": 1.0,
     "studio_polish": False,
+    "studio_effect": "none",         # Speak: a fun effect on the finished voice (core/voice_fx.py)
     "studio_scene": "auto",
     "studio_favorites": [],          # Speak: starred built-in voices ("voxcpm2:<slug>", …), shown first
     "studio_cloud_voices": False,    # Speak lists cloud voices too (needs an API key); local only by default        # Speak, own voices: auto | main | one of voices.SCENES        # Speak: best of several takes per sentence (slower)
@@ -92,6 +93,13 @@ DEFAULTS: dict[str, Any] = {
     "compose_takes": 0,             # 0 = the tier's default
     "compose_language": "",         # "" = the UI language
     "compose_planner": None,        # None = pre-ticked by memory and disk space
+    # Studio ▸ Sound: mode, sound-effect engine (fast = Stable Audio 3, best = MOSS), video speed, last prompt.
+    "sound_mode": "text",           # text | video
+    "sound_engine": "fast",
+    "foley_quality": "best",        # best (50 steps) | fast (AB2, 30 steps)
+    "sound_prompt": "",
+    "sound_seconds": 3,
+    "sound_takes": 3,
     # Cloud engines (core/cloud.py): provider id -> {base_url, asr_model, tts_model, voice}.
     # Never keys: those live in the Keychain.
     "cloud": {},

@@ -172,7 +172,8 @@ def translate_local(output_path: str, target: str, input_path: str | None = None
 @_tool
 def run_batch(jobs: list[list[str]], redo: bool = False, stop_on_error: bool = False) -> str:
     """Many jobs in one call / 批量: each job is a CLI argument list, e.g.
-    ["transcribe", "/abs/a.m4a", "--out", "/abs/a.md"] or ["speak", "--text", "…", "--out", "/abs/a.wav"].
+    ["transcribe", "/abs/a.m4a", "--out", "/abs/a.md"], ["speak", "--text", "…", "--out", "/abs/a.wav"],
+    ["sfx", "door creaks open", "--out", "/abs/door.wav"] or ["foley", "/abs/v.mp4", "--out", "/abs/v-sound.mp4", "--fast"].
     Runs one at a time through the app's queue (models stay loaded, the user's dictation goes first).
     Jobs whose --out exists are skipped unless redo. Use absolute paths."""
     import tempfile

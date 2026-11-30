@@ -33,6 +33,7 @@ from thundertalk.ui.studio.parts import PlayerBar, VoiceChip, fmt_seconds
 from thundertalk.ui.studio.workers import BackendDownloadWorker, PreloadWorker, SynthWorker, friendly_error
 from thundertalk.ui.widgets import FlowLayout, Rule, SegmentedControl, ThinProgress
 
+EFFECTS = ("none", "cartoon", "monster", "robot", "telephone", "megaphone", "hall", "echo")
 SPEEDS = [("0.75", 0.75), ("0.9", 0.9), ("1.0", 1.0), ("1.15", 1.15), ("1.3", 1.3), ("1.5", 1.5)]
 IDLE_UNLOAD_MS = int(IDLE_SECONDS * 1000)
 HIDDEN_UNLOAD_MS = IDLE_UNLOAD_MS
@@ -239,6 +240,18 @@ class SpeakTab(QWidget):
         self._speed.setCurrentIndex(next((i for i, (_l, v) in enumerate(SPEEDS) if abs(v - saved_speed) < 1e-6), 2))
         self._speed.currentIndexChanged.connect(self._on_speed_changed)
         opts.addWidget(self._speed)
+        self._effect_lbl = _muted(t("studio.effect.label"))
+        opts.addWidget(self._effect_lbl)
+        self._effect = QComboBox()
+        theme.style_combo(self._effect)
+        self._effect.setToolTip(t("studio.effect.tip"))
+        for key in EFFECTS:
+            self._effect.addItem(t(f"studio.effect.{key}"), key)
+        saved_fx = self._pref("studio_effect", "none") or "none"
+        self._effect.setCurrentIndex(max(0, self._effect.findData(saved_fx)))
+        self._effect.currentIndexChanged.connect(
+            lambda _i: self._save_pref("studio_effect", self._effect.currentData() or "none"))
+        opts.addWidget(self._effect)
         self._polish = QCheckBox(t("studio.polish.label"))
         self._polish.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 13px; background: transparent;")
         self._polish.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -367,6 +380,10 @@ class SpeakTab(QWidget):
         self._text.setPlaceholderText(t("studio.text.placeholder"))
         self._lang_lbl.setText(t("studio.lang.label"))
         self._speed_lbl.setText(t("studio.speed.label"))
+        self._effect_lbl.setText(t("studio.effect.label"))
+        self._effect.setToolTip(t("studio.effect.tip"))
+        for i, key in enumerate(EFFECTS):
+            self._effect.setItemText(i, t(f"studio.effect.{key}"))
         self._go.setText(t("studio.speak.go"))
         self._cancel.setText(t("common.cancel"))
         self._dl_cancel.setText(t("common.cancel"))
@@ -959,6 +976,12 @@ class SpeakTab(QWidget):
             self._cancel.setText(t("studio.cancelling"))
 
     def _on_done(self, res: tts.SynthResult) -> None:
+        effect = self._effect.currentData() or "none"
+        if effect != "none":
+            import dataclasses
+
+            from thundertalk.core import voice_fx
+            res = dataclasses.replace(res, audio=voice_fx.apply(res.audio, res.sample_rate, effect))
         self._result = res
         self._player.set_audio(res.audio, res.sample_rate)
         v = self._saved_voice()

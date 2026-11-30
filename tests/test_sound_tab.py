@@ -75,7 +75,8 @@ def test_takes_are_listed_after_a_job(qtbot, ready, tmp_path):
     qtbot.addWidget(tab)
     tab._kind = "sfx"
     tab._on_done({"outputs": [str(tmp_path / f"t-{i}.wav") for i in (1, 2)], "seeds": [4, 5], "seconds": 2.0})
-    assert [r.seed for r in tab._rows] == [4, 5] and tab._cap_results.text().startswith("2")
+    assert [r.index for r in tab._rows] == [1, 2] and tab._cap_results.text().startswith("2")
+    assert "seed" not in tab._rows[0]._label.text().lower() and "种子" not in tab._rows[0]._label.text()
     tab._kind = "sfx"
     tab._on_done({"outputs": [str(tmp_path / "t-1.wav")], "seeds": [9], "seconds": 2.0})
     assert len(tab._rows) == 1                                  # a new job replaces the list
@@ -155,3 +156,30 @@ def _busy_stub():
         def shutdown(self):
             pass
     return BusyStub()
+
+
+def test_a_second_job_waits_in_the_queue_and_the_modes_stay_usable(qtbot, ready, tmp_path):
+    from thundertalk.ui.studio.sound_tab import SoundTab
+    tab = SoundTab(make_worker=FakeWorker)
+    qtbot.addWidget(tab)
+    tab._mode.set_current("text")
+    tab._on_mode("text")
+    tab._prompt.setText("door creak")
+    FakeWorker.made.clear()
+    tab._generate()
+    assert len(FakeWorker.made) == 1 and tab._job is not None
+    assert tab._mode.isEnabled() and tab._go.isEnabled()        # still usable while it works
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"x")
+    tab.load_video(str(video))                                   # switch to video mid-job
+    tab._generate()
+    assert len(FakeWorker.made) == 1 and len(tab._queue) == 1    # queued, not started
+    tab._on_finished()
+    assert len(FakeWorker.made) == 2 and FakeWorker.made[-1].kind == "foley" and not tab._queue
+
+
+def test_no_seed_in_the_interface():
+    import inspect
+    from thundertalk.ui.studio import sound_tab
+    src = inspect.getsource(sound_tab.SoundTab)
+    assert "_seed" not in src and "OptionalIntField" not in src

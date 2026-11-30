@@ -453,7 +453,7 @@ class PlayerBar(QWidget):
     save_requested = Signal(str)          # "wav" | "m4a"
     started = Signal()                    # playback (re)started
 
-    def __init__(self, with_save: bool = True) -> None:
+    def __init__(self, with_save: bool = True, with_button: bool = True) -> None:
         super().__init__()
         self._player = Player()
         self._sr = 24000
@@ -463,6 +463,7 @@ class PlayerBar(QWidget):
         row.setSpacing(14)
         self._btn = RoundButton("play", 40)
         self._btn.clicked.connect(self.toggle)
+        self._btn.setVisible(with_button)          # off where a row's own button plays it (Sound takes)
         row.addWidget(self._btn)
         col = QVBoxLayout()
         col.setSpacing(2)
