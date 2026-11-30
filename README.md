@@ -37,18 +37,19 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.20
+## What's new in v1.21
 
-- **Kokoro speaks English correctly (v1.20.1).** It used to drop the "-er" sound ("teacher" came out as "teach"); English words now come from its pronunciation dictionary. Word errors read back from its English speech: 19.4% → 0.8%.
-- **A local speech API for voice agents:** `thundertalk serve` streams recognition over a WebSocket (words so far while you talk, the final text 3 ms after the pause is long enough) and speaks text back sentence by sentence over HTTP, on this Mac only. See [Speech API](#speech-api).
+- **Sound for silent video.** Drop a clip into Studio ▸ Sound and get sound timed to the picture (HunyuanVideo-Foley XXL, now all on Apple's MLX through [our open-source port](https://github.com/realAllenSong/hunyuanvideo-foley-mlx)): a 7.1 GB download instead of about 15 GB, no PyTorch, an 8-second clip in about a minute in Fast mode.
+- **Sound effects from a description:** Stable Audio 3 (fast) or MOSS-SoundEffect (best), picked by name.
+- **12 social-media signature voices**, seven voice effects (cartoon, monster, robot, telephone, megaphone, hall, echo), and Bilibili links work again.
 
-Last release (v1.19.0): one job queue for agents and scripts inside the app, `thundertalk batch`, background voice-overs that give way to your dictation within one step, and the AGPL-3.0.
+Last release (v1.20): a local speech API for voice agents (`thundertalk serve`) and correct English from Kokoro.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
 ## Studio
 
-Studio has Transcribe, Speak and Compose (on supported Macs).
+Studio has Transcribe, Speak, Sound and Compose (on supported Macs).
 
 **Transcribe.** Drop an audio or video recording (m4a, mp3, wav, mp4, mov and more) and get a timestamped transcript. Choose from your downloaded speech models; the active dictation model is selected by default. For speaker labels, select **MOSS-Transcribe-Diarize** and enable **Label speakers**; click a speaker to rename it. Selecting MOSS offers its download if needed. Export as TXT, Markdown, SRT, VTT or JSON. Common formats decode with the tools built into macOS; some formats such as WebM or MKV may need ffmpeg.
 
@@ -89,13 +90,15 @@ On the measured 36 GiB M3 Max, turbo generated 60 s in about 32 s (13.0 GiB peak
 
 Use genre, mood and instruments for style prompts; Compose warns on real artist names and offers to remove them. When distributing to streaming platforms, disclose AI-generated music through the platform or distributor's disclosure process.
 
-### Sound for video (command line and agents)
+### Sound (Studio ▸ Sound)
 
-`thundertalk foley VIDEO --out OUT` adds sound effects to a silent clip, timed to what happens in the picture: footsteps when a foot lands, a splash when something hits the water. An optional `--prompt` in English steers it ("rain on a tin roof, distant thunder"). Writing `.mp4/.mov/.m4v` gives the video with the new sound (the picture is copied untouched, any original sound is replaced); writing `.wav` gives the sound alone. Agents use the MCP tool `add_sound_to_video`. There is no Studio screen for it yet.
+**For a video.** Drop a clip and ThunderTalk adds sound timed to what happens in the picture: footsteps when a foot lands, a splash when something hits the water. An optional English description steers it ("rain on a tin roof, distant thunder"). You get the video with the new sound (the picture is copied untouched, any original sound is replaced) or the sound alone. Clips longer than 15 s are done in overlapping pieces joined with a crossfade. **Standard** is 50 steps, as Tencent ships it; **Fast** is 30 steps of a second-order sampler and matched it on our tests (audio-video offset 0.35 s vs 0.50 s, prompt match 0.42 vs 0.40, quality 6.10 vs 6.18 on 4 clips × 2 seeds) in about 60 % of the time.
 
-It runs [HunyuanVideo-Foley](https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley) XXL (Tencent) on your Mac. The model is an opt-in download of about 15 GB that needs `thundertalk models download hunyuanvideo-foley --accept-license`: it is under the Tencent Hunyuan Community License, which does not apply in the European Union, the United Kingdom or South Korea. It needs a Mac with at least 24 GB of RAM, and a job starts only when about 11 GB is free; until then it waits, for up to 30 minutes. Clips longer than 15 s are done in overlapping pieces joined with a crossfade.
+It runs [HunyuanVideo-Foley](https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley) XXL (Tencent) entirely on MLX through [hunyuanvideo-foley-mlx](https://github.com/realAllenSong/hunyuanvideo-foley-mlx), our open-source port. The model is an opt-in 7.1 GB download ([mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit](https://huggingface.co/mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit)) under the Tencent Hunyuan Community License, which does not apply in the European Union, the United Kingdom or South Korea. A job starts when about 7.5 GB of memory is free and waits otherwise. On a 36 GB M3 Max: an 8-second clip in about 1 minute (Fast) or 1½ minutes (Standard), a 29-second clip in about 3½ minutes (Fast), 7.2 GB at the peak.
 
-On a 36 GB M3 Max, an 8-second clip took 154 s in all (127 s of generation at 50 steps), and a 29-second clip took 365 s, with 11.4 GB at the peak.
+**From a description.** Describe a sound and get a few takes. **Stable Audio 3** (fast, 44.1 kHz stereo) takes about 0.3 s a take once loaded and peaks at 2.9 GB; **MOSS-SoundEffect** (best, 48 kHz) takes about 46 s a take and peaks at about 9 GB. Detailed descriptions match better than terse ones. Every take is levelled to −1 dBFS. Jobs queue, and recent takes stay listed; click one to play it.
+
+Command line and agents: `thundertalk foley VIDEO --out OUT [--prompt …] [--fast]` (MCP `add_sound_to_video`) and `thundertalk sfx "DESCRIPTION" --out x.wav [--engine fast|best]` (MCP `make_sound_effect`); both work in `thundertalk batch`.
 
 ## Features
 

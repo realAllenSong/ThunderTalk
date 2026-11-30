@@ -37,18 +37,19 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 界面刻意保持安静：暖色纸面背景、近黑的墨色、唯一一种橙色强调色，动效只用在有信息量的地方（实时音量条、加载圈、真实的下载进度）。
 
-## v1.20 新功能
+## v1.21 新功能
 
-- **Kokoro 的英文发音修好了（v1.20.1）。**以前它会吞掉 "-er" 的音（"teacher" 读成 "teach"），现在英文单词按它自带的发音词典来读。英文朗读回读的词错误率：19.4% → 0.8%。
-- **给语音 Agent 用的本地语音接口：**`thundertalk serve` 通过 WebSocket 流式识别（边说边出字，停顿够长后 3 毫秒给出整句），并通过 HTTP 一句一句地把文字读出来，只在这台 Mac 上。见[语音接口](#语音接口)。
+- **给无声视频配音效。**把视频拖进工作室 ▸ 音效，就能得到和画面同步的音效（腾讯的 HunyuanVideo-Foley XXL，现在通过[我们开源的移植版](https://github.com/realAllenSong/hunyuanvideo-foley-mlx)完全跑在 Apple 的 MLX 上）：下载 7.1 GB（原来约 15 GB），不需要 PyTorch，8 秒视频快速档约 1 分钟。
+- **用文字生成音效：**Stable Audio 3（快速）或 MOSS-SoundEffect（精细），直接按名字选。
+- **12 个社交平台风格的招牌音色**、七种变声效果（卡通、怪兽、机器人、电话、喇叭、大厅、回声），B 站链接也恢复可用。
 
-上一版（v1.19.0）：Agent 和脚本在应用里共用一个任务队列、`thundertalk batch`、后台配音一步之内给听写让路，以及 AGPL-3.0。
+上一版（v1.20）：给语音 Agent 用的本地语音接口（`thundertalk serve`），以及 Kokoro 正确的英文发音。
 
 每个版本的完整内容和测量数据：[更新日志](CHANGELOG.zh.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases)。
 
 ## 工作室（Studio）
 
-工作室包含“转写”“朗读”和“作曲”（仅在支持的 Mac 上显示）。
+工作室包含“转写”“朗读”“音效”和“作曲”（仅在支持的 Mac 上显示）。
 
 **转写。** 把音频或视频录音（m4a、mp3、wav、mp4、mov 等）拖进来，就能得到带时间戳的文字稿。可选择已下载的语音识别模型，默认使用当前听写模型。需要区分说话人时，选择 **MOSS-Transcribe-Diarize** 并勾选“标注说话人”；点击说话人即可改名。尚未下载 MOSS 时，选择它会启动下载。可导出为 TXT、Markdown、SRT、VTT 或 JSON。常见格式用 macOS 自带的工具解码；WebM、MKV 等部分格式可能需要 ffmpeg。
 
@@ -88,6 +89,16 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 在 36 GiB M3 Max 上实测，turbo 生成 60 秒约需 32 秒（生成进程峰值内存 13.0 GiB），170 秒约需 71 秒（13.3 GiB）；XL 分别约需 135 秒和 374 秒（峰值均约 18.0 GiB）。歌词回读检查中，XL 有 23/24 行清晰，turbo 为 16/24；不代表每个词都完全正确。这些是样本实测，不保证其他 Mac 或歌曲相同；尚未在真实 16/24 GB 设备上验证。[验证详情](docs/verification/2026-10-music-perf.md)。
 
 风格请用曲风、情绪和乐器描述；作曲会提醒真人艺人姓名，并提供移除选项。发布到流媒体平台时，请按平台或发行商的流程披露 AI 生成音乐。
+
+### 音效（工作室 ▸ 音效）
+
+**给视频配。**拖入一段视频，ThunderTalk 会按画面里发生的事配上音效：脚落地有脚步声，东西掉进水里有水花声。可以用英文描述来引导（"rain on a tin roof, distant thunder"）。可以输出配好音的视频（画面原样复制，原声被替换），也可以只要音效。超过 15 秒的视频分段生成，段与段之间交叉淡化。**标准**档是腾讯原版的 50 步；**快速**档是 30 步二阶采样，在我们的测试里和标准档相当（音画偏移 0.35 秒对 0.50 秒，描述贴合度 0.42 对 0.40，音质 6.10 对 6.18，4 段视频 × 2 个种子），用时约 60%。
+
+模型是腾讯的 [HunyuanVideo-Foley](https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley) XXL，通过我们开源的 [hunyuanvideo-foley-mlx](https://github.com/realAllenSong/hunyuanvideo-foley-mlx) 完全跑在 MLX 上。模型需单独下载 7.1 GB（[mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit](https://huggingface.co/mlx-community/HunyuanVideo-Foley-XXL-mlx-8bit)），使用《腾讯混元社区许可协议》，该协议不适用于欧盟、英国和韩国。空闲内存约有 7.5 GB 时任务才开始，否则排队等待。36 GB M3 Max 实测：8 秒视频快速档约 1 分钟、标准档约 1 分半，29 秒视频快速档约 3 分半，内存峰值 7.2 GB。
+
+**用文字生成。**描述一个声音，得到几个版本。**Stable Audio 3**（快速，44.1 kHz 立体声）加载后每条约 0.3 秒，内存峰值 2.9 GB；**MOSS-SoundEffect**（精细，48 kHz）每条约 46 秒，峰值约 9 GB。描述写得越具体越贴合。每条音效的峰值都统一到 −1 dBFS。任务可以排队，最近的结果都保留在列表里，点一下就播放。
+
+命令行和 Agent：`thundertalk foley VIDEO --out OUT [--prompt …] [--fast]`（MCP `add_sound_to_video`）和 `thundertalk sfx "描述" --out x.wav [--engine fast|best]`（MCP `make_sound_effect`），两者都能放进 `thundertalk batch`。
 
 ## 功能特性
 
