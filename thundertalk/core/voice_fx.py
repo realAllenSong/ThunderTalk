@@ -40,6 +40,7 @@ def _stretch(x: np.ndarray, rate: float, n_fft: int = 2048, hop: int = 512) -> n
     bins = n_fft // 2 + 1
     omega = 2 * np.pi * hop * np.arange(bins) / n_fft
     phase = np.angle(spec[0])
+    prev_phase = phase
     out = np.zeros(int(len(steps) * hop + n_fft))
     norm = np.zeros_like(out)
     idx = np.arange(bins)
