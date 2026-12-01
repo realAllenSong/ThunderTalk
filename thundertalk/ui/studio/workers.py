@@ -113,18 +113,21 @@ class TranscribeWorker(_Worker):
 
     titled = Signal(str)                  # the link's title, once known
 
-    def __init__(self, path: str, engine, speakers: bool, url: str = "", model_id: str = "") -> None:
+    def __init__(self, path: str, engine, speakers: bool, url: str = "", model_id: str = "",
+                 word_times: bool = False) -> None:
         super().__init__()
         self._model_id = model_id
+        self._word_times = word_times
         self._path, self._engine, self._speakers, self._url = path, engine, speakers, url
 
     def work(self):
         prog = lambda p, m: self.progress.emit(p, m)      # noqa: E731
         if self._url:
             return transcribe.transcribe_link(self._url, self._engine, speakers=self._speakers, model_id=self._model_id,
-                                              progress=prog, cancel=self._cancel, on_title=self.titled.emit)
+                                              progress=prog, cancel=self._cancel, on_title=self.titled.emit,
+                                              word_times=self._word_times)
         return transcribe.transcribe_file(self._path, self._engine, speakers=self._speakers, model_id=self._model_id,
-                                          progress=prog, cancel=self._cancel)
+                                          progress=prog, cancel=self._cancel, word_times=self._word_times)
 
 
 class NotesWorker(_Worker):
@@ -159,9 +162,11 @@ class BatchWorker(_Worker):
     item_notes_failed = Signal(int, str)
 
     def __init__(self, items: list[BatchItem], engine, speakers: bool, formats: list[str],
-                 out_dir: str = "", link_dir: str = "", notes_provider=None, notes_model: str = "", model_id: str = "", history=None) -> None:
+                 out_dir: str = "", link_dir: str = "", notes_provider=None, notes_model: str = "", model_id: str = "", history=None,
+                 word_times: bool = False) -> None:
         super().__init__()
         self._model_id = model_id
+        self._word_times = word_times
         self._history = history
         self._items = list(items)
         self._lock = threading.Lock()
@@ -243,9 +248,9 @@ class BatchWorker(_Worker):
         if item.is_url:
             return transcribe.transcribe_link(item.source, self._engine, speakers=self._speakers, model_id=self._model_id,
                                               progress=prog, cancel=self._item_cancel,
-                                              on_title=lambda s: self.item_titled.emit(i, s))
+                                              on_title=lambda s: self.item_titled.emit(i, s), word_times=self._word_times)
         return transcribe.transcribe_file(item.source, self._engine, speakers=self._speakers, model_id=self._model_id,
-                                          progress=prog, cancel=self._item_cancel)
+                                          progress=prog, cancel=self._item_cancel, word_times=self._word_times)
 
 
 class BurnWorker(_Worker):

@@ -237,7 +237,7 @@ def add_word_times(tr, audio: np.ndarray, language: str = "auto",
         if cancel is not None and cancel.is_set():
             break
         if progress:
-            progress(int(100 * n / max(1, len(todo))), f"words {n + 1}/{len(todo)}")
+            progress(int(100 * n / max(1, len(todo))), f"words:{n + 1}:{len(todo)}")
         a = max(0.0, s.start - pad)
         piece = audio[int(a * SR): int(min(len(audio) / SR, s.end + pad) * SR)]
         words = align(piece, s.text, language)

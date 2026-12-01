@@ -82,6 +82,11 @@ def phase_text(msg: str) -> str:
         if int(total):
             return t("studio.progress.download").format(done=fmt_size(int(done)), total=fmt_size(int(total)))
         return t("studio.progress.download_nosize").format(done=fmt_size(int(done)))
+    if msg.startswith("words:"):
+        _, i, n = msg.split(":")
+        return t("studio.progress.words_part").format(i=i, n=n)
+    if msg == "words":
+        return t("studio.progress.words")
     if "/" in msg:
         i, n = msg.split("/", 1)
         return t("studio.progress.part").format(i=i, n=n)
@@ -229,6 +234,12 @@ class TranscribeTab(QWidget):
         self._cancel.clicked.connect(self._on_cancel)
         self._cancel.setVisible(False)
         act.addWidget(self._cancel)
+        # beside the action, where the row has room (the model row's note must keep its width)
+        self._word_times = QCheckBox(t("studio.word_times"))
+        self._word_times.setToolTip(t("studio.word_times.tip"))
+        self._word_times.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
+        self._word_times.toggled.connect(lambda _on: self._refresh())
+        act.addWidget(self._word_times)
         self._status = _muted()
         act.addWidget(self._status, 1)
         cly.addWidget(self._actions)
@@ -397,6 +408,8 @@ class TranscribeTab(QWidget):
     def retranslate(self) -> None:
         self._model_label.setText(t("studio.model"))
         self._label_speakers.setText(t("studio.label_speakers"))
+        self._word_times.setText(t("studio.word_times"))
+        self._word_times.setToolTip(t("studio.word_times.tip"))
         self._reload_models()
         self._history_title.setText(t("studio.history"))
         self._history_search.setPlaceholderText(t("studio.history.search"))
@@ -466,6 +479,10 @@ class TranscribeTab(QWidget):
     def _speakers_mode(self) -> bool:
         return self._model_picker.currentData() == MOSS_ID and self._label_speakers.isChecked()
 
+    def _align_ready(self) -> bool:
+        from thundertalk.core import align
+        return align.ready()
+
     def _moss_ready(self) -> bool:
         return is_downloaded(MOSS_ID)
 
@@ -497,6 +514,10 @@ class TranscribeTab(QWidget):
             action = t("studio.download")
         elif not sp and not (self._engine_ready() or self._model_picker.currentData()):
             notice, action = t("studio.err.no_model"), t("studio.choose_model")
+        elif self._word_times.isChecked() and not self._align_ready():
+            from thundertalk.core import align
+            notice = t("studio.align.missing").format(size=f"{align.INFO.size_mb / 1000:.1f} GB")
+            action = t("studio.download")
         self._notice_text.setText(notice)
         self._notice_btn.setText(action)
         self._notice.setVisible(bool(notice) and self._dl_worker is None)
@@ -504,6 +525,7 @@ class TranscribeTab(QWidget):
             self._notice.setVisible(False)
 
         model_ok = self._moss_ready() if sp else bool(self._model_picker.currentData() or self._engine_ready())
+        model_ok = model_ok and (not self._word_times.isChecked() or self._align_ready())
         queue = self.queue_mode()
         self._actions.setVisible(busy or queue or bool(self._path or self._url or self._status.text())
                                  or self._transcript is None)
@@ -531,6 +553,7 @@ class TranscribeTab(QWidget):
         self._summary_btn.setToolTip(self._notes_hint.text())
         self._model_picker.setEnabled(not busy)
         self._label_speakers.setEnabled(not busy)
+        self._word_times.setEnabled(not busy)
         self._history_list.setEnabled(not busy)
         self._history_rename.setEnabled(not busy and self._history_list.currentItem() is not None)
         self._history_delete.setEnabled(not busy and self._history_list.currentItem() is not None)
@@ -724,7 +747,8 @@ class TranscribeTab(QWidget):
             return
         sp = self._speakers_mode()
         self._worker = TranscribeWorker(self._path, self._engine, sp, url=self._url,
-                                        model_id=self._model_picker.currentData() or "")
+                                        model_id=self._model_picker.currentData() or "",
+                                        word_times=self._word_times.isChecked())
         self._worker.progress.connect(self._on_progress)
         self._worker.titled.connect(self._on_titled)
         self._worker.done.connect(self._on_done)
@@ -760,7 +784,7 @@ class TranscribeTab(QWidget):
             i, n = msg.split("/", 1)
             self._phase = phase_text(msg)
             self._note_part(int(i), int(n))
-        elif msg in ("decode", "load_model", "load_moss", "diarize", "yield"):
+        elif msg in ("decode", "load_model", "load_moss", "diarize", "yield", "words") or msg.startswith("words:"):
             self._phase = phase_text(msg)
         if msg in ("diarize", "load_model", "load_moss", "decode"):
             self._bar.set_indeterminate(True)
@@ -858,7 +882,8 @@ class TranscribeTab(QWidget):
             formats.append("md")
         w = BatchWorker([r.item for r in self._run_rows], self._engine, self._speakers_mode(),
                         formats, out_dir, notes_provider=provider if self._queue_notes.isChecked() else None,
-                        notes_model=model, model_id=self._model_picker.currentData() or "", history=self._history)
+                        notes_model=model, model_id=self._model_picker.currentData() or "", history=self._history,
+                        word_times=self._word_times.isChecked())
         self._batch, self._batch_ok = w, 0
         w.item_started.connect(self._on_item_started)
         w.item_progress.connect(self._on_item_progress)
@@ -917,8 +942,25 @@ class TranscribeTab(QWidget):
     def _on_notice_action(self) -> None:
         if self._model_picker.currentData() == MOSS_ID and not self._moss_ready():
             self._download_moss()
+        elif self._word_times.isChecked() and not self._align_ready():
+            self._download_aligner()
         else:
             self.navigate.emit("models")
+
+    def _download_aligner(self) -> None:
+        from thundertalk.core import align
+        from thundertalk.ui.studio.workers import BackendDownloadWorker
+        if self._dl_worker is not None:
+            return
+        w = BackendDownloadWorker(align.INFO)
+        self._dl_worker = w
+        w.progress.connect(lambda pct, msg: self._on_dl_progress(pct, msg, t("studio.align.downloading")))
+        w.done.connect(lambda _id: self.toast.emit(t("studio.align.ready"), "success"))
+        w.error.connect(lambda m: self.toast.emit(t("studio.err.other").format(msg=m), "error"))
+        w.finished.connect(self._on_dl_finished)
+        self._phase = t("studio.align.downloading")
+        self._begin(t("common.cancel"))
+        w.start()
 
     def _download_moss(self) -> None:
         from thundertalk.ui.pages.models_page import DownloadWorker
@@ -935,8 +977,8 @@ class TranscribeTab(QWidget):
         self._begin(t("common.cancel"))
         w.start()
 
-    def _on_dl_progress(self, pct: int, msg: str) -> None:
-        self._phase = f"{t('studio.moss.downloading')}  {msg}"
+    def _on_dl_progress(self, pct: int, msg: str, what: str = "") -> None:
+        self._phase = f"{what or t('studio.moss.downloading')}  {msg}"
         if pct >= 0:
             self._bar.set_value(pct)
         else:

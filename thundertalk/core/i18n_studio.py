@@ -69,6 +69,20 @@ STUDIO: dict[str, dict[str, str]] = {
         "zh": "可以标出谁说了什么——处理长录音时也更快、更准。",
     },
     "studio.label_speakers": {"en": "Label speakers", "zh": "标注说话人"},
+    "studio.word_times": {"en": "Word timing", "zh": "逐字时间"},
+    "studio.word_times.tip": {
+        "en": "Time every word after transcribing: subtitles start when speech starts and cut in pauses; "
+              "JSON exports carry per-word times (for animated captions).",
+        "zh": "转写后给每个字标上时间：字幕在开口时出现、在停顿处切开；导出 JSON 时带逐字时间（可做逐字动态字幕）。",
+    },
+    "studio.align.missing": {
+        "en": "Word timing needs the aligner model ({size}, Apache-2.0), downloaded once.",
+        "zh": "逐字时间需要先下载对齐模型（{size}，Apache-2.0），只需下载一次。",
+    },
+    "studio.align.ready": {"en": "Word timing is ready", "zh": "逐字时间已就绪"},
+    "studio.align.downloading": {"en": "Downloading the aligner", "zh": "正在下载对齐模型"},
+    "studio.progress.words": {"en": "Timing every word…", "zh": "正在给每个字标时间…"},
+    "studio.progress.words_part": {"en": "Timing words · {i}/{n}", "zh": "逐字对齐 · {i}/{n}"},
     "studio.moss.missing": {
         "en": "The speaker model needs a one-time {size} download.",
         "zh": "说话人模型需要一次性下载 {size}。",

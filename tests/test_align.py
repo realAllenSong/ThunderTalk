@@ -134,3 +134,36 @@ def test_mcp_tools_expose_word_timing():
     assert "subtitles_path" in inspect.signature(server.speak_text).parameters
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert "align_text" in names
+
+
+def test_studio_word_timing_toggle(qtbot, monkeypatch):
+    from thundertalk.ui.studio import transcribe_tab as tt
+    made = []
+
+    class FakeWorker:
+        def __init__(self, path, engine, speakers, url="", model_id="", word_times=False):
+            made.append(word_times)
+            from types import SimpleNamespace as NS
+            sig = lambda: NS(connect=lambda f: None)       # noqa: E731
+            self.progress = self.titled = self.done = self.error = self.cancelled = self.finished = sig()
+
+        def start(self):
+            pass
+
+        def isRunning(self):
+            return True
+    monkeypatch.setattr(tt, "TranscribeWorker", FakeWorker)
+    monkeypatch.setattr(align, "ready", lambda: False)
+    tab = tt.TranscribeTab()
+    qtbot.addWidget(tab)
+    monkeypatch.setattr(tab, "_engine_ready", lambda: True)
+    tab._path = "/tmp/a.wav"
+    tab._word_times.setChecked(True)
+    tab._refresh()
+    assert "1.3 GB" in tab._notice_text.text() and not tab._go.isEnabled()      # asks for the aligner first
+    monkeypatch.setattr(align, "ready", lambda: True)
+    tab._refresh()
+    assert tab._go.isEnabled()
+    tab._start()
+    assert made == [True]
+    assert tt.phase_text("words:2:5").endswith("2/5") and tt.phase_text("words")
