@@ -83,5 +83,15 @@ Local changes:
 - Removed the CLI, REST API, web UI, video library, novel planner and runtime
   wrapper modules, which ThunderTalk does not use.
 
+Torch-free reference conditioning (2026-12-01): W2V-BERT 2.0 and CAMPPlus on MLX, from
+[blossomstack/mlx-indextts](https://github.com/blossomstack/mlx-indextts) at `78e83f1` (MIT; itself built on
+vanch007 0.2.0 at the same baseline): `audio_native.py`, `optional_torch.py`, `models/w2v_bert.py`,
+`models/campplus.py`, `models/alias_free_metal.py`, and its changes to `generate_v25.py`, `models/bigvgan_v2.py`
+and `models/activations.py`, applied as patches on top of the files above. ThunderTalk change:
+`audio_native.mel_spectrogram` uses `_librosa_free.mel_filters_np` (plain numpy, equal to the torchaudio Slaney
+basis within 1e-6) instead of librosa. Converted `campplus.safetensors` / `reference-stats.safetensors` come from
+`tools/indextts_convert_native_reference.py` (blossomstack's script). Measured on three presets: features equal to
+the PyTorch front end within ~1e-5 relative, waveforms within 1e-3, reference extraction 0.14-0.48 s vs 0.72-4.3 s.
+
 The model weights (downloaded at runtime from `vanch007/mlx-indextts2-2.5-8bit`)
 are IndexTTS-2.5 by bilibili under the bilibili Model Use License Agreement.

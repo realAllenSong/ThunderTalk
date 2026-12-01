@@ -14,13 +14,13 @@ from mlx_indextts._librosa_free import _load_audio
 import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
-import torch
-import torchaudio
+from mlx_indextts.optional_torch import torch, torchaudio, torch_no_grad
 from omegaconf import OmegaConf
 
 from mlx_indextts.generate import compress_silence, crossfade_segments, time_stretch_wsola
 from mlx_indextts.generate_v2 import (
     EMOTION_CATEGORIES,
+    EMO_NUM,
     IndexTTSv2,
     parse_emotion,
 )
@@ -99,6 +99,11 @@ def _resample_sequence_nearest(sequence: mx.array, target_length: int) -> mx.arr
     return sequence[:, positions, :]
 
 
+def _require_finite(value: mx.array, stage: str) -> None:
+    if not bool(mx.all(mx.isfinite(value)).item()):
+        raise FloatingPointError(f"IndexTTS 2.5 produced non-finite values in {stage}")
+
+
 class IndexTTSv25(IndexTTSv2):
     """IndexTTS 2.5 with MLX GPT, EnhancedCodec, S2Mel, and BigVGAN."""
 
@@ -114,19 +119,32 @@ class IndexTTSv25(IndexTTSv2):
         quantize_bits: int | None = None,
         qwen_model_path: str = DEFAULT_QWEN_EMOTION_MODEL,
         use_gpt_latent: bool = False,
+        campplus_backend: str = "torch",
+        reference_backend: str = "torch",
+        vocoder_backend: str = "metal",
     ) -> None:
         if memory_limit_gb is None:
             configure_mlx_runtime()
         elif memory_limit_gb > 0:
             configure_mlx_runtime(memory_limit_gb=memory_limit_gb)
-        configure_torch_threads()
+        if vocoder_backend not in {"reference", "metal"}:
+            raise ValueError("vocoder_backend must be reference or metal")
+        self.vocoder_backend = vocoder_backend
+        if reference_backend not in {"torch", "mlx"}:
+            raise ValueError("reference_backend must be torch or mlx")
+        self.reference_backend = reference_backend
+        if reference_backend == "torch":
+            configure_torch_threads()
 
         self.model_dir = Path(model_dir).resolve()
         self.mlx_model_dir = self.model_dir
-        self.device = self._resolve_torch_device(device)
+        self.device = self._resolve_torch_device(device) if reference_backend == "torch" else "cpu"
         self.quantize_bits = quantize_bits
         self.qwen_model_path = qwen_model_path
         self.use_gpt_latent = use_gpt_latent
+        if campplus_backend not in {"torch", "mlx"}:
+            raise ValueError("campplus_backend must be torch or mlx")
+        self.campplus_backend = "mlx" if reference_backend == "mlx" else campplus_backend
         self.config_path = str(
             Path(config_path).resolve() if config_path else self.model_dir / "config.yaml"
         )
@@ -156,7 +174,79 @@ class IndexTTSv25(IndexTTSv2):
         glossary = self.model_dir / "glossary.yaml"
         if glossary.is_file():
             self.text_frontend.normalizer.load_glossary(glossary)
-        self._init_mel_config()
+        if reference_backend == "torch":
+            self._init_mel_config()
+
+    @staticmethod
+    def _as_mx(value):
+        return value if isinstance(value, mx.array) else mx.array(value.detach().cpu().numpy())
+
+    def _load_emotion_matrices(self):
+        if self.reference_backend == "torch":
+            return super()._load_emotion_matrices()
+        weights = mx.load(str(self.model_dir / "reference-stats.safetensors"))
+        self.emo_matrix, self.spk_matrix = weights["emotion"], weights["speaker"]
+        boundaries = np.cumsum(EMO_NUM)[:-1].tolist()
+        self.emo_matrix_split = mx.split(self.emo_matrix, boundaries)
+        self.spk_matrix_split = mx.split(self.spk_matrix, boundaries)
+
+    def _compute_emotion_vector(self, emotion_weights, style, use_random=False):
+        if self.reference_backend == "torch":
+            return super()._compute_emotion_vector(emotion_weights, style, use_random)
+        import random
+        vectors = []
+        for i, speakers in enumerate(self.spk_matrix_split):
+            if use_random:
+                index = random.randint(0, EMO_NUM[i]-1)
+            else:
+                similarities = mx.sum(style * speakers, axis=1) / (
+                    mx.maximum(mx.linalg.norm(style, axis=1), 1e-8) *
+                    mx.maximum(mx.linalg.norm(speakers, axis=1), 1e-8))
+                index = int(mx.argmax(similarities).item())
+            vectors.append(self.emo_matrix_split[i][index] * emotion_weights.get(EMOTION_CATEGORIES[i], 0.0))
+        return mx.sum(mx.stack(vectors), axis=0)[None, :]
+
+    def _process_reference_audio(self, audio_path):
+        if self.reference_backend == "torch":
+            return self._process_reference_audio_torch(audio_path)
+        cache_key = str(Path(audio_path).resolve())
+        if cache_key in self._reference_cache:
+            self.cache = self._reference_cache[cache_key]
+            return self.cache
+        if str(audio_path).lower().endswith(".npz"):
+            reference = self._load_speaker_v25(audio_path)
+        else:
+            import soundfile as sf
+            from mlx_indextts.audio_native import resample, fbank, seamless_features, mel_spectrogram
+            from mlx_indextts.models.w2v_bert import W2VBert
+            if not self._preprocessing_initialized:
+                source = os.environ.get("INDEXTTS_W2V_BERT_DIR", str(self.model_dir.parent / "facebook-w2v-bert-2.0"))
+                self.semantic_model = W2VBert(source)
+                stats = mx.load(str(self.model_dir / "reference-stats.safetensors"))
+                self.semantic_mean, self.semantic_std = stats["mean"], stats["std"]
+                self._init_campplus()
+                self._preprocessing_initialized = True
+            # Decode/mono conversion on CPU; all DSP and model stages use MLX.
+            audio, sr = sf.read(audio_path, dtype="float32", always_2d=True)
+            audio = mx.mean(mx.array(audio[:sr*15]), axis=1)
+            audio16 = resample(audio, sr, 16000)
+            features, mask = seamless_features(audio16)
+            semantic = (self.semantic_model(features, mask) - self.semantic_mean) / self.semantic_std
+            spec = self.cfg.s2mel.preprocess_params.spect_params
+            mel = mel_spectrogram(resample(audio, sr, self.sample_rate), sr=self.sample_rate,
+                n_fft=spec.n_fft, hop_length=spec.hop_length, win_length=spec.win_length,
+                n_mels=spec.n_mels, fmin=spec.get("fmin",0),
+                fmax=None if spec.get("fmax") in (None,"None") else spec.fmax)
+            fb = fbank(audio16)
+            style = self.campplus((fb-mx.mean(fb,axis=0,keepdims=True))[None,:,:])
+            prompt, _, _, _, _ = self.s2mel_mlx.length_regulator(semantic,
+                ylens=mx.array([mel.shape[2]], dtype=mx.int32), n_quantizers=3, f0=None)
+            reference = {"audio_path":audio_path,"spk_cond_emb":semantic,"ref_mel":mel,"style":style,"prompt_condition":prompt}
+            for key in ("spk_cond_emb","ref_mel","style","prompt_condition"):
+                _require_finite(reference[key], "native reference "+key)
+        self._reference_cache[cache_key] = reference
+        self.cache = reference
+        return reference
 
     @staticmethod
     def _resolve_torch_device(device: str) -> str:
@@ -216,6 +306,25 @@ class IndexTTSv25(IndexTTSv2):
             str(self.model_dir / "bigvgan.safetensors"),
             strict=True,
         )
+        self.bigvgan_mlx.set_alias_backend(self.vocoder_backend)
+
+    def _init_campplus(self) -> None:
+        if self.campplus_backend == "torch":
+            return super()._init_campplus()
+        from mlx_indextts.models.campplus import CAMPPlus
+
+        path = self.model_dir / "campplus.safetensors"
+        if not path.is_file():
+            raise FileNotFoundError(f"Convert CAMPPlus weights before selecting MLX: {path}")
+        self.campplus = CAMPPlus.load(path)
+        mx.eval(self.campplus.weights)
+
+    def _speaker_style(self, fbank: torch.Tensor) -> torch.Tensor:
+        if self.campplus_backend == "torch":
+            return self.campplus(fbank[None, ...])
+        style = self.campplus(mx.array(fbank.detach().cpu().numpy()[None, ...]))
+        _require_finite(style, "MLX CAMPPlus speaker embedding")
+        return torch.from_numpy(np.array(style)).to(self.device)
 
     def _ensure_pytorch_modules(self) -> None:
         if self._preprocessing_initialized:
@@ -231,16 +340,29 @@ class IndexTTSv25(IndexTTSv2):
         return {
             "audio_path": cache_path,
             **{
-                name: torch.from_numpy(value).to(self.device)
+                name: (mx.array(value) if self.reference_backend == "mlx" else torch.from_numpy(value).to(self.device))
                 for name, value in cached.features.items()
             },
             "cache_metadata": cached.metadata,
         }
 
+    def release_preprocessing_models(self) -> None:
+        """Free reference encoders after caching features on memory-limited Macs.
+
+        Cached conditioning remains valid. An unseen raw recording will lazily
+        reload the encoders; synthesis from a speaker cache needs no reload.
+        """
+        self.semantic_model = None
+        self.campplus = None
+        self.semantic_mean = None
+        self.semantic_std = None
+        self.extract_features = None
+        self._preprocessing_initialized = False
+
     def save_speaker(self, audio_path: str, output_path: str) -> None:
         reference = self._process_reference_audio(audio_path)
         features = {
-            name: reference[name].detach().cpu().numpy()
+            name: np.array(self._as_mx(reference[name]))
             for name in ("spk_cond_emb", "ref_mel", "style", "prompt_condition")
         }
         save_speaker_cache(
@@ -256,8 +378,8 @@ class IndexTTSv25(IndexTTSv2):
             },
         )
 
-    @torch.no_grad()
-    def _process_reference_audio(self, audio_path: str) -> dict[str, Any]:
+    @torch_no_grad
+    def _process_reference_audio_torch(self, audio_path: str) -> dict[str, Any]:
         cache_key = str(Path(audio_path).resolve())
         cached = self._reference_cache.get(cache_key)
         if cached is not None:
@@ -286,7 +408,7 @@ class IndexTTSv25(IndexTTSv2):
             sample_frequency=16000,
         )
         fbank = fbank - fbank.mean(dim=0, keepdim=True)
-        style = self.campplus(fbank[None, ...])
+        style = self._speaker_style(fbank)
 
         semantic_mx = mx.array(spk_cond_emb.detach().cpu().numpy())
         prompt_condition, _, _, _, _ = self.s2mel_mlx.length_regulator(
@@ -311,18 +433,16 @@ class IndexTTSv25(IndexTTSv2):
         cached = reference.get("_mlx_features_v25")
         if cached is not None:
             return cached
-        semantic = mx.array(reference["spk_cond_emb"].detach().cpu().numpy())
+        semantic = self._as_mx(reference["spk_cond_emb"])
         semantic_ncl = semantic.transpose(0, 2, 1)
         lengths = mx.array([semantic.shape[1]], dtype=mx.int32)
         features = {
             "semantic_ncl": semantic_ncl,
             "lengths": lengths,
             "emotion_vec": self.gpt.get_emovec(semantic_ncl, lengths),
-            "prompt_condition": mx.array(
-                reference["prompt_condition"].detach().cpu().numpy()
-            ),
-            "ref_mel": mx.array(reference["ref_mel"].detach().cpu().numpy()),
-            "style": mx.array(reference["style"].detach().cpu().numpy()),
+            "prompt_condition": self._as_mx(reference["prompt_condition"]),
+            "ref_mel": self._as_mx(reference["ref_mel"]),
+            "style": self._as_mx(reference["style"]),
         }
         mx.eval(*features.values())
         reference["_mlx_features_v25"] = features
@@ -371,7 +491,7 @@ class IndexTTSv25(IndexTTSv2):
             style,
             use_random=use_random,
         )
-        matrix_vector_mx = mx.array(matrix_vector.detach().cpu().numpy())
+        matrix_vector_mx = self._as_mx(matrix_vector)
         weight_sum = sum(weights.get(name, 0.0) for name in EMOTION_CATEGORIES)
         return matrix_vector_mx + (1.0 - weight_sum) * base, source if use_emo_text else "explicit"
 
@@ -462,6 +582,7 @@ class IndexTTSv25(IndexTTSv2):
             n_quantizers=3,
             f0=None,
         )
+        _require_finite(cond, "length regulator")
         combined = mx.concatenate([prompt_condition, cond], axis=1)
         mel = self.s2mel_mlx.cfm.inference(
             mu=combined,
@@ -474,8 +595,10 @@ class IndexTTSv25(IndexTTSv2):
             inference_cfg_rate=cfg_rate,
         )
         mel = mel[:, :, ref_mel.shape[-1] :]
+        _require_finite(mel, "diffusion mel")
         audio = self.bigvgan_mlx(mel)
         mx.eval(audio)
+        _require_finite(audio, "vocoder")
         waveform = np.asarray(audio[0, 0]).astype(np.float32, copy=False)
         peak = float(np.max(np.abs(waveform))) if waveform.size else 0.0
         if peak > 1.0:
@@ -525,7 +648,8 @@ class IndexTTSv25(IndexTTSv2):
             import random
 
             mx.random.seed(seed)
-            torch.manual_seed(seed)
+            if self.reference_backend == "torch":
+                torch.manual_seed(seed)
             random.seed(seed)
 
         prepared = self.text_frontend.prepare(

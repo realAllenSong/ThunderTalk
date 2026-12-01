@@ -46,3 +46,39 @@ def test_other_hf_backends_keep_the_generic_filter(monkeypatch):
                         lambda repo, local, allow, ignore, cb, cancel: fetched.append(allow))
     models.download_repo("mlx-community/VoxCPM2-8bit")
     assert fetched == [models._MLX_ALLOW]
+
+
+def test_native_front_end_needs_no_torch_and_links_a_model_dir(monkeypatch, tmp_path):
+    """With the two converted files IndexTTS is ready without the PyTorch component, and the port
+    reads a folder of links (snapshot files + converted files), never a modified cache."""
+    from thundertalk.core import runtime
+    snap = _snapshot(tmp_path, indextts._NEEDED)
+    w2v = _snapshot(tmp_path / "w2v", indextts._W2V_NEEDED)
+    monkeypatch.setattr(models, "hf_snapshot_dir", lambda repo: w2v if repo == indextts.W2V_REPO else snap)
+    monkeypatch.setattr(models, "get_models_dir", lambda: tmp_path / "models")
+    monkeypatch.setattr(runtime, "needed", lambda *a: True)                  # PyTorch component missing
+    b = indextts.IndexTTSBackend()
+    assert not b.native() and not b.is_ready()
+    native = tmp_path / "models" / indextts.NATIVE_DIR
+    native.mkdir(parents=True)
+    for f in indextts.NATIVE_FILES:
+        (native / f).write_bytes(b"y")
+    assert b.native() and b.is_ready()
+    d = b._model_dir()
+    names = {p.name for p in d.iterdir()}
+    assert set(indextts._NEEDED) | set(indextts.NATIVE_FILES) <= names
+    assert all((d / n).is_symlink() for n in names) and (d / "feat1.pt").resolve() == (snap / "feat1.pt").resolve()
+
+
+def test_numpy_mel_filters_match_librosa_defaults():
+    """The torch-free mel basis equals the torchaudio Slaney one the port used before."""
+    import sys
+
+    import numpy as np
+    import pytest
+    pytest.importorskip("torchaudio")
+    sys.path.insert(0, str(indextts._third_party()))
+    from mlx_indextts._librosa_free import _mel_filters, mel_filters_np
+    for args in [(22050, 1024, 80, 0, None), (16000, 400, 80, 20, 7600)]:
+        a, b = mel_filters_np(*args), _mel_filters(*args)
+        assert a.shape == b.shape and np.abs(a - b).max() < 1e-6

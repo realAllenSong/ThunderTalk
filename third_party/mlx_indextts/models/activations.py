@@ -134,7 +134,7 @@ class UpSample1d(nn.Module):
             kernel_size=self.kernel_size
         )
         # Store as (1, kernel_size, 1) for depthwise conv_transpose1d
-        self._filter = mx.array(filter_np.reshape(1, kernel_size, 1))
+        self._filter = mx.array(filter_np.reshape(1, self.kernel_size, 1))
 
     def __call__(self, x: mx.array) -> mx.array:
         """Upsample via transposed convolution with anti-aliasing filter.
@@ -194,7 +194,7 @@ class DownSample1d(nn.Module):
             half_width=0.6 / ratio,
             kernel_size=self.kernel_size
         )
-        self._filter = mx.array(filter_np.reshape(1, kernel_size, 1))
+        self._filter = mx.array(filter_np.reshape(1, self.kernel_size, 1))
 
         # Padding (same as PyTorch LowPassFilter1d)
         even = (self.kernel_size % 2 == 0)
@@ -249,6 +249,7 @@ class Activation1d(nn.Module):
         down_kernel_size: int = 12,
     ):
         super().__init__()
+        self.backend = "reference"
         self.up_ratio = up_ratio
         self.down_ratio = down_ratio
         self.act = activation
@@ -264,6 +265,22 @@ class Activation1d(nn.Module):
         Returns:
             Activated (batch, channels, length)
         """
+        if (
+            self.backend == "metal"
+            and isinstance(self.act, SnakeBeta)
+            and self.act.alpha_logscale
+            and self.up_ratio == self.down_ratio == 2
+            and self.upsample.kernel_size == self.downsample.kernel_size == 12
+            and x.ndim == 3 and x.shape[2] > 0
+            and all(v.dtype == mx.float32 for v in (
+                x, self.upsample._filter, self.downsample._filter))
+            and hasattr(mx.fast, "metal_kernel")
+            and mx.default_device() == mx.gpu
+        ):
+            from .alias_free_metal import snakebeta_alias_metal
+            return snakebeta_alias_metal(
+                x, self.act.alpha, self.act.beta,
+                self.upsample._filter, self.downsample._filter)
         x = self.upsample(x)
         x = self.act(x)
         x = self.downsample(x)

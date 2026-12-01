@@ -37,6 +37,11 @@ _NEEDED = ("config.yaml", "gpt.safetensors", "s2mel.safetensors", "bigvgan.safet
            "feat1.pt", "feat2.pt", "multilingual_zh_ja_yue_char_del.tiktoken")
 _EXTRA_FILES = ("*.yaml", "*.pt", "*.tiktoken")
 _W2V_NEEDED = ("config.json", "preprocessor_config.json", "model.safetensors")
+# Torch-free reference conditioning (W2V-BERT + CAMPPlus on MLX, from blossomstack/mlx-indextts):
+# these two converted files live in ~/.thundertalk/models/indextts-native; with them IndexTTS needs no
+# PyTorch component. Without them the port falls back to its PyTorch front end.
+NATIVE_DIR = "indextts-native"
+NATIVE_FILES = ("campplus.safetensors", "reference-stats.safetensors")
 
 
 def _third_party() -> Path:
@@ -77,11 +82,37 @@ class IndexTTSBackend(TtsBackend):
         from thundertalk.core.models import hf_snapshot_dir
         return hf_snapshot_dir(self.repo)
 
+    @staticmethod
+    def native_dir() -> Path:
+        from thundertalk.core.models import get_models_dir
+        return get_models_dir() / NATIVE_DIR
+
+    def native(self) -> bool:
+        """The MLX reference front end is available (no PyTorch needed)."""
+        return all((self.native_dir() / f).is_file() for f in NATIVE_FILES)
+
+    def _model_dir(self) -> Path:
+        """The weights folder the port reads. Native: the snapshot's files linked beside the two
+        converted ones (the Hugging Face cache stays untouched)."""
+        snap = self._snapshot()
+        if not self.native():
+            return snap
+        d = self.native_dir() / "model"
+        d.mkdir(parents=True, exist_ok=True)
+        for f in list(snap.iterdir()) + [self.native_dir() / n for n in NATIVE_FILES]:
+            link = d / f.name
+            target = f.resolve()
+            if link.is_symlink() and link.resolve() != target:
+                link.unlink()
+            if not link.exists():
+                link.symlink_to(target)
+        return d
+
     def is_ready(self) -> bool:
         from thundertalk.core.models import hf_snapshot_dir
         snap, w2v = self._snapshot(), hf_snapshot_dir(W2V_REPO)
         from thundertalk.core.runtime import needed
-        return bool(not needed() and snap and all((snap / f).exists() for f in _NEEDED)
+        return bool((self.native() or not needed()) and snap and all((snap / f).exists() for f in _NEEDED)
                     and w2v and all((w2v / f).exists() for f in _W2V_NEEDED))
 
     def voices(self) -> list[BackendVoice]:
@@ -95,8 +126,9 @@ class IndexTTSBackend(TtsBackend):
         from thundertalk.core.tts import TtsModelMissing
         if not self.is_ready():
             raise TtsModelMissing(self.repo)
-        from thundertalk.core.runtime import require
-        require()
+        if not self.native():
+            from thundertalk.core.runtime import require
+            require()                                       # the PyTorch front end
         tp = str(_third_party())
         if tp not in sys.path:
             sys.path.insert(0, tp)
@@ -107,7 +139,9 @@ class IndexTTSBackend(TtsBackend):
         from mlx_indextts.generate_v25 import IndexTTSv25      # torch & co: CPU work, outside GPU_LOCK
         with self._lock, GPU_LOCK:
             if self._model is None:
-                self._model = IndexTTSv25(model_dir=str(self._snapshot()), quantize_bits=8)
+                self._model = IndexTTSv25(model_dir=str(self._model_dir()), quantize_bits=8,
+                                          reference_backend="mlx" if self.native() else "torch",
+                                          vocoder_backend="reference")
 
     @serialized_mlx
     def unload(self) -> None:
@@ -151,7 +185,7 @@ class IndexTTSBackend(TtsBackend):
         ref = self._reference_path(voice)
         self.load()
         m = self._model
-        if hasattr(m, "_ensure_pytorch_modules"):
+        if getattr(m, "reference_backend", "torch") == "torch" and hasattr(m, "_ensure_pytorch_modules"):
             with GPU_LOCK:
                 m._ensure_pytorch_modules()
         if hasattr(m, "_process_reference_audio"):

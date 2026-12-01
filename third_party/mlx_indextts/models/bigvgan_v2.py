@@ -311,6 +311,18 @@ class BigVGANV2(nn.Module):
 
         self.use_tanh = config.use_tanh_at_final
 
+    def set_alias_backend(self, backend: str):
+        """Select reference or specialized Metal anti-aliasing for inference.
+
+        Unsupported activation configurations/dtypes retain the reference path.
+        """
+        if backend not in {"reference", "metal"}:
+            raise ValueError("alias backend must be 'reference' or 'metal'")
+        for block in self.resblocks:
+            for activation in block.activations:
+                activation.backend = backend
+        self.activation_post.backend = backend
+
     def __call__(self, x: mx.array) -> mx.array:
         """Generate audio from mel spectrogram.
 
