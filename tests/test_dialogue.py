@@ -74,3 +74,82 @@ def test_cli_and_mcp_surfaces():
     assert "dialogue" in service.SERVICE_COMMANDS
     assert any(m["id"] == dialogue.ID and m["kind"] == "dialogue" for m in catalog())
     assert {"script", "voices", "output_path"} <= set(inspect.signature(server.speak_dialogue).parameters)
+
+
+# ── Studio ▸ Speak ▸ Dialogue ────────────────────────────────────────────
+
+class _Prefs(dict):
+    def get(self, k, d=None):
+        return dict.get(self, k, d)
+
+    def set(self, k, v):
+        self[k] = v
+
+
+def _speak_tab(monkeypatch, gb: int, prefs=None):
+    from thundertalk.core import music_process
+    from thundertalk.ui.studio import speak_tab
+    monkeypatch.setattr(music_process, "total_memory_mb", lambda: gb * 1024)
+    monkeypatch.setattr(speak_tab, "AUTO_PRELOAD", False)
+    return speak_tab.SpeakTab(prefs if prefs is not None else _Prefs())
+
+
+def test_speak_offers_dialogue_only_on_32_gb_macs(qapp, monkeypatch):
+    small = _speak_tab(monkeypatch, 24)
+    assert small._mode is None and small._dialogue is None and small.mode() == "single"
+    prefs = _Prefs()
+    big = _speak_tab(monkeypatch, 36, prefs)
+    assert big._mode is not None and big.mode() == "single"
+    big._mode.set_current("dialogue")
+    big._on_mode("dialogue")
+    assert prefs["speak_mode"] == "dialogue"
+    assert big._single.isHidden() and not big._dialogue.isHidden()
+    again = _speak_tab(monkeypatch, 36, prefs)                   # the choice is remembered
+    assert again.mode() == "dialogue"
+
+
+def test_dialogue_panel_finds_speakers_and_gives_each_a_voice(qapp, monkeypatch):
+    from thundertalk.ui.studio.dialogue_panel import DialoguePanel
+    monkeypatch.setattr(dialogue, "ready", lambda: True)
+    p = DialoguePanel(_Prefs())
+    assert not p._go.isEnabled() and not p._no_speakers.isHidden()
+    p._script.setPlainText("主持人：欢迎。\n嘉宾：谢谢。\n主持人：开始。")
+    p._on_script()
+    assert p._names == ["主持人", "嘉宾"]
+    assert p._picks == {"主持人": "warm-female-zh", "嘉宾": "calm-male-zh"}
+    assert p._go.isEnabled()
+    p._combos["嘉宾"].setCurrentIndex(p._combos["嘉宾"].findData("ceo-zh"))
+    p._script.setPlainText("主持人：欢迎。\n嘉宾：谢谢。\n观众：我也来。")
+    p._on_script()                                               # a new speaker keeps the earlier picks
+    assert p._picks["嘉宾"] == "ceo-zh" and p._picks["观众"] == "knowledge-zh"
+    p.set_blocked(True)
+    assert not p._go.isEnabled()
+    p.set_blocked(False)
+    p._script.setPlainText("Host: hi\nGuest: hey")
+    p._on_script()
+    assert [p._picks[n] for n in p._names] == ["energetic-female-en", "male-en"]
+
+
+def test_dialogue_panel_asks_for_the_model_first(qapp, monkeypatch):
+    from thundertalk.ui.studio.dialogue_panel import DialoguePanel
+    monkeypatch.setattr(dialogue, "ready", lambda: False)
+    p = DialoguePanel(_Prefs())
+    p._script.setPlainText("A: hi\nB: hey")
+    p._on_script()
+    assert not p._dl_row.isHidden() and not p._go.isEnabled()
+    assert "GB" in p._dl_btn.text()
+
+
+def test_dialogue_errors_read_as_sentences():
+    from thundertalk.core import i18n
+    from thundertalk.ui.studio.workers import error_code, friendly_error
+    old = i18n.LANG
+    i18n.LANG = "zh"
+    try:
+        assert error_code(DialogueError("bad_args", "Up to 5 speakers")) == "dialogue:bad_args:Up to 5 speakers"
+        assert friendly_error("dialogue:bad_args:Up to 5 speakers") == "最多五个角色。"
+        assert "32 GB" in friendly_error(error_code(DialogueError("unsupported", "x")))
+        assert "12%" in friendly_error("dialogue:memory:12")
+        assert "boom" in friendly_error("dialogue:failed:RuntimeError: boom\ntrace")
+    finally:
+        i18n.LANG = old

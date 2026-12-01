@@ -88,6 +88,8 @@ DEFAULTS: dict[str, Any] = {
     "studio_engine": "",            # Speak engine: voxcpm2 | indextts | longcat | kokoro ("" = from the voice)
     # Studio ▸ Compose: last model ("" = the tier's recommendation), mode, length, takes, language.
     "compose_model": "",
+    "speak_mode": "single",          # Speak: "single" | "dialogue" (dialogue only on 32 GB+ Macs)
+    "dialogue_script": "",
     "compose_mode": "song",         # song | bgm
     "compose_seconds": 120,
     "compose_takes": 0,             # 0 = the tier's default

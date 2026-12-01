@@ -32,6 +32,10 @@ def _music_code(exc: MusicError) -> str:
 
 def error_code(exc: BaseException) -> str:
     """Map an exception to a short code the UI translates (or the raw text)."""
+    from thundertalk.core.dialogue import DialogueError
+    if isinstance(exc, DialogueError):
+        code = exc.code if exc.code.startswith("dialogue:") else f"dialogue:{exc.code}"
+        return f"{code}:{exc.detail}" if code.count(":") == 1 else code
     if isinstance(exc, MusicError):
         return _music_code(exc)
     if isinstance(exc, links.LinkError):
@@ -68,9 +72,27 @@ def friendly_error(code: str) -> str:
         sub, _, detail = code[6:].partition(":")
         if sub in ("memory", "memory_low", "stalled", "worker_stopped", "load_failed", "failed", "no_asr"):
             return t(f"studio.music.err.{sub}").format(pct=detail or "?", msg=detail or "?")
+    if code.startswith("dialogue:"):
+        return dialogue_error(code[9:])
     if code.startswith("decode:"):
         return t("studio.err.decode").format(msg=code[7:])
     return t("studio.err.other").format(msg=code[6:] if code.startswith("other:") else code)
+
+
+def dialogue_error(code: str) -> str:
+    """A sentence for a DialogueError code (``bad_args:<detail>``, ``memory:<pct>``…)."""
+    from thundertalk.core.i18n import t
+    sub, _, detail = code.partition(":")
+    if sub == "bad_args":
+        for needle, key in (("empty", "empty"), ("one turn per line", "format"), ("Up to", "too_many"),
+                            ("Pick a voice", "voice"), ("under", "too_long")):
+            if needle in detail:
+                return t(f"studio.dialogue.err.{key}")
+    if sub in ("not_found", "transcript_required", "unsupported", "no_model", "memory", "memory_low",
+               "stalled", "worker_stopped"):
+        return t(f"studio.dialogue.err.{sub}").format(pct=detail or "?")
+    lines = [s for s in detail.strip().splitlines() if s.strip()]
+    return t("studio.dialogue.err.failed").format(msg=(lines[0][:200] if lines else sub))
 
 
 class _Worker(QThread):
@@ -394,6 +416,38 @@ class MusicWorker(_Worker):
         if outcome == "cancelled":
             raise MusicCancelled
         return list(self.takes)
+
+
+class DialogueWorker(_Worker):
+    """One multi-speaker dialogue (core/dialogue.py) in its own process; ``done`` carries
+    (audio, sample_rate, result dict)."""
+
+    event = Signal(object)                # ("stage", "load"|"generate") / paused / memory_low_warn
+
+    def __init__(self, script: str, voices: dict[str, str]) -> None:
+        super().__init__()
+        self._script, self._voices = script, dict(voices)
+
+    def work(self):
+        import tempfile
+
+        from thundertalk.core import dialogue
+        out = Path(tempfile.mkdtemp(prefix="tt-dialogue-")) / "dialogue.wav"
+        try:
+            res = dialogue.generate(self._script, str(out), self._voices, on_event=self.event.emit,
+                                    cancel=self._cancel)
+        except dialogue.DialogueError as exc:
+            if exc.code == "cancelled":
+                raise MusicCancelled from None
+            raise
+        import soundfile as sf
+        audio, sr = sf.read(str(out), dtype="float32", always_2d=False)
+        try:
+            out.unlink()
+            out.parent.rmdir()
+        except OSError:
+            pass
+        return audio, sr, res
 
 
 class LyricCheckWorker(_Worker):

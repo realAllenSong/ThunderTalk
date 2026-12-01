@@ -98,9 +98,32 @@ class SpeakTab(QWidget):
         self._preview = Player()                    # voice previews, separate from the result player
         self._preview_vid: Optional[str] = None
 
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(16)
+        # One voice, or a multi-speaker dialogue (MOSS-TTSD) on Macs with the memory for it.
+        self._dialogue = None
+        self._mode = None
+        from thundertalk.core import dialogue
+        if dialogue.supported():
+            from thundertalk.ui.studio.dialogue_panel import DialoguePanel
+            mode = self._pref("speak_mode", "single") or "single"
+            self._mode = SegmentedControl(self._mode_options(), mode if mode in ("single", "dialogue") else "single")
+            self._mode.changed.connect(self._on_mode)
+            mrow = QHBoxLayout()
+            mrow.addWidget(self._mode)
+            mrow.addStretch()
+            outer.addLayout(mrow)
+            self._dialogue = DialoguePanel(settings, others_busy=lambda: self._synth is not None)
+            self._dialogue.toast.connect(self.toast)
+        self._single = QWidget()
+        root = QVBoxLayout(self._single)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(16)
+        outer.addWidget(self._single)
+        if self._dialogue is not None:
+            outer.addWidget(self._dialogue)
+        outer.addStretch()
 
         # ── voice engine (download) ───────────────────────────────────
         self._engine_card = theme.make_card()
@@ -295,7 +318,6 @@ class SpeakTab(QWidget):
         rly.addWidget(self._warn)
         self._result_card.setVisible(False)
         root.addWidget(self._result_card)
-        root.addStretch()
 
         self._tick = QTimer(self)
         self._tick.setInterval(500)
@@ -316,12 +338,40 @@ class SpeakTab(QWidget):
         self._rebuild_voices()
         self._on_text()
         self._refresh()
+        self._show_mode()
 
     # ── public ────────────────────────────────────────────────────────
     def set_engine(self, asr_engine) -> None:
         self._asr = asr_engine
 
+    def _mode_options(self) -> list[tuple[str, str]]:
+        return [("single", t("studio.speak.mode.single")), ("dialogue", t("studio.speak.mode.dialogue"))]
+
+    def mode(self) -> str:
+        return self._mode.current() if self._mode is not None else "single"
+
+    def _on_mode(self, key: str) -> None:
+        self._save_pref("speak_mode", key)
+        self._show_mode()
+
+    def _show_mode(self) -> None:
+        dialogue_on = self.mode() == "dialogue"
+        self._single.setVisible(not dialogue_on)
+        if self._dialogue is not None:
+            self._dialogue.setVisible(dialogue_on)
+        if dialogue_on:
+            self._dialogue.refresh()
+            self._player.shutdown()
+            self._stop_preview()
+            self._preload_timer.stop()
+        else:
+            if self._dialogue is not None:
+                self._dialogue.stop_playback()
+            self._schedule_preload()
+
     def refresh(self) -> None:
+        if self._dialogue is not None:
+            self._dialogue.refresh()
         self._rebuild_voices()
         self._sync_polish()
         self._sync_scenes()
@@ -329,10 +379,13 @@ class SpeakTab(QWidget):
         self._schedule_preload()
 
     def busy(self) -> bool:
-        return self._synth is not None or self._dl is not None
+        return self._synth is not None or self._dl is not None or (
+            self._dialogue is not None and self._dialogue.busy())
 
     def set_blocked(self, on: bool) -> None:
         """Compose is running a music job: Generate and preloading wait for it."""
+        if self._dialogue is not None:
+            self._dialogue.set_blocked(on)
         self._blocked = on
         if on:
             self._preload_timer.stop()
@@ -343,9 +396,13 @@ class SpeakTab(QWidget):
     def stop_playback(self) -> None:
         self._player.shutdown()
         self._stop_preview()
+        if self._dialogue is not None:
+            self._dialogue.stop_playback()
 
     def shutdown(self) -> None:
         """App is quitting: stop audio and let any running job wind down."""
+        if self._dialogue is not None:
+            self._dialogue.shutdown()
         self._player.shutdown()
         self._stop_preview()
         self._preload_timer.stop()
@@ -369,6 +426,9 @@ class SpeakTab(QWidget):
             self._arm_idle()
 
     def retranslate(self) -> None:
+        if self._mode is not None:
+            self._mode.set_options(self._mode_options())
+            self._dialogue.retranslate()
         self._cap_builtin.setText(t("studio.voices.builtin"))
         self._cap_mine.setText(t("studio.voices.mine"))
         self._select_btn.setText(t("studio.voices.select"))
@@ -1001,6 +1061,8 @@ class SpeakTab(QWidget):
     def _on_finished(self) -> None:
         self._tick.stop()
         self._synth = None
+        if self._dialogue is not None:
+            self._dialogue.set_blocked(self._blocked)
         self._bar.setVisible(False)
         self._bar.set_indeterminate(False)
         self._cancel.setVisible(False)
@@ -1051,14 +1113,15 @@ class SpeakTab(QWidget):
         Generate starts speaking right away. Only while the tab is on screen,
         the engine is downloaded and nothing else is running."""
         if (not AUTO_PRELOAD or not self.isVisible() or self._synth is not None or self._dl is not None
-                or self._blocked):
+                or self._blocked or self.mode() == "dialogue"):
             return
         if not hasattr(speech.get_engine(), "preload") or not self._engine_ready():
             return
         self._preload_timer.start()
 
     def _start_preload(self) -> None:
-        if not self.isVisible() or self._synth is not None or self._blocked or not self._engine_ready():
+        if (not self.isVisible() or self._synth is not None or self._blocked or not self._engine_ready()
+                or self.mode() == "dialogue"):
             return
         eng = speech.get_engine()
         bid = self._needed_backend().info.id

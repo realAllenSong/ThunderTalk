@@ -631,4 +631,49 @@ STUDIO: dict[str, dict[str, str]] = {
 
     "studio.compose.converting": {"en": "Preparing XL bf16 checkpoint · {pct}%", "zh": "正在准备 XL bf16 模型 · {pct}%"},
 
+
+    # ── Speak ▸ dialogue (MOSS-TTSD) ──
+    "studio.speak.mode.single": {"en": "One voice", "zh": "单人"},
+    "studio.speak.mode.dialogue": {"en": "Dialogue", "zh": "多人对话"},
+    "studio.dialogue.title": {"en": "Multi-speaker dialogue", "zh": "多人对话"},
+    "studio.dialogue.body": {
+        "en": "Write the script one turn per line, as “Name: what they say”. Up to five speakers, spoken in one pass with natural turn-taking.",
+        "zh": "每行写一句，格式是「名字：台词」。最多五人，一次生成，轮流说话很自然。"},
+    "studio.dialogue.memory": {
+        "en": "Heavy on memory: it uses about 18 GB while speaking, so other apps may slow down until it finishes. Offered on Macs with 32 GB or more.",
+        "zh": "内存压力较大：生成时约占 18 GB，期间其他应用可能变慢，生成结束后释放。仅在 32 GB 及以上内存的 Mac 上提供。"},
+    "studio.dialogue.download": {"en": "Download dialogue model ({size})", "zh": "下载对话模型（{size}）"},
+    "studio.dialogue.ready": {"en": "Dialogue model is ready", "zh": "对话模型已就绪"},
+    "studio.dialogue.downloading": {"en": "Downloading the dialogue model", "zh": "正在下载对话模型"},
+    "studio.dialogue.placeholder": {
+        "en": "Host: Welcome back to the show.\nGuest: Thanks for having me.\nHost: Let's get started.",
+        "zh": "主持人：欢迎回到节目。\n嘉宾：谢谢邀请，很高兴来。\n主持人：那我们开始吧。"},
+    "studio.dialogue.voices": {"en": "Voices", "zh": "音色"},
+    "studio.dialogue.no_speakers": {"en": "Speakers appear here as you write the script.", "zh": "写好台词后，这里会列出每个角色。"},
+    "studio.dialogue.go": {"en": "Generate dialogue", "zh": "生成对话"},
+    "studio.dialogue.loading": {"en": "Loading the dialogue model…", "zh": "正在加载对话模型…"},
+    "studio.dialogue.speaking": {"en": "Speaking the dialogue…", "zh": "正在生成对话…"},
+    "studio.dialogue.waiting": {"en": "Waiting for memory to free up…", "zh": "正在等待内存释放…"},
+    "studio.dialogue.done": {"en": "{dur} · {n} speakers · took {took}", "zh": "{dur} · {n} 人 · 用时 {took}"},
+    "studio.dialogue.err.empty": {"en": "Write a script first.", "zh": "请先写台词。"},
+    "studio.dialogue.err.format": {"en": "Write one turn per line, as “Name: what they say”.", "zh": "请每行写一句，格式是「名字：台词」。"},
+    "studio.dialogue.err.too_many": {"en": "Up to five speakers.", "zh": "最多五个角色。"},
+    "studio.dialogue.err.too_long": {"en": "The script is too long; keep it under 4,000 characters.", "zh": "台词太长了，请控制在 4000 字以内。"},
+    "studio.dialogue.err.voice": {"en": "Pick a voice for every speaker.", "zh": "请给每个角色选一个音色。"},
+    "studio.dialogue.err.not_found": {"en": "A chosen voice is no longer available; pick another.", "zh": "选中的音色已不存在，请换一个。"},
+    "studio.dialogue.err.transcript_required": {
+        "en": "That saved voice has no reference transcript; add one in its settings.",
+        "zh": "这个音色没有参考文本，请先在音色设置里补上。"},
+    "studio.dialogue.err.unsupported": {"en": "Dialogue needs a Mac with 32 GB of memory or more.", "zh": "多人对话需要 32 GB 及以上内存的 Mac。"},
+    "studio.dialogue.err.no_model": {"en": "Download the dialogue model first.", "zh": "请先下载对话模型。"},
+    "studio.dialogue.err.memory": {
+        "en": "Not enough free memory for dialogue right now ({pct} % free). Close some apps and try again.",
+        "zh": "当前可用内存不足（剩余 {pct}%），暂时无法生成对话。请关闭一些应用后重试。"},
+    "studio.dialogue.err.memory_low": {
+        "en": "Stopped to protect your Mac: free memory fell to {pct} %.",
+        "zh": "为保护你的 Mac 已停止：可用内存降到了 {pct}%。"},
+    "studio.dialogue.err.stalled": {"en": "The dialogue process stopped responding and was closed.", "zh": "对话进程没有响应，已被关闭。"},
+    "studio.dialogue.err.worker_stopped": {"en": "The dialogue process quit unexpectedly.", "zh": "对话进程意外退出。"},
+    "studio.dialogue.err.failed": {"en": "Dialogue failed: {msg}", "zh": "生成对话失败：{msg}"},
+
 }
