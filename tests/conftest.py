@@ -50,6 +50,10 @@ def _no_real_keys_language_or_network(monkeypatch, tmp_path, request):
     # urlopen guard below cannot see: in tests it is simply not there.
     from thundertalk.core import speaker_check
     monkeypatch.setattr(speaker_check, "ensure", lambda *a, **k: False)
+    # Studio fetches the 110 MB diarization model in the background on the first transcript that
+    # wants speaker labels (Hugging Face, also outside the urlopen guard): never in tests.
+    from thundertalk.ui.studio.transcribe_tab import TranscribeTab
+    monkeypatch.setattr(TranscribeTab, "_fetch_speaker_model", lambda self: None)
     # Never hand a test's job to the ThunderTalk app running on this Mac.
     from thundertalk import service
     monkeypatch.setattr(service, "socket_path", lambda: tmp_path / "no-service.sock")

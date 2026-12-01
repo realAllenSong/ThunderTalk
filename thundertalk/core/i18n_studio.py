@@ -75,11 +75,13 @@ STUDIO: dict[str, dict[str, str]] = {
               "(with Word timing, a turn splits at the right word).",
         "zh": "标出谁在说话。MOSS 自带；其他模型由 Nemotron 说话人分离来判断（开启逐字时间时能精确到字切换说话人）。",
     },
-    "studio.speakers.missing": {
-        "en": "Speaker labels need the speaker model ({size}, NVIDIA, OpenMDW), downloaded once.",
-        "zh": "标注说话人需要先下载说话人分离模型（{size}，NVIDIA，OpenMDW 许可），只需下载一次。",
+    "studio.speakers.fetching": {
+        "en": "Downloading the speaker model ({size}) in the background; from the next transcript on, speakers are "
+              "told apart. Untick Label speakers to skip it.",
+        "zh": "正在后台下载说话人分离模型（{size}），下次转写起会自动区分说话人；不需要的话取消勾选“标注说话人”。",
     },
-    "studio.speakers.ready": {"en": "Speaker labels are ready", "zh": "说话人标注已就绪"},
+    "studio.speakers.ready": {"en": "Speaker labels are ready: the next transcript tells speakers apart",
+                              "zh": "说话人分离已就绪：下次转写起会自动区分说话人"},
     "studio.speakers.downloading": {"en": "Downloading the speaker model", "zh": "正在下载说话人分离模型"},
     "studio.progress.speakers": {"en": "Finding who spoke when…", "zh": "正在判断谁在说话…"},
     "studio.word_times.tip": {

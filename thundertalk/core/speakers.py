@@ -27,6 +27,8 @@ REVISION = "dd8b8ce3d69a80540a7e50150e2beed1c34fee37"
 DIR = "nemotron-3-diarization-8bit"
 SR = 16000
 THRESHOLD = 0.5
+MIN_SPEAKER_S = 3.0                # a "speaker" heard for less than this (or < 5 % of the speech) is a mistake
+MIN_SPEAKER_SHARE = 0.05
 
 INFO = BackendInfo(
     id=ID, name="Nemotron-3-Diarization (speaker labels)",
@@ -146,5 +148,30 @@ def label(tr, turns_: list[tuple[float, float, str]]) -> None:
             for w in ws:
                 text = _glue(text, str(w[2]).strip(), cjk)
             out.append(Segment(ws[0][0], ws[-1][1], text, k, list(ws)))
-    tr.segments = out
-    tr.has_speakers = len({s.speaker for s in out if s.speaker}) > 0
+    tr.segments = _fold_stray_speakers(out)
+    tr.has_speakers = len({s.speaker for s in tr.segments if s.speaker}) > 1
+    if not tr.has_speakers:                              # one voice: no labels, same as before
+        for s in tr.segments:
+            s.speaker = ""
+
+
+def _fold_stray_speakers(segs: list) -> list:
+    """Give the segments of a speaker heard only briefly (diarization noise on a monologue: a laugh,
+    music, a change of microphone) to the speaker next to them, then renumber by first appearance."""
+    talk: dict[str, float] = {}
+    for s in segs:
+        if s.speaker:
+            talk[s.speaker] = talk.get(s.speaker, 0.0) + max(0.0, s.end - s.start)
+    total = sum(talk.values())
+    stray = {k for k, v in talk.items() if v < MIN_SPEAKER_S or v < MIN_SPEAKER_SHARE * total}
+    if stray and len(stray) < len(talk):
+        for i, s in enumerate(segs):
+            if s.speaker in stray:
+                prev = next((segs[j].speaker for j in range(i - 1, -1, -1) if segs[j].speaker not in stray), "")
+                nxt = next((segs[j].speaker for j in range(i + 1, len(segs)) if segs[j].speaker not in stray), "")
+                s.speaker = prev or nxt
+    order: dict[str, str] = {}
+    for s in segs:
+        if s.speaker:
+            s.speaker = order.setdefault(s.speaker, f"S{len(order) + 1:02d}")
+    return segs

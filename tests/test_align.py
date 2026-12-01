@@ -160,6 +160,7 @@ def test_studio_word_timing_toggle(qtbot, monkeypatch):
     qtbot.addWidget(tab)
     monkeypatch.setattr(tab, "_engine_ready", lambda: True)
     tab._path = "/tmp/a.wav"
+    tab._label_speakers.setChecked(False)
     tab._word_times.setChecked(True)
     tab._refresh()
     assert "1.3 GB" in tab._notice_text.text() and not tab._go.isEnabled()      # asks for the aligner first
@@ -189,12 +190,45 @@ def test_transcribe_file_labels_speakers_for_any_model(monkeypatch):
                         lambda *a: T.Transcript([T.Segment(0, 1, "hi there")], 1.0, "ASR"))
     monkeypatch.setattr(audio_io, "decode_audio", lambda path, sr: np.zeros(sr, np.float32))
     monkeypatch.setattr(align, "ready", lambda: False)
-    monkeypatch.setattr(speakers, "turns", lambda x: [(0.0, 1.0, "S01")])
+    monkeypatch.setattr(T, "_transcribe_selected",
+                        lambda *a: T.Transcript([T.Segment(0, 10, "hi there"), T.Segment(10, 20, "hello")], 20.0, "ASR"))
+    monkeypatch.setattr(speakers, "turns", lambda x: [(0.0, 10.0, "S01"), (10.0, 20.0, "S02")])
     tr = T.transcribe_file("x.wav", object(), speaker_turns=True)
-    assert tr.segments[0].speaker == "S01" and tr.has_speakers
+    assert [s.speaker for s in tr.segments] == ["S01", "S02"] and tr.has_speakers
 
 
 def test_cli_speakers_prefers_any_model_plus_diarizer():
     from thundertalk.cli_library import catalog
     from thundertalk.core import speakers
     assert any(m["id"] == speakers.ID and m["kind"] == "speakers" for m in catalog())
+
+
+def test_one_voice_gets_no_labels_and_stray_speakers_fold_in():
+    from thundertalk.core import speakers
+    from thundertalk.core.transcribe import Segment, Transcript
+    mono = Transcript([Segment(0, 30, "一个人讲了半分钟")], 30.0, "ASR")
+    speakers.label(mono, [(0.0, 30.0, "S01")])
+    assert not mono.has_speakers and mono.segments[0].speaker == ""
+    # a 1 s "second speaker" in a 60 s monologue is folded back: no labels
+    talk = Transcript([Segment(0, 30, "前半段"), Segment(30, 31, "嗯"), Segment(31, 60, "后半段")], 60.0, "ASR")
+    speakers.label(talk, [(0, 30, "S01"), (30, 31, "S02"), (31, 60, "S01")])
+    assert not talk.has_speakers
+    # a real conversation keeps both
+    two = Transcript([Segment(0, 20, "问"), Segment(20, 50, "答")], 50.0, "ASR")
+    speakers.label(two, [(0, 20, "S01"), (20, 50, "S02")])
+    assert two.has_speakers and [s.speaker for s in two.segments] == ["S01", "S02"]
+
+
+def test_studio_runs_without_labels_until_the_speaker_model_is_there(qtbot, monkeypatch):
+    from thundertalk.core import speakers
+    from thundertalk.ui.studio import transcribe_tab as tt
+    monkeypatch.setattr(speakers, "ready", lambda: False)
+    fetched = []
+    tab = tt.TranscribeTab()
+    qtbot.addWidget(tab)
+    monkeypatch.setattr(tab, "_engine_ready", lambda: True)
+    monkeypatch.setattr(tab, "_fetch_speaker_model", lambda: fetched.append(1))
+    tab._path = "/tmp/a.wav"
+    tab._refresh()
+    assert tab._label_speakers.isChecked() and tab._go.isEnabled() and not tab._notice.isVisible()
+    assert not tab._turns() and fetched == [1]          # this run without labels, model fetched for the next
