@@ -95,7 +95,7 @@ def test_frozen_app_runs_itself(monkeypatch):
 def test_no_legacy_http_tools():
     names = {t.name for t in server.mcp._tool_manager.list_tools()}
     assert not names & {"transcribe_audio", "synthesize_speech", "get_asr_status", "get_tts_voices"}
-    assert len(names) == 17 and "run_batch" in names and "add_sound_to_video" in names and "make_sound_effect" in names \
+    assert len(names) == 18 and "speak_dialogue" in names and "run_batch" in names and "add_sound_to_video" in names and "make_sound_effect" in names \
         and "align_text" in names
 
 

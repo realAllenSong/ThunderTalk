@@ -230,6 +230,21 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
     return _compact(_cli(*args))
 
 
+@_tool
+def speak_dialogue(script: str, voices: dict[str, str], output_path: str, subtitles_path: str | None = None) -> str:
+    """Multi-speaker dialogue voice-over in one pass / 多人对话配音 (podcast, interview, sketch), MOSS-TTSD.
+    script: one turn per line "Name: text" (主持人：… / A: … / [S1] …), up to 5 speakers.
+    voices: speaker name (or S1, S2…) -> voice id from list_local_voices or my:<id>.
+    output_path .wav/.m4a/.mp3; subtitles_path .srt/.vtt/.json adds speaker-labelled subtitles.
+    Only on Macs with 32 GB+ (uses ~18 GB); needs `models download moss-ttsd` (~16 GB, Apache-2.0)."""
+    args = ["dialogue", "--text", script, "--out", str(Path(output_path).expanduser())]
+    for name, vid in voices.items():
+        args += ["--voice", f"{name}={vid}"]
+    if subtitles_path:
+        args += ["--subtitles", str(Path(subtitles_path).expanduser())]
+    return _compact(_cli(*args, timeout=3600))
+
+
 _VOICE_KEYS = ("id", "name", "language", "gender", "ready")
 
 

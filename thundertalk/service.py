@@ -37,7 +37,7 @@ from typing import Callable, Optional
 PROTOCOL = 1
 # Heavy jobs: these load models. Everything else (status, voices, models,
 # history, cloud keys) is quick and stays in the caller's own process.
-SERVICE_COMMANDS = ("transcribe", "speak", "translate", "notes", "burn", "compose", "foley", "sfx", "align")
+SERVICE_COMMANDS = ("transcribe", "speak", "translate", "notes", "burn", "compose", "foley", "sfx", "align", "dialogue")
 
 
 def socket_path() -> Path:

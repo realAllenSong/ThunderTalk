@@ -145,6 +145,8 @@ def _parser() -> argparse.ArgumentParser:
     add_foley(sub)
     from thundertalk.cli_align import add_parser as add_align
     add_align(sub)
+    from thundertalk.cli_dialogue import add_parser as add_dialogue
+    add_dialogue(sub)
     from thundertalk.cli_sfx import add_parser as add_sfx
     add_sfx(sub)
     fx = sub.add_parser("fx", help="a fun voice effect on an audio file (cartoon, robot, telephone, …)")
@@ -730,7 +732,7 @@ def cmd_status(_a, out: _Out) -> dict:
     return {
         "version": thundertalk.__version__, "cli_version": 3,
         "capabilities": ["transcribe", "batch", "notes", "burn", "translate", "speak", "voices", "compose", "history", "models",
-                         "cloud", "jobs", "service", "serve", "foley", "sfx", "fx", "align"],
+                         "cloud", "jobs", "service", "serve", "foley", "sfx", "fx", "align", "dialogue"],
         "service": service.available() is not None,
         "asr": {"downloaded": downloaded, "dictation_model": settings.get("active_model_id") or "",
                 "auto": resolve_asr("auto", settings) if downloaded else "",
@@ -845,14 +847,14 @@ def _absolute(ns: argparse.Namespace) -> dict:
 
 def _handler(command: str):
     if command not in (*COMMANDS, "notes", "burn", "translate", "history", "models", "compose", "cloud", "eval",
-                       "batch", "foley", "sfx", "fx", "align"):
+                       "batch", "foley", "sfx", "fx", "align", "dialogue"):
         raise CliError("bad_args", "Missing command: transcribe, speak, voices or status")
     handler = COMMANDS.get(command)
     if handler is None:
-        from thundertalk import (cli_align, cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_sfx,
-                                 cli_studio)
+        from thundertalk import (cli_align, cli_batch, cli_cloud, cli_dialogue, cli_eval, cli_foley, cli_library,
+                                 cli_music, cli_sfx, cli_studio)
         module = (cli_music if command == "compose" else cli_cloud if command == "cloud"
-                  else cli_align if command == "align"
+                  else cli_align if command == "align" else cli_dialogue if command == "dialogue"
                   else cli_foley if command == "foley" else cli_sfx if command in ("sfx", "fx")
                   else cli_eval if command == "eval" else cli_batch if command == "batch"
                   else cli_studio if command in ("notes", "burn", "translate") else cli_library)

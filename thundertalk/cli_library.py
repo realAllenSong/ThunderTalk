@@ -34,7 +34,7 @@ def add_parsers(sub, vo):
     mods = sub.add_parser("models", help="ASR, translation, TTS and music setup")
     mods.add_argument("action", choices=("list", "download", "activate"))
     mods.add_argument("id", nargs="?")
-    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx", "align", "speakers"))
+    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx", "align", "speakers", "dialogue"))
     mods.add_argument("--accept-license", action="store_true",
                       help="accept the model's licence (required for hunyuanvideo-foley and the Stable Audio 3 models)")
     mods.add_argument("--planner", action="store_true", help="include optional music planner")
@@ -184,6 +184,9 @@ def catalog():
     from thundertalk.core import speakers
     entries.append(dict(id=speakers.ID, name=speakers.INFO.name, kind="speakers", ready=speakers.ready(),
                         compatible=True, size_mb=speakers.INFO.size_mb, license="OpenMDW-1.1"))
+    from thundertalk.core import dialogue
+    entries.append(dict(id=dialogue.ID, name=dialogue.INFO.name, kind="dialogue", ready=dialogue.ready(),
+                        compatible=dialogue.supported(), size_mb=dialogue.INFO.size_mb, license="Apache-2.0"))
     return entries
 
 
@@ -216,6 +219,9 @@ def cmd_models(a, out):
         elif kind == "speakers":
             from thundertalk.core import speakers
             speakers.download(progress=progress(out))
+        elif kind == "dialogue":
+            from thundertalk.core import dialogue
+            dialogue.download(progress=progress(out))
         elif kind in ("asr", "translation"):
             info = next(m for m in models.BUILTIN_MODELS if m.id == a.id)
             if not info.built_in:
@@ -232,7 +238,7 @@ def cmd_models(a, out):
     if not row["ready"]:
         raise CliError("no_model", f"Download {a.id} first")
     settings = _settings()
-    if kind in ("foley", "sfx", "align", "speakers"):
+    if kind in ("foley", "sfx", "align", "speakers", "dialogue"):
         return dict(id=a.id, kind=kind, action="activate", active=True)        # one model, nothing to choose
     key = {"asr": "active_model_id", "translation": "translation_target", "tts": "studio_engine", "music": "compose_model"}[kind]
     if kind == "translation":
