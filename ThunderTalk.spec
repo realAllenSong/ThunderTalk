@@ -95,6 +95,13 @@ custom_datas += [('thundertalk/core/stable_audio_3/LICENSE-mlx-audio', 'thundert
 hidden_imports += collect_submodules("thundertalk.core.moss_sfx")
 custom_datas += [('thundertalk/core/moss_sfx/LICENSE', 'thundertalk/core/moss_sfx'),
                  ('thundertalk/core/moss_sfx/NOTICE', 'thundertalk/core/moss_sfx')]
+# Word times (Qwen3 forced aligner), speaker labels (Nemotron, vendored from mlx-audio, MIT) and
+# multi-speaker dialogue (MOSS-TTSD; the worker runs in a spawned process).
+hidden_imports += ["thundertalk.core.align", "thundertalk.cli_align", "thundertalk.core.speakers",
+                   "thundertalk.core.dialogue", "thundertalk.core.dialogue_worker", "thundertalk.cli_dialogue",
+                   "thundertalk.core.text_norm"] + collect_submodules("thundertalk.core.nemotron_diarization")
+custom_datas += [('thundertalk/core/nemotron_diarization/LICENSE-mlx-audio', 'thundertalk/core/nemotron_diarization'),
+                 ('thundertalk/core/nemotron_diarization/NOTICE', 'thundertalk/core/nemotron_diarization')]
 # foley_mlx resizes frames with PIL; keep all of PIL so the runtime component finds what it imports.
 hidden_imports += collect_submodules("PIL")
 for _file in _stdlib.rglob("*.py"):

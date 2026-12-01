@@ -448,6 +448,22 @@ EXTRA: dict[str, dict[str, str]] = {
               "documentary narration, in Studio ▸ Speak.",
         "zh": "冷静讲解、人文讲述、幽默讲堂、深夜电台、美食探店、纪录片女声等，在工作室 ▸ 朗读里。",
     },
+    "whatsnew.speakers": {"en": "Transcripts now say who spoke.", "zh": "转写现在会标出谁在说话。"},
+    "whatsnew.speakers.detail": {
+        "en": "Studio ▸ Transcribe labels speakers with any model, and Word timing cuts subtitles on words.",
+        "zh": "工作室 ▸ 转写用任何模型都能标注说话人，打开「逐字时间」字幕会按词切分。",
+    },
+    "whatsnew.dialogue": {"en": "Dialogue with up to five voices.", "zh": "多人对话，最多五个声音。"},
+    "whatsnew.dialogue.detail": {
+        "en": "Write Name: line, pick a voice for each speaker, and get the whole conversation in one go. "
+              "Studio ▸ Speak ▸ Dialogue, on Macs with 32 GB or more.",
+        "zh": "按「名字：台词」写好，给每个人选一个音色，一次生成整段对话。在工作室 ▸ 朗读 ▸ 多人对话，32 GB 及以上内存的 Mac 可用。",
+    },
+    "whatsnew.instrumental": {"en": "Faster, better instrumentals.", "zh": "纯音乐更快、更好听。"},
+    "whatsnew.instrumental.detail": {
+        "en": "Compose makes instrumentals with Stable Audio 3: a 30-second bed in about a second.",
+        "zh": "作曲的纯音乐改用 Stable Audio 3，30 秒的背景音乐约一秒生成。",
+    },
     "whatsnew.kokoro_en": {"en": "Kokoro now pronounces English correctly.", "zh": "Kokoro 的英文发音修好了。"},
     "whatsnew.kokoro_en.detail": {
         "en": "It used to drop the \"-er\" sound (\"teacher\" came out as \"teach\"). English words now come from "

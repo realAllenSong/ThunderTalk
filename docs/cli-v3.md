@@ -243,8 +243,9 @@ lock belongs to the test harness, not installed ThunderTalk.
 ## MCP
 
 `ThunderTalk --mcp` (packaged app) or `python -m thundertalk --mcp` (checkout) runs a
-stdio server whose 14 tools are thin CLI wrappers: `transcribe_file` (also URLs), `transcribe_inputs`, `meeting_notes`,
-`subtitle_video`, `translate_local`, `compose_music`, `speak_text`,
+stdio server whose 18 tools are thin CLI wrappers: `transcribe_file` (also URLs; `speakers`, `word_times`),
+`transcribe_inputs`, `meeting_notes`, `subtitle_video`, `translate_local`, `compose_music`, `speak_text`
+(`subtitles_path`), `speak_dialogue`, `align_text`, `make_sound_effect`, `add_sound_to_video`,
 `list_local_voices`, `manage_local_voice`, `transcript_history`, `manage_models`,
 `local_status`, `run_batch` (a list of argv arrays → `batch`). Partial batch/Compose results are returned intact even when `ok` is false.
 `studio_command(command, arguments)` exposes every CLI option
@@ -258,7 +259,7 @@ were removed. Register once for every project:
 
     claude mcp add -s user thundertalk -- /Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp
 
-MCP 由 `ThunderTalk --mcp` 启动，14 个工具都是 CLI 薄包装；`studio_command` 可传递所有
+MCP 由 `ThunderTalk --mcp` 启动，18 个工具都是 CLI 薄包装；`studio_command` 可传递所有
 命令参数，不经过 shell。结果为单行紧凑 JSON，状态和声音列表已精简以节省 token；
 旧的 :8765 / mlx-tts-server HTTP 工具已移除。
 

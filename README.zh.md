@@ -37,13 +37,13 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 界面刻意保持安静：暖色纸面背景、近黑的墨色、唯一一种橙色强调色，动效只用在有信息量的地方（实时音量条、加载圈、真实的下载进度）。
 
-## v1.21 新功能
+## v1.22 新功能
 
-- **给无声视频配音效。**把视频拖进工作室 ▸ 音效，就能得到和画面同步的音效（腾讯的 HunyuanVideo-Foley XXL，现在通过[我们开源的移植版](https://github.com/realAllenSong/hunyuanvideo-foley-mlx)完全跑在 Apple 的 MLX 上）：下载 7.1 GB（原来约 15 GB），不需要 PyTorch，8 秒视频快速档约 1 分钟。
-- **用文字生成音效：**Stable Audio 3（快速）或 MOSS-SoundEffect（精细），直接按名字选。
-- **12 个社交平台风格的招牌音色**、七种变声效果（卡通、怪兽、机器人、电话、喇叭、大厅、回声），B 站链接也恢复可用。
+- **谁在什么时候说了什么。**任何识别模型都能标说话人（NVIDIA Nemotron-3-Diarization，110 MB，5 分钟访谈 0.9 秒），工作室 ▸ 转写默认开启；逐字时间（`--word-times`、`thundertalk align`）让字幕按词切分。
+- **多人对话**（32 GB 及以上内存的 Mac）：按「名字：台词」写，最多五人，每人一个音色，一次生成（MOSS-TTSD）。工作室 ▸ 朗读 ▸ 多人对话、`thundertalk dialogue`、MCP `speak_dialogue`。
+- **纯音乐改用 Stable Audio 3**（Small 0.8 秒生成 30 秒）；**IndexTTS 不再需要 PyTorch**，一次下载 2.4 GB（原来 4.0 GB 再加 PyTorch）；**LongCat 会读数字了**（英文错误率 6.1% → 2.2%）。
 
-上一版（v1.20）：给语音 Agent 用的本地语音接口（`thundertalk serve`），以及 Kokoro 正确的英文发音。
+上一版（v1.21）：给无声视频配音效、用文字生成音效、12 个社交平台音色和变声效果。
 
 每个版本的完整内容和测量数据：[更新日志](CHANGELOG.zh.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases)。
 
@@ -51,7 +51,7 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 工作室包含“转写”“朗读”“音效”和“作曲”（仅在支持的 Mac 上显示）。
 
-**转写。** 把音频或视频录音（m4a、mp3、wav、mp4、mov 等）拖进来，就能得到带时间戳的文字稿。可选择已下载的语音识别模型，默认使用当前听写模型。需要区分说话人时，选择 **MOSS-Transcribe-Diarize** 并勾选“标注说话人”；点击说话人即可改名。尚未下载 MOSS 时，选择它会启动下载。可导出为 TXT、Markdown、SRT、VTT 或 JSON。常见格式用 macOS 自带的工具解码；WebM、MKV 等部分格式可能需要 ffmpeg。
+**转写。** 把音频或视频录音（m4a、mp3、wav、mp4、mov 等）拖进来，就能得到带时间戳的文字稿。可选择已下载的语音识别模型，默认使用当前听写模型。“标注说话人”默认开启，任何识别模型都能用（NVIDIA Nemotron-3-Diarization，110 MB，第一次会在后台下载）；只有一个人说话时不加标签。点击说话人即可改名。“逐字时间”给每个词对齐时间（Qwen3-ForcedAligner，1.3 GB，只提示下载一次），字幕会按词切分。可导出为 TXT、Markdown、SRT、VTT 或 JSON。常见格式用 macOS 自带的工具解码；WebM、MKV 等部分格式可能需要 ffmpeg。
 
 **链接转写。** 把 YouTube、Bilibili 或 yt-dlp 支持的其他网站的单个视频链接粘贴到工作室的链接输入框，再开始转写。应用已内置 yt-dlp，无需另行安装。下载的音频在你的 Mac 上转写，用完即删。会员专享及其他需要登录的限制会给出提示，ThunderTalk 不会代你登录。如果网站提供的试看片段明显短于标示的总时长，工作室会提醒文稿只包含这一部分。不支持播放列表、频道或直播。
 
@@ -80,7 +80,7 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 ### 作曲（Compose）
 
-打开**工作室 ▸ 作曲**，输入歌词，用曲风、情绪和乐器描述想要的原创歌曲，生成人声与伴奏；也可选择纯音乐。ACE-Step 1.5 在 Apple Silicon 上本地运行，turbo 在所有支持的内存档位都是默认推荐模型。XL 为可选项，歌词更清晰，需要至少 32 GB 内存及大量空闲内存。低于 16 GB 时隐藏作曲；16–23 GB Mac 仅提供实验性 turbo，限一个版本、最长四分钟。16 GB 档位无法容纳重绘，请使用**再生成一版（New take）**。总内存达标不代表一定能启动：内存保护会检查当前余量，生成进程会为听写让出资源。
+打开**工作室 ▸ 作曲**，输入歌词，用曲风、情绪和乐器描述想要的原创歌曲，生成人声与伴奏；也可选择纯音乐。纯音乐用 Stable Audio 3（Small 0.8 秒生成 30 秒；Medium 约 30 秒，最长 6 分 20 秒）。带人声的歌曲用 ACE-Step 1.5，在 Apple Silicon 上本地运行，turbo 在所有支持的内存档位都是默认推荐模型。XL 为可选项，歌词更清晰，需要至少 32 GB 内存及大量空闲内存。低于 16 GB 时隐藏作曲；16–23 GB Mac 仅提供实验性 turbo，限一个版本、最长四分钟。16 GB 档位无法容纳重绘，请使用**再生成一版（New take）**。总内存达标不代表一定能启动：内存保护会检查当前余量，生成进程会为听写让出资源。
 
 每次生成人声版本后，本地 **Qwen3-ASR 歌词检查**会标出未唱清楚的行。检查仅供参考，请试听确认。发音助手可调整难读词的演唱形式，包括中文歌词中的拉丁字母词，同时保留原始显示及导出歌词。重绘一行前请核对近似时间范围，也可重新生成一个版本。作品保存在 `~/Music/ThunderTalk`。
 
@@ -206,15 +206,16 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 ```
 
 - **协议：** stdout 仅输出 UTF-8 JSON 行：`stage`、`progress`（`value` 为 0…1，未知总量时为 `null`）、`result`（`ok`、输出字段或固定 `code` + `error`）。日志写 stderr；成功退出 0，失败退出 1。批处理事件含从 0 开始的 `item` 和原始 `input`，逐项返回结果，最后汇总 `items`、`succeeded`、`failed`。作曲逐版本返回 `take`、`metadata` 和 `lyric_check`，最后汇总 `takes`。应读到进程退出，并忽略未知字段。`status` 含 `cli_version: 3` 和能力列表。
-- **转写：** 支持本地文件及 `links.fetch_audio` 的所有网址，包括 YouTube、Bilibili 视频/稍后再看/列表/b23.tv。提供下载字节进度及结果标题、网址，成功、失败或中断都会清理临时音频。`--start`、`--end`、`--max-seconds` 在完整下载后限制推理，需 ffmpeg；时间戳相对所选片段。`auto` 沿用听写模型再回退 Apple；`best` 选最准确的已下载模型；`--speakers` 用 MOSS；`--timestamps` 为 TXT 加时间，`--speaker-name S01=名字` 改名。支持 txt/md/srt/vtt/json；`--notes` 逐项生成笔记，`--save-history` 才保存历史。
+- **转写：** 支持本地文件及 `links.fetch_audio` 的所有网址，包括 YouTube、Bilibili 视频/稍后再看/列表/b23.tv。提供下载字节进度及结果标题、网址，成功、失败或中断都会清理临时音频。`--start`、`--end`、`--max-seconds` 在完整下载后限制推理，需 ffmpeg；时间戳相对所选片段。`auto` 沿用听写模型再回退 Apple；`best` 选最准确的已下载模型；`--speakers` 配合任何识别模型标注说话人（Nemotron-3-Diarization；未下载时用 MOSS-Transcribe-Diarize）；`--word-times` 给每个词对齐时间；`--timestamps` 为 TXT 加时间，`--speaker-name S01=名字` 改名。支持 txt/md/srt/vtt/json；`--notes` 逐项生成笔记，`--save-history` 才保存历史。
 - **笔记、翻译、字幕：** 笔记沿用 AI 校对中已就绪的服务/模型，可用 `--provider`、`--model` 覆盖，输入支持媒体、网址或 txt/json/md。翻译使用本地 SeamlessM4T，支持媒体/网址和 `--text`/`--text-file`。字幕未传 `--subtitles` 时先转写；默认烧录，`--soft` 为可选字幕轨，需 ffmpeg。
-- **作曲：** `--song --lyrics` 或 `--lyrics-file` 支持段落标签，`--sung-lyrics` 读取 JSON 整行演唱覆盖。可设风格、时长、BPM、语言、版本数、种子、turbo/xl、规划开关和输出根目录（默认 `~/Music/ThunderTalk`）。返回规划 token/扩散步数进度、建议性歌词检查和不阻塞的艺人名 `warning`。`compose lyrics/check/another/repaint/list/show/export/delete` 提供其余操作，沿用内存保护；v3 应用听写优先。
+- **作曲：** `--song --lyrics` 或 `--lyrics-file` 支持段落标签，`--sung-lyrics` 读取 JSON 整行演唱覆盖。可设风格、时长、BPM、语言、版本数、种子、turbo/xl（歌曲）或 sa3-medium/sa3-small（纯音乐，`--instrumental` 默认用它）、规划开关和输出根目录（默认 `~/Music/ThunderTalk`）。返回规划 token/扩散步数进度、建议性歌词检查和不阻塞的艺人名 `warning`。`compose lyrics/check/another/repaint/list/show/export/delete` 提供其余操作，沿用内存保护；v3 应用听写优先。
 - **资源库：** `voices add/list/rename/edit/remove`；`speak --voice my:ID --engine voxcpm2` 或 `indextts` 可用保存的声音。`history list/show/export/rename/edit/delete`；`models list/download/activate` 覆盖识别、朗读、翻译、作曲及可选运行组件。只有显式下载会联网获取权重；激活保存为应用下次启动的默认配置。
 - **队列：** 应用开着时，`transcribe`、`speak`、`translate`、`notes`、`burn`、`compose` 在应用里按先后一次一个地运行，经由只有当前用户能打开的套接字。用听写模型转写时直接用应用已经加载的引擎。听写时及结束后 1.5 秒内不开始任务；关掉命令（Ctrl-C、停掉的 Agent）即取消它的任务。内存或共享模型槽被占时，任务报告 `waiting` 并重试，最长 `THUNDERTALK_WAIT` 秒（默认 900）。没开应用时照旧在本进程运行；`THUNDERTALK_LOCAL=1` 始终如此。
 - **批处理：** `batch FILE` 每行一条任务：JSON 参数数组或普通命令行。`--out` 已存在的任务会跳过（`--redo` 重跑），一条失败不影响其余（`--stop-on-error` 则停下），没开应用时每个模型整批只加载一次。见[批处理与任务队列](docs/cli-v3.md#batch-and-the-job-service--批处理与任务队列)。
 - **错误码：** 常见 `bad_args`、`not_found`、`no_model`、`no_speech`、`decode`、`permission_denied`、`cancelled`、`tts_missing`、`ffmpeg_missing`、`no_provider`、`bad_transcript`、`bad_reference`、`transcript_required`、`model_busy`、`batch_failed`。网址沿用 `login`（会员/预览）、`private`、`geo`、`unavailable`、`blocked`、`network`、`playlist`、`live`、`no_audio`、`missing`、`unsupported`、`other`。作曲使用 `music:memory`、`music:memory_low`、`music:stalled`、`music:load_failed`、`music:failed`、`worker_stopped`，完整错误表见参考。
 - <a id="语音接口"></a>**语音接口：** `serve` 启动一个给语音 Agent 用的本地服务（默认 127.0.0.1，无需账号，数据不出这台 Mac）。`WS /v1/realtime/transcribe` 接收 16 kHz PCM16，说话期间约每 0.4 秒返回一次 `partial`，停顿达到 `silence_ms`（默认 350）后返回该句的 `final`。`POST /v1/audio/speech`（OpenAI 风格）按句流式返回 WAV 或原始 PCM。另有 `GET /v1/audio/voices` 和 `POST /v1/audio/transcriptions`。M3 Max 实测：停顿够长后 final 中位数 3 毫秒送达，开口后 0.3–0.4 秒出第一段 partial，Kokoro 245 毫秒出第一段音频。来自网页的请求会被拒绝。它自己加载模型，和应用并行运行；详见[参考文档](docs/cli-v3.md)。
-- **MCP：** `ThunderTalk --mcp` 在应用内启动 stdio MCP 服务，Claude Code、Codex、Cursor 等智能体在任何项目里都能用：`claude mcp add -s user thundertalk -- /Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp`。14 个工具覆盖所有命令（`run_batch` 一次交一批任务），`studio_command(command, arguments)` 可传其余参数。结果是单行紧凑 JSON，省 token。麦克风录制、播放/预听、剪贴板/对话框控件及运行中队列编辑保留在 GUI，原因和命令行替代数据见[功能对照](docs/cli-v3.md#studio-capability-audit--工作室功能对照)。
+- **逐字时间、说话人、多人对话：** `transcribe --word-times` 给每个词对齐时间；`align AUDIO --text|--text-file … --out x.srt|vtt|json|txt` 给任意文稿对齐时间；`speak --subtitles x.srt` 为朗读生成字幕；`dialogue --script|--text 'A：…\nB：…' --voice A=音色 --voice B=音色 --out x.wav [--subtitles x.srt]` 生成最多五人的对话（32 GB 及以上内存的 Mac）。MCP：`align_text`、`speak_dialogue`、`transcribe_file(word_times=)`、`speak_text(subtitles_path=)`。
+- **MCP：** `ThunderTalk --mcp` 在应用内启动 stdio MCP 服务，Claude Code、Codex、Cursor 等智能体在任何项目里都能用：`claude mcp add -s user thundertalk -- /Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp`。18 个工具覆盖所有命令（`run_batch` 一次交一批任务），`studio_command(command, arguments)` 可传其余参数。结果是单行紧凑 JSON，省 token。麦克风录制、播放/预听、剪贴板/对话框控件及运行中队列编辑保留在 GUI，原因和命令行替代数据见[功能对照](docs/cli-v3.md#studio-capability-audit--工作室功能对照)。
 
 ## 支持的模型
 
@@ -244,11 +245,14 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 | 模型 | 大小 | 后端 | 用途 |
 |------|------|------|------|
 | VoxCPM2（8-bit，Apache-2.0） | 3.2 GB | MLX (Metal GPU) | 内置音色、声音克隆 |
-| IndexTTS-2.5（8-bit，bilibili 模型使用许可） | 1.7 GB + 2.3 GB 编码器 | MLX (Metal GPU) | 内置音色、声音克隆 |
+| IndexTTS-2.5（8-bit，bilibili 模型使用许可） | 2.4 GB（一个文件夹，含编码器） | MLX (Metal GPU)，无需 PyTorch | 内置音色、声音克隆 |
 | LongCat-AudioDiT 1B（8-bit，MIT） | 2.1 GB | MLX (Metal GPU) | 内置音色、声音克隆（中文、英文） |
 | Kokoro v1.1 多语言版（Apache-2.0） | 364 MB | ONNX (CPU) | 23 种内置音色（20 种中文、3 种英文） |
+| MOSS-TTSD v1.0（8-bit，Apache-2.0） | 8.9 GB + 3.3 GB 分词器 | MLX (Metal GPU)，32 GB 及以上内存的 Mac | 多人对话（最多五个音色） |
 
-都是一次性下载：在“朗读”里选中某个引擎的音色时，应用会提示下载。IndexTTS 使用打过补丁的 [mlx-indextts2](https://github.com/vanch007/mlx-indextts2) MLX 移植版（见 `third_party/README.md`）。
+都是一次性下载：在“朗读”里选中某个引擎的音色时，应用会提示下载。IndexTTS 使用 [indextts-mlx](https://github.com/realAllenSong/indextts-mlx)，这是我们基于 vanch007 和 blossomstack 两个 MLX 移植打包的发行版（见 `third_party/README.md`）。
+
+逐字时间用 **Qwen3-ForcedAligner-0.6B**（8-bit，1.3 GB，Apache-2.0），说话人标注用 **Nemotron-3-Diarization**（NVIDIA，8-bit，110 MB，OpenMDW-1.1），都在第一次使用时下载。
 
 ### 音乐生成（工作室 ▸ 作曲）
 
@@ -256,8 +260,10 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 |------|--------|------------------------|------|
 | ACE-Step 1.5 Turbo（MIT） | 2B | ~6.3 GB；加可选规划模型 ~10.1 GB | Apple Silicon GPU；≥16 GB 内存；默认推荐；16–23 GB 为实验性，限一个版本、≤4 分钟 |
 | ACE-Step 1.5 XL（MIT） | 4B | ~21.5 GB；加可选规划模型 ~25.3 GB | Apple Silicon GPU；≥32 GB 内存及大量空闲内存；可选，歌词回读更清晰 |
+| Stable Audio 3 Medium（Stability AI 社区许可） | — | ~4.6 GB | Apple Silicon GPU；≥16 GB 内存，生成时约 7.5 GB；纯音乐最长 6 分 20 秒；纯音乐默认 |
+| Stable Audio 3 Small（Stability AI 社区许可） | — | ~2.3 GB | Apple Silicon GPU；≥16 GB 内存，生成时约 3.5 GB；纯音乐最长 2 分钟；0.8 秒生成 30 秒 |
 
-均为一次性下载，共用 VAE 与文本编码器。运行组件及歌词检查的 ASR 权重另计。支持的 Mac 也可能因当前内存不足而被拒绝启动。实测性能及限制见[作曲](#作曲compose)。
+均为一次性下载，两个 ACE-Step 模型共用 VAE 与文本编码器。运行组件及歌词检查的 ASR 权重另计。支持的 Mac 也可能因当前内存不足而被拒绝启动。实测性能及限制见[作曲](#作曲compose)。
 
 ### 翻译
 
@@ -265,7 +271,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 |------|------|------|------|------|
 | SeamlessM4T v2 Large | ~9 GB | PyTorch + MPS / CPU | 100+ | 在“直译”“审阅”模式下进行语音与文本翻译 |
 
-翻译和 IndexTTS 共用一个按需下载的 **90 MB PyTorch 组件**。在应用内下载这两个引擎时，组件会安装到 `~/.thundertalk/runtime/`；出现提示后请重启一次。听写、工作室转写、VoxCPM2 和 Kokoro 无需该组件。MLX 语音也使用 Transformers 和 SciPy，因此这两个库仍内置。模型权重从“模型”页面或工作室引擎卡片另行下载，存放在 `~/.thundertalk/models/` 或 Hugging Face 缓存中。
+翻译需要一个按需下载的 **90 MB PyTorch 组件**。在应用内下载翻译时，组件会安装到 `~/.thundertalk/runtime/`；出现提示后请重启一次。听写、工作室转写和所有语音引擎（v1.22 起包括 IndexTTS）都无需该组件。MLX 语音也使用 Transformers 和 SciPy，因此这两个库仍内置。模型权重从“模型”页面或工作室引擎卡片另行下载，存放在 `~/.thundertalk/models/` 或 Hugging Face 缓存中。
 
 ### 云端引擎（可选）
 
@@ -311,7 +317,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 
 ### 磁盘空间
 
-- **App 本体：** 磁盘占用约 592 MiB，zip 下载约 224 MB（214 MiB）。实测已安装的 v1.6.4 为 961 MiB，zip 为 330 MB。PyTorch、torchaudio、SymPy、mpmath 和 NetworkX 改为翻译与 IndexTTS 共用的可选组件，下载约 90 MB。模型权重另计。
+- **App 本体：** 磁盘占用约 592 MiB，zip 下载约 224 MB（214 MiB）。实测已安装的 v1.6.4 为 961 MiB，zip 为 330 MB。PyTorch、torchaudio、SymPy、mpmath 和 NetworkX 是只有翻译才用的可选组件，下载约 90 MB。模型权重另计。
 - **最低运行需求：** 约 1.1 GB（App + SenseVoice-Small）。
 - **含翻译的推荐配置：** 约 13 GB 空闲空间（App + Qwen3-ASR-0.6B + SeamlessM4T + 工作文件）。
 
@@ -326,7 +332,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 | 在 CPU 上运行、不占 GPU | **Qwen3-ASR-0.6B (ONNX int8)**，8 GB Mac 的默认模型 |
 | GPU 上运行的 Qwen3 原版 | **Qwen3-ASR-0.6B (MLX fp16)** |
 | 重口音或嘈杂音频 | **Qwen3-ASR-1.7B (MLX fp16)**，需要 16 GB 及以上内存 |
-| 带说话人标签的会议 / 访谈 | **MOSS-Transcribe-Diarize 0.9B (MLX)**，仅 Apple Silicon |
+| 带说话人标签的会议 / 访谈 | 以上任一模型加“标注说话人”（Nemotron-3-Diarization），或 **MOSS-Transcribe-Diarize 0.9B (MLX)**（一个模型同时识别和标注） |
 | 最快的英语听写 | **Parakeet-TDT 0.6B v2 (ONNX int8)** |
 | CPU 上的欧洲语言 | **Parakeet-TDT 0.6B v3 (ONNX int8)** |
 | 说一种语言，粘贴另一种 | **直译模式**，结束录音后粘贴 SeamlessM4T 的译文 |
@@ -366,9 +372,9 @@ ThunderTalk 启动后不久会检查 GitHub Releases，发现新版本就弹出�
 
 在侧边栏打开「AI 校对」，选择标为「已就绪」的服务和模型，并按卡片上的提示操作：「验证」「如何登录」或启动应用的本机服务。听写校对需要打开开关；工作室纪要只需选好服务和模型。云端 CLI、Cherry Studio 和自定义 API 可能把文字发送给云端模型；Ollama 和 LM Studio 使用本机服务。校对失败或超时会保留原文，纪要失败会保留文稿。若纪要超过 16 段限制，请拆分很长的录音后重试。
 
-### 翻译或 IndexTTS 提示需要组件或重启
+### 翻译提示需要组件或重启
 
-这两个引擎除模型权重外，还需要共用的可选 PyTorch 组件（约 90 MB）。请用应用内下载，出现提示后重启一次。其他听写、转写和语音引擎无需该组件。
+翻译除模型权重外，还需要可选的 PyTorch 组件（约 90 MB）。请用应用内下载，出现提示后重启一次。其他听写、转写和语音引擎无需该组件。
 
 ### 应用打开后是空白窗口或纯色
 

@@ -37,13 +37,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.21
+## What's new in v1.22
 
-- **Sound for silent video.** Drop a clip into Studio ▸ Sound and get sound timed to the picture (HunyuanVideo-Foley XXL, now all on Apple's MLX through [our open-source port](https://github.com/realAllenSong/hunyuanvideo-foley-mlx)): a 7.1 GB download instead of about 15 GB, no PyTorch, an 8-second clip in about a minute in Fast mode.
-- **Sound effects from a description:** Stable Audio 3 (fast) or MOSS-SoundEffect (best), picked by name.
-- **12 social-media signature voices**, seven voice effects (cartoon, monster, robot, telephone, megaphone, hall, echo), and Bilibili links work again.
+- **Who said what, and when.** Speaker labels work with any recognizer (NVIDIA Nemotron-3-Diarization, 110 MB; a 5-minute interview in 0.9 s) and are on by default in Studio ▸ Transcribe; word-level timing (`--word-times`, `thundertalk align`) cuts subtitles on words.
+- **Multi-speaker dialogue** on Macs with 32 GB or more: write `Name: line`, up to five speakers, a voice each, spoken in one pass (MOSS-TTSD). Studio ▸ Speak ▸ Dialogue, `thundertalk dialogue`, MCP `speak_dialogue`.
+- **Instrumentals on Stable Audio 3** (a 30 s bed in 0.8 s with Small); **IndexTTS without PyTorch** in one 2.4 GB download instead of 4.0 GB plus PyTorch; **LongCat reads numbers** (English errors 6.1 % → 2.2 %).
 
-Last release (v1.20): a local speech API for voice agents (`thundertalk serve`) and correct English from Kokoro.
+Last release (v1.21): sound for silent video, sound effects from a description, 12 social-media voices and voice effects.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
@@ -51,7 +51,7 @@ Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Rele
 
 Studio has Transcribe, Speak, Sound and Compose (on supported Macs).
 
-**Transcribe.** Drop an audio or video recording (m4a, mp3, wav, mp4, mov and more) and get a timestamped transcript. Choose from your downloaded speech models; the active dictation model is selected by default. For speaker labels, select **MOSS-Transcribe-Diarize** and enable **Label speakers**; click a speaker to rename it. Selecting MOSS offers its download if needed. Export as TXT, Markdown, SRT, VTT or JSON. Common formats decode with the tools built into macOS; some formats such as WebM or MKV may need ffmpeg.
+**Transcribe.** Drop an audio or video recording (m4a, mp3, wav, mp4, mov and more) and get a timestamped transcript. Choose from your downloaded speech models; the active dictation model is selected by default. **Label speakers** is on by default and works with any of these models (NVIDIA Nemotron-3-Diarization, a 110 MB download fetched in the background the first time); a recording with one voice gets no labels. Click a speaker to rename it. **Word timing** aligns every word (Qwen3-ForcedAligner, 1.3 GB, offered once) so subtitles cut on words. Export as TXT, Markdown, SRT, VTT or JSON. Common formats decode with the tools built into macOS; some formats such as WebM or MKV may need ffmpeg.
 
 **From a link.** Paste a single-video link from YouTube, Bilibili or another site supported by yt-dlp into Studio's link field, then transcribe. yt-dlp ships with the app; you do not need to install it. The downloaded audio is transcribed on your Mac and deleted afterwards. Members-only and other sign-in restrictions are flagged; ThunderTalk does not sign in for you. If a site supplies a noticeably shorter preview than its advertised duration, Studio warns that the transcript covers only that part. Playlists, channels and live streams are not supported.
 
@@ -80,7 +80,7 @@ The speech engines are one-time downloads. After that, file transcription and sp
 
 ### Compose
 
-Choose **Studio ▸ Compose**, enter lyrics and describe the genre, mood and instruments for an original song with vocals and background music, or choose an instrumental. ACE-Step 1.5 runs locally on Apple Silicon; turbo is the default and recommended model on every supported tier. XL is optional for clearer lyrics and requires at least 32 GB RAM plus substantial free memory. Compose is hidden below 16 GB; on 16–23 GB Macs, turbo is experimental, with one take and a maximum of four minutes. Repaint cannot fit the 16 GB tier; use **New take** instead. Having enough total RAM does not guarantee admission: the memory guard checks current headroom before starting, and the worker yields to dictation.
+Choose **Studio ▸ Compose**, enter lyrics and describe the genre, mood and instruments for an original song with vocals and background music, or choose an instrumental. Instrumentals use Stable Audio 3 (Small: a 30 s bed in 0.8 s; Medium: about 30 s, up to 6 min 20 s). Songs with vocals use ACE-Step 1.5, locally on Apple Silicon; turbo is the default and recommended model on every supported tier. XL is optional for clearer lyrics and requires at least 32 GB RAM plus substantial free memory. Compose is hidden below 16 GB; on 16–23 GB Macs, turbo is experimental, with one take and a maximum of four minutes. Repaint cannot fit the 16 GB tier; use **New take** instead. Having enough total RAM does not guarantee admission: the memory guard checks current headroom before starting, and the worker yields to dictation.
 
 After a vocal take, a local **Qwen3-ASR lyric check** flags lines that were not sung clearly. It is advisory: listen to the take before accepting it. The pronunciation helper lets you adjust the sung form of difficult words, including Latin words in Chinese lyrics, while keeping the original displayed and exported lyrics. Review the approximate time range before repainting a line, or generate a new take. Takes are saved to `~/Music/ThunderTalk`.
 
@@ -194,6 +194,8 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 "$TT" --cli foley clip.mp4 --out clip-with-sound.mp4 --prompt 'footsteps on gravel, birds'
 "$TT" --cli speak --text 'Hello 你好' --out hi.m4a --engine best
 "$TT" --cli speak --text-file script.txt --voice voxcpm2:lively-explainer-zh --polish --out voiceover.wav
+"$TT" --cli transcribe interview.m4a --speakers --word-times --out interview.srt
+"$TT" --cli dialogue --text $'Host: Welcome back.\nGuest: Thanks for having me.' --voice Host=energetic-female-en --voice Guest=male-en --out talk.wav --subtitles talk.srt
 "$TT" --cli voices add reference.wav --name Demo --transcript 'The words spoken in this clip.'
 "$TT" --cli voices add chat.wav --to my:demo --scene chat --transcript 'What is said in the chat clip.'
 "$TT" --cli voices list
@@ -210,15 +212,16 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 ```
 
 - **Protocol:** stdout is UTF-8 JSON lines: `stage`, `progress` (`value` 0…1, or `null` for unknown size), and `result` (`ok`, output fields or stable `code` + `error`). Logs go to stderr; exit 0 means success, exit 1 means failure. Batch events carry zero-based `item` and `input`; each item has a result and the final summary has `items`, `succeeded`, `failed`. Compose returns each `take` with `metadata` and `lyric_check`, then a summary with `takes`. Read until process exit; ignore unknown fields. `status` includes `cli_version: 3` and `capabilities`.
-- **Transcribe:** files and anything `links.fetch_audio` supports (YouTube, Bilibili video/watch-later/list/b23.tv). Downloads emit byte progress; results include title/source URL. Temporary media is removed on success/error/interruption. `--start`, `--end`, `--max-seconds` limit inference after downloading (require ffmpeg); timestamps are relative to the selected clip. `--engine auto` uses dictation then Apple; `best` chooses the most accurate downloaded ASR. `--speakers` uses MOSS; `--timestamps` adds TXT times; `--speaker-name S01=Name` renames speakers. Formats: txt/md/srt/vtt/json; `--notes` adds notes per input. History writes require `--save-history`.
+- **Transcribe:** files and anything `links.fetch_audio` supports (YouTube, Bilibili video/watch-later/list/b23.tv). Downloads emit byte progress; results include title/source URL. Temporary media is removed on success/error/interruption. `--start`, `--end`, `--max-seconds` limit inference after downloading (require ffmpeg); timestamps are relative to the selected clip. `--engine auto` uses dictation then Apple; `best` chooses the most accurate downloaded ASR. `--speakers` labels speakers with any recognizer (Nemotron-3-Diarization; MOSS-Transcribe-Diarize when Nemotron is not downloaded); `--word-times` times every word (forced aligner); `--timestamps` adds TXT times; `--speaker-name S01=Name` renames speakers. Formats: txt/md/srt/vtt/json; `--notes` adds notes per input. History writes require `--save-history`.
 - **Notes/translation/burn:** notes use the ready AI Proofread provider/model or `--provider`/`--model`; input may be media/URL or txt/json/md. Translation uses local SeamlessM4T, with a file/URL or `--text`/`--text-file`. Burn transcribes first when `--subtitles` is omitted; default is burn-in, `--soft` adds a subtitle track; ffmpeg is required.
-- **Compose:** `--song --lyrics` or `--lyrics-file` with section tags; `--sung-lyrics` takes a JSON line-override map. Options include style, length, BPM, language, takes, seed, turbo/xl, planner on/off, and output root (default `~/Music/ThunderTalk`). Planning-token/diffusion-step events, advisory lyric checks, and nonblocking artist `warning` fields are returned. `compose lyrics/check/another/repaint/list/show/export/delete` expose the remaining processing actions. The app's hardware/memory guards apply; a v3 app's dictation has priority.
+- **Compose:** `--song --lyrics` or `--lyrics-file` with section tags; `--sung-lyrics` takes a JSON line-override map. Options include style, length, BPM, language, takes, seed, turbo/xl (songs) or sa3-medium/sa3-small (instrumentals, the default for `--instrumental`), planner on/off, and output root (default `~/Music/ThunderTalk`). Planning-token/diffusion-step events, advisory lyric checks, and nonblocking artist `warning` fields are returned. `compose lyrics/check/another/repaint/list/show/export/delete` expose the remaining processing actions. The app's hardware/memory guards apply; a v3 app's dictation has priority.
 - **Libraries:** `voices add/list/rename/edit/remove`; saved voices work with `speak --voice my:ID --engine voxcpm2`, `indextts` or `longcat`, and `--scene` picks one of a voice's ways of speaking. `history list/show/export/rename/edit/delete`. `models list/download/activate` covers ASR/TTS/translation/music and optional runtimes; downloads alone enable networking for weights. Activation updates defaults for the app's next start.
 - **Queue:** while the app is open, `transcribe`, `speak`, `translate`, `notes`, `burn` and `compose` run inside it, one at a time and in order, through a socket only your user can open. A transcription with the dictation model uses the engine the app already holds. No job starts while you dictate or within 1.5 s after, and closing the command (Ctrl-C, a stopped agent) cancels its job. When memory or the shared model slot is taken, a job reports `waiting` and tries again for up to `THUNDERTALK_WAIT` seconds (default 900). Without the app, commands run on their own as before; `THUNDERTALK_LOCAL=1` always does.
 - **Batch:** `batch FILE` takes one job per line: a JSON argument array or a plain command line. Jobs whose `--out` already exists are skipped (`--redo` runs them), a failed job does not stop the rest (`--stop-on-error` does), and without the app each model is loaded once for the whole file. See [Batch and the job service](docs/cli-v3.md#batch-and-the-job-service--批处理与任务队列).
 - **Errors:** common `bad_args`, `not_found`, `no_model`, `no_speech`, `decode`, `permission_denied`, `cancelled`, `tts_missing`, `ffmpeg_missing`, `no_provider`, `bad_transcript`, `bad_reference`, `transcript_required`, `model_busy`, `batch_failed`. Link codes remain `login` (membership/preview), `private`, `geo`, `unavailable`, `blocked`, `network`, `playlist`, `live`, `no_audio`, `missing`, `unsupported`, `other`. Compose uses `music:memory`, `music:memory_low`, `music:stalled`, `music:load_failed`, `music:failed`, `worker_stopped`. See the reference for the complete table.
 - <a id="speech-api"></a>**Speech API:** `serve` runs a local server for voice agents (127.0.0.1 by default, no account, nothing leaves the Mac). `WS /v1/realtime/transcribe` takes 16 kHz PCM16 and answers with `partial` text about every 0.4 s while someone speaks and a `final` per utterance once the pause reaches `silence_ms` (default 350). `POST /v1/audio/speech` (OpenAI-style) streams speech sentence by sentence as WAV or raw PCM. `GET /v1/audio/voices` and `POST /v1/audio/transcriptions` are there too. On an M3 Max: the final came 3 ms (median) after the pause was long enough, the first partial 0.3–0.4 s after speech began, and Kokoro's first audio after 245 ms. Requests from web pages are refused. It loads its own models and runs beside the app; see the [reference](docs/cli-v3.md).
-- **MCP:** `ThunderTalk --mcp` runs a stdio MCP server inside the app, so Claude Code, Codex, Cursor and other agents can use it from any project: `claude mcp add -s user thundertalk -- /Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp`. Its 14 tools wrap every command (`run_batch` takes a list of jobs), and `studio_command(command, arguments)` passes any other flag. Results are one line of compact JSON, which keeps token use low. Microphone recording, playback/preview, clipboard/dialog widgets and live queue editing remain GUI interactions; the [audit](docs/cli-v3.md#studio-capability-audit--工作室功能对照) gives their reasons and CLI data equivalents.
+- **Word timing, speakers, dialogue:** `transcribe --word-times` times every word; `align AUDIO --text|--text-file … --out x.srt|vtt|json|txt` times any transcript; `speak --subtitles x.srt` writes subtitles for the speech; `dialogue --script|--text 'A: …\nB: …' --voice A=VOICE --voice B=VOICE --out x.wav [--subtitles x.srt]` speaks a script of up to five speakers (Macs with 32 GB or more). MCP: `align_text`, `speak_dialogue`, `transcribe_file(word_times=)`, `speak_text(subtitles_path=)`.
+- **MCP:** `ThunderTalk --mcp` runs a stdio MCP server inside the app, so Claude Code, Codex, Cursor and other agents can use it from any project: `claude mcp add -s user thundertalk -- /Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp`. Its 18 tools wrap every command (`run_batch` takes a list of jobs), and `studio_command(command, arguments)` passes any other flag. Results are one line of compact JSON, which keeps token use low. Microphone recording, playback/preview, clipboard/dialog widgets and live queue editing remain GUI interactions; the [audit](docs/cli-v3.md#studio-capability-audit--工作室功能对照) gives their reasons and CLI data equivalents.
 
 ## Supported models
 
@@ -248,12 +251,15 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 | Model | Size | Backend | Used for |
 |-------|------|---------|----------|
 | VoxCPM2 (8-bit, Apache-2.0) | 3.2 GB | MLX (Metal GPU) | Built-in voices, cloning |
-| IndexTTS-2.5 (8-bit, bilibili Model Use License) | 1.7 GB + 2.3 GB encoder | MLX (Metal GPU) | Built-in voices, cloning |
+| IndexTTS-2.5 (8-bit, bilibili Model Use License) | 2.4 GB (one folder, encoders included) | MLX (Metal GPU), no PyTorch | Built-in voices, cloning |
 | LongCat-AudioDiT 1B (8-bit, MIT) | 2.1 GB | MLX (Metal GPU) | Built-in voices, cloning (Chinese, English) |
 | Kokoro v1.1 multi-lang (Apache-2.0) | 364 MB | ONNX (CPU) | 23 built-in voices (20 Chinese, 3 English) |
 | Apple system voices | 0 MB (part of macOS) | AVSpeechSynthesizer (CPU) | The Chinese and English voices installed on the Mac |
+| MOSS-TTSD v1.0 (8-bit, Apache-2.0) | 8.9 GB + 3.3 GB tokenizer | MLX (Metal GPU), Macs with 32 GB or more | Multi-speaker dialogue (up to five voices) |
 
-Each is a one-time download offered from the Speak tab when you pick one of its voices. IndexTTS runs through a patched copy of the [mlx-indextts2](https://github.com/vanch007/mlx-indextts2) MLX port (see `third_party/README.md`).
+Each is a one-time download offered from the Speak tab when you pick one of its voices. IndexTTS runs through [indextts-mlx](https://github.com/realAllenSong/indextts-mlx), our packaged distribution of the vanch007 and blossomstack MLX ports (see `third_party/README.md`).
+
+Word timing uses **Qwen3-ForcedAligner-0.6B** (8-bit, 1.3 GB, Apache-2.0) and speaker labels **Nemotron-3-Diarization** (NVIDIA, 8-bit, 110 MB, OpenMDW-1.1); both are downloaded on first use.
 
 ### Music generation (Studio ▸ Compose)
 
@@ -261,8 +267,10 @@ Each is a one-time download offered from the Speak tab when you pick one of its 
 |-------|------------|--------------------------------------------|--------------|
 | ACE-Step 1.5 Turbo (MIT) | 2B | ~6.3 GB; ~10.1 GB with optional planner | Apple Silicon GPU; ≥16 GB RAM; default and recommended; experimental at 16–23 GB, one take, ≤4 min |
 | ACE-Step 1.5 XL (MIT) | 4B | ~21.5 GB; ~25.3 GB with optional planner | Apple Silicon GPU; ≥32 GB RAM and substantial free memory; optional, clearer lyric read-back |
+| Stable Audio 3 Medium (Stability AI Community License) | — | ~4.6 GB | Apple Silicon GPU; ≥16 GB RAM, ~7.5 GB while composing; instrumentals up to 6 min 20 s; default for instrumentals |
+| Stable Audio 3 Small (Stability AI Community License) | — | ~2.3 GB | Apple Silicon GPU; ≥16 GB RAM, ~3.5 GB while composing; instrumentals up to 2 min; a 30 s bed in 0.8 s |
 
-Downloads are one-time; both models share the VAE and text encoder. Runtime components and lyric-check ASR weights are extra. The memory guard can refuse a job even on a supported Mac. See [Compose](#compose) for measured performance and limitations.
+Downloads are one-time; the two ACE-Step models share the VAE and text encoder. Runtime components and lyric-check ASR weights are extra. The memory guard can refuse a job even on a supported Mac. See [Compose](#compose) for measured performance and limitations.
 
 ### Translation
 
@@ -270,7 +278,7 @@ Downloads are one-time; both models share the VAE and text encoder. Runtime comp
 |-------|------|---------|-----------|----------|
 | SeamlessM4T v2 Large | ~9 GB | PyTorch + MPS / CPU | 100+ | Speech and text translation in **Direct** and **Review** modes |
 
-Translation and IndexTTS share an optional **90 MB PyTorch component**. Downloading either engine from the app also installs this component into `~/.thundertalk/runtime/`; restart once if prompted. Dictation, Studio transcription, VoxCPM2 and Kokoro need no component. Transformers and SciPy remain bundled because MLX speech uses them too. Model weights are downloaded separately from the **Models** page or the Studio engine card and stored in `~/.thundertalk/models/` or the Hugging Face cache.
+Translation needs an optional **90 MB PyTorch component**. Downloading it from the app also installs this component into `~/.thundertalk/runtime/`; restart once if prompted. Dictation, Studio transcription and every speech engine (IndexTTS included since v1.22) need no component. Transformers and SciPy remain bundled because MLX speech uses them too. Model weights are downloaded separately from the **Models** page or the Studio engine card and stored in `~/.thundertalk/models/` or the Hugging Face cache.
 
 ### Cloud engines (optional)
 
@@ -316,7 +324,7 @@ Smaller chips will be slower. If you have another Mac, the numbers from `Thunder
 
 ### Disk space
 
-- **App bundle:** about 592 MiB on disk; the zip download is about 224 MB (214 MiB). Measured against the installed v1.6.4 bundle: 961 MiB on disk and a 330 MB zip. PyTorch, torchaudio, SymPy, mpmath and NetworkX are now an optional 90 MB download shared by translation and IndexTTS. Model weights are additional.
+- **App bundle:** about 592 MiB on disk; the zip download is about 224 MB (214 MiB). Measured against the installed v1.6.4 bundle: 961 MiB on disk and a 330 MB zip. PyTorch, torchaudio, SymPy, mpmath and NetworkX are an optional 90 MB download used only by translation. Model weights are additional.
 - **Minimum to run:** about 1.1 GB (the app plus SenseVoice-Small).
 - **Recommended with translation:** about 13 GB free (the app, Qwen3-ASR-0.6B, SeamlessM4T and working files).
 
@@ -331,7 +339,7 @@ The **Models** page shows your detected hardware and tags each model **Recommend
 | On the CPU, leaving the GPU free | **Qwen3-ASR-0.6B (ONNX int8)**, the default on 8 GB Macs |
 | The original Qwen3 model on the GPU | **Qwen3-ASR-0.6B (MLX fp16)** |
 | Hard accents or noisy audio | **Qwen3-ASR-1.7B (MLX fp16)**, needs 16 GB of RAM or more |
-| Meetings and interviews with speaker labels | **MOSS-Transcribe-Diarize 0.9B (MLX)**, Apple Silicon only |
+| Meetings and interviews with speaker labels | Any of the above with **Label speakers** (Nemotron-3-Diarization), or **MOSS-Transcribe-Diarize 0.9B (MLX)**, which recognises and labels in one model |
 | Fastest English dictation | **Parakeet-TDT 0.6B v2 (ONNX int8)** |
 | European languages on the CPU | **Parakeet-TDT 0.6B v3 (ONNX int8)** |
 | Speak in one language, paste another | **Direct mode**, which pastes a SeamlessM4T translation after you stop |
@@ -382,9 +390,9 @@ Burning subtitles into a video copy requires ffmpeg. Some formats, including Web
 
 Open **AI Proofread** in the sidebar, choose a provider marked Ready and a model, and follow its action: **Verify**, **How to log in**, or start the app's local server. Proofreading must be switched on for dictation; Studio notes only need the provider/model selected. Cloud CLIs, Cherry Studio and custom APIs may send text to cloud models; Ollama and LM Studio use your local server. Failed or timed-out proofreading keeps the original text; failed notes keep the transcript. For the notes limit of 16 parts, split a very long recording and try again.
 
-### Translation or IndexTTS asks for a component or restart
+### Translation asks for a component or restart
 
-These engines need the shared optional PyTorch component (about 90 MB) as well as their model weights. Use the in-app download and restart once if prompted. Other dictation, transcription and speech engines do not need this component.
+Translation needs the optional PyTorch component (about 90 MB) as well as its model weights. Use the in-app download and restart once if prompted. Other dictation, transcription and speech engines do not need this component.
 
 ### The app opens to a blank window or a single solid colour
 

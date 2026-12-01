@@ -2,6 +2,18 @@
 
 ThunderTalk 每个版本新增和修复的内容。带测量数据的完整说明见每个 [GitHub Release](https://github.com/realAllenSong/ThunderTalk/releases)。
 
+## v1.22.0 (2026-12-01)
+
+谁在什么时候说了什么：任意识别模型都能给出逐字时间和说话人，多人对话配音，纯音乐改用 Stable Audio 3，IndexTTS 不再需要 PyTorch。
+
+- **逐字时间。** `thundertalk transcribe --word-times`、`thundertalk align AUDIO --text …`（给任意文稿对齐时间，输出 `.json/.srt/.vtt/.txt`）、`thundertalk speak --subtitles x.srt`、MCP `align_text`，工作室 ▸ 转写里也多了「逐字时间」开关。模型是 Qwen3-ForcedAligner-0.6B（8-bit，1.3 GB，固定版本，Apache-2.0），官方平均边界误差 42.9 毫秒；M3 Max 上加载后每段 0.07-0.12 秒。字幕现在按词切分，对齐后会还原原文的标点和大小写。
+- **任何识别模型都能标说话人。** NVIDIA Nemotron-3-Diarization（110 MB，8-bit，固定版本）判断谁在什么时候说话，再把你所用模型的转写按说话人切开、标好；开了逐字时间就逐词判断。官方在中文会议数据（AliMeeting）上的说话人错误率 6.40%，Sortformer v2.1 是 11.57%。实测：5 分钟的双人中文访谈 0.9 秒处理完，占 0.47 GB；与 MOSS-Transcribe-Diarize 在双方都听到人声的时间里 99.4% 判断一致。工作室 ▸ 转写默认标注说话人；只有一个人说话时不加标签，出现不到 3 秒或不到 5% 的“说话人”（笑声、音乐）会并入相邻的人。
+- **多人对话。** 按「名字：台词」写好台词，最多五人，每人选一个音色（内置音色或你保存的音色），MOSS-TTSD v1.0 一次生成，轮流说话很自然。工作室 ▸ 朗读 ▸ 多人对话，`thundertalk dialogue --script|--text … --voice 名字=音色 --out x.wav [--subtitles x.srt]`（字幕带说话人名字），MCP `speak_dialogue`。只在 32 GB 及以上内存的 Mac 上提供，界面上也写清楚了：生成时占 13-18 GB，在单独的进程里运行，结束后归还。实测：18.7 秒的中文对话用时 14.7 秒，15.4 秒的英文对话 9.5 秒；五段测试对话读回，一共错了一个词。它的音频分词器改存为 float16（[Oulasong/MOSS-Audio-Tokenizer-fp16](https://huggingface.co/Oulasong/MOSS-Audio-Tokenizer-fp16)）：3.3 GB，原来 7.1 GB，与 float32 原版相比信噪比 60.5 dB。
+- **作曲：纯音乐改用 Stable Audio 3。** 背景音乐现在用 Stable Audio 3（Medium 最长 6 分 20 秒，Small 最长 2 分钟）；带人声和歌词的歌曲继续用 ACE-Step。生成 30 秒：Small 0.8 秒、占 3.4 GB，Medium 约 30 秒、占 7.2 GB（ACE-Step turbo 要 30-41 秒）。每一版都归一到 -1 dBFS。
+- **IndexTTS 不再需要 PyTorch，下载也更小。** IndexTTS 现在只下载一个固定版本的文件夹 [Oulasong/IndexTTS-2.5-MLX](https://huggingface.co/Oulasong/IndexTTS-2.5-MLX)（2.4 GB），原来要下载权重、W2V-BERT 和 PyTorch 组件（4.0 GB 再加 PyTorch）。参考音色在 MLX 上处理：特征与 PyTorch 前端相差不超过 4.2e-5，每个音色 0.14-0.48 秒，原来 0.72-4.29 秒。移植代码和这个文件夹都已开源：[indextts-mlx](https://github.com/realAllenSong/indextts-mlx)。
+- **LongCat 会读数字了。** LongCat 原来读数字会读成乱码（“2026年3月15日 … 302会议室”读成“资管办届年3月甲戌日 … 半座半”，“room 302”读成“Rumbutto”）。现在先把数字、日期、金额和单位写成文字再读，产品型号也保持好读（RTX 4090 读作“RTX 四零九零”）。26 句测试、两个识别模型读回：中文错误率 4.1% → 0.5%，英文 6.1% → 2.2%。
+- **确认了每个音色模型用的都是最合适的版本。** 每个引擎现在用的版本对比它最强的版本：VoxCPM2 8-bit 对 bf16、IndexTTS 8-bit 对 fp32，分数完全一样（音色相似度 0.883 = 0.883，0.875 = 0.875）；LongCat 1B 对 3.5B 只差 0.006，而 3.5B 要 18.6 GB 内存（1B 是 5.3 GB）。盲听也听不出区别，所以继续用更小的版本。
+
 ## v1.21.0 (2026-11-30)
 
 社交媒体工具箱版本：给无声视频配音效、用文字生成音效、工作室新增「音效」页、12 个社交平台风格的招牌音色和变声效果。全部在本机运行，全部跑在 Apple 的 MLX 上（不再需要 PyTorch），命令行和 MCP 都能调用。
