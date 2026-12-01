@@ -58,6 +58,9 @@ def _no_real_keys_language_or_network(monkeypatch, tmp_path, request):
     from thundertalk import service
     monkeypatch.setattr(service, "socket_path", lambda: tmp_path / "no-service.sock")
     monkeypatch.setenv("THUNDERTALK_KEYCHAIN_SERVICE", "ThunderTalk Cloud TEST")
+    # A developer running the CLI from source sets this so jobs are not handed to the installed app;
+    # the service tests check exactly that hand-off.
+    monkeypatch.delenv("THUNDERTALK_LOCAL", raising=False)
     monkeypatch.setenv("THUNDERTALK_CLOUD_USAGE", str(tmp_path / "cloud_usage.json"))
     for name in ("OPENAI_ADMIN_KEY", "THUNDERTALK_OPENAI_ADMIN_KEY"):
         monkeypatch.delenv(name, raising=False)
