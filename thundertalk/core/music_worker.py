@@ -241,7 +241,51 @@ class _LoadError(RuntimeError):
     pass
 
 
+def _run_sa3(request: MusicRequest, send, go, cancel) -> None:
+    """Instrumentals with Stable Audio 3 (core/stable_audio_3, MLX): no torch, no ACE runtime.
+    Same events and sidecars as ACE takes, so Compose lists, plays and keeps them the same way."""
+    import mlx.core as mx
+    import numpy as np
+    import soundfile as sf
+
+    from thundertalk.core.sfx_worker import normalize
+    from thundertalk.core.stable_audio_3 import load
+    gate = make_gate(send, go, cancel)
+    send(("phase", "load", None))
+    model = load(str(Path(request.project_root) / request.model_folder))
+    prompt = request.caption.strip()
+    if request.bpm and "bpm" not in prompt.lower():
+        prompt = f"{prompt}, {request.bpm} BPM" if prompt else f"{request.bpm} BPM"
+    job = Path(request.job_dir)
+    for index, seed in enumerate(request.seeds):
+        gate()
+        send(("phase", "compose", index))
+        start = time.monotonic()
+        audio = model.generate(prompt, duration=float(request.duration), steps=request.steps, seed=seed)
+        send(("step", 1, 1))
+        gate()
+        send(("phase", "write", index))
+        audio = normalize(np.asarray(audio, dtype=np.float32))     # it can overshoot 1.0; level to -1 dBFS
+        name = f"take-{index + 1}"
+        wav = job / f"{name}.wav"
+        sf.write(str(wav), audio, model.sample_rate)
+        meta = {
+            "seed": seed, "model": request.model_folder, "engine": "stable-audio-3", "caption": request.caption,
+            "lyrics": "", "shown_lyrics": "", "lyric_timestamps": None, "instrumental": True,
+            "vocal_language": "unknown", "duration": len(audio) / model.sample_rate, "bpm": request.bpm,
+            "steps": request.steps, "planner": False, "dit_backend": "mlx", "artist_warnings": request.artist_warnings,
+            "task_type": "text2music", "src_audio": None, "repaint_source_latents_file": "",
+            "repainting_start": 0.0, "repainting_end": -1.0, "wall_seconds": round(time.monotonic() - start, 2),
+            "comment": "AI-generated with Stable Audio 3 in ThunderTalk. Powered by Stability AI.",
+        }
+        (job / f"{name}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        send(("take", index, str(wav), meta))
+        mx.clear_cache()
+
+
 def _run(request: MusicRequest, send, go, cancel) -> None:
+    if request.model_folder.startswith("stable-audio-3"):
+        return _run_sa3(request, send, go, cancel)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["ACESTEP_PROJECT_ROOT"] = request.project_root

@@ -231,9 +231,14 @@ def test_choices_are_remembered(make):
     prefs = Prefs(compose_model=music.TURBO.info.id, compose_mode="bgm", compose_seconds=200, compose_takes=4,
                   compose_language="ja", compose_planner=False)
     tab = make(settings=prefs)
-    assert tab._model_pick.current() == music.TURBO.info.id and tab._mode.current() == "bgm"
+    # instrumentals run on Stable Audio 3; the song model is kept for song mode
+    assert tab._model_pick.current() == music.SA3_MEDIUM.info.id and tab._mode.current() == "bgm"
+    assert not tab._planner.isVisible() and tab._length.value() == 200
     assert tab._length.value() == 200 and tab._takes.currentData() == 4
     assert tab._lang.currentData() == "ja" and not tab._planner.isChecked()
+    tab._mode.set_current("song")
+    tab._on_mode("song")
+    assert tab._model_pick.current() == music.TURBO.info.id
     tab._planner.setChecked(True)
     tab._takes.setCurrentIndex(0)
     assert prefs["compose_planner"] is True and prefs["compose_takes"] == 1
@@ -427,3 +432,15 @@ def test_pronunciation_acceptance_keeps_matching_chinese_characters(make):
     _song(tab, "宋朝唱SONG")
     tab._sung.accept_word("宋朝唱SONG", "SONG", "颂")
     assert tab._sung.overrides["宋朝唱SONG"] == "宋朝唱颂"
+
+
+def test_instrumentals_build_a_stable_audio_request(make, monkeypatch):
+    tab = make(settings=Prefs(compose_mode="bgm"))
+    tab._style.setPlainText("warm lo-fi beat for a vlog")
+    tab._model_pick.set_current(music.SA3_SMALL.info.id)
+    tab._on_model(music.SA3_SMALL.info.id)
+    monkeypatch.setattr(music, "new_job_dir", lambda title: __import__("pathlib").Path("/tmp/job"))
+    req, need = tab.build_request()
+    assert req.model_folder == "stable-audio-3-small-music" and req.instrumental and not req.planner
+    assert need == music.SA3_SMALL.ram_mb and not tab._component_needed()
+    assert tab._length.maximum() == 120 if hasattr(tab._length, "maximum") else True

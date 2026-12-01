@@ -91,7 +91,12 @@ class ComposeTab(QWidget):
         self._error = ""
         self._t0 = 0.0
         saved = self._pref("compose_model", "")
-        self._model_id = saved if saved in self._tier.models else self._tier.recommended
+        self._song_model = saved if saved in self._tier.models else self._tier.recommended
+        inst = self._pref("compose_instrumental_model", "")
+        self._inst_model = inst if inst in {m.info.id for m in music.INSTRUMENTAL_MODELS} \
+            else music.SA3_MEDIUM.info.id
+        mode_pref = self._pref("compose_mode", "song")
+        self._model_id = self._song_model if mode_pref == "song" else self._inst_model
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -106,7 +111,7 @@ class ComposeTab(QWidget):
         head.setSpacing(12)
         self._cap_model = _caption()
         head.addWidget(self._cap_model)
-        self._model_pick = SegmentedControl([(m, music.model(m).info.name) for m in self._tier.models], self._model_id)
+        self._model_pick = SegmentedControl(self._model_options(), self._model_id)
         self._model_pick.changed.connect(self._on_model)
         head.addWidget(self._model_pick)
         head.addStretch()
@@ -200,7 +205,7 @@ class ComposeTab(QWidget):
         opts.setSpacing(10)
         self._len_lbl = _muted()
         opts.addWidget(self._len_lbl)
-        hi = self._tier.default_max_seconds(self._model_id)
+        hi = self._max_seconds()
         self._length = LengthField(int(self._pref("compose_seconds", 120) or 120), music.MIN_SECONDS, hi)
         self._length.changed.connect(self._on_length)
         opts.addWidget(self._length)
@@ -382,14 +387,32 @@ class ComposeTab(QWidget):
         return music.planner_pre_ticked(self._memory_gb, free_mb, pending)
 
     # ── form ──────────────────────────────────────────────────────────
+    def _sa3(self) -> bool:
+        """Instrumentals run on Stable Audio 3; songs with vocals on ACE-Step."""
+        return music.model(self._model_id).engine == "sa3"
+
+    def _model_options(self) -> list[tuple[str, str]]:
+        if self._model_id in {m.info.id for m in music.INSTRUMENTAL_MODELS}:
+            return [(m.info.id, m.info.name) for m in music.INSTRUMENTAL_MODELS]
+        return [(m, music.model(m).info.name) for m in self._tier.models]
+
+    def _max_seconds(self) -> int:
+        m = music.model(self._model_id)
+        return m.max_seconds if m.engine == "sa3" else self._tier.default_max_seconds(self._model_id)
+
     def _planner_on(self) -> bool:
-        return self._tier.planner and self._planner.isChecked()
+        return self._tier.planner and self._planner.isChecked() and not self._sa3()
 
     def _on_model(self, mid: str) -> None:
         self._model_id = mid
-        self._save_pref("compose_model", mid)
+        if music.model(mid).engine == "sa3":
+            self._inst_model = mid
+            self._save_pref("compose_instrumental_model", mid)
+        else:
+            self._song_model = mid
+            self._save_pref("compose_model", mid)
         self._long.setChecked(False)
-        self._length.set_bounds(music.MIN_SECONDS, self._tier.default_max_seconds(mid))
+        self._length.set_bounds(music.MIN_SECONDS, self._max_seconds())
         self._refresh()
 
     def _on_planner(self, on: bool) -> None:
@@ -400,6 +423,13 @@ class ComposeTab(QWidget):
         if save:
             self._save_pref("compose_mode", mode)
         song = mode == "song"
+        mid = self._song_model if song else self._inst_model
+        if mid != self._model_id:
+            self._model_id = mid
+            self._model_pick.set_options(self._model_options())
+            self._model_pick.set_current(mid)
+            self._long.setChecked(False)
+            self._length.set_bounds(music.MIN_SECONDS, self._max_seconds())
         self._lyrics_host.setVisible(song)
         for w in (self._lang_lbl, self._lang):
             w.setVisible(song)
@@ -411,7 +441,7 @@ class ComposeTab(QWidget):
         self._refresh()
 
     def _allow_long(self, on: bool) -> None:
-        hi = self._tier.max_seconds if on else self._tier.default_max_seconds(self._model_id)
+        hi = self._tier.max_seconds if on and not self._sa3() else self._max_seconds()
         self._length.set_bounds(music.MIN_SECONDS, hi)
         self._refresh()
 
@@ -465,6 +495,8 @@ class ComposeTab(QWidget):
         return music.missing(music.model(self._model_id), self._planner_on())
 
     def _component_needed(self) -> bool:
+        if self._sa3():
+            return False                                   # MLX only, no ACE runtime
         from thundertalk.core.runtime import needed
         return needed("music")
 
@@ -475,19 +507,26 @@ class ComposeTab(QWidget):
         m = music.model(self._model_id)
         zh = i18n.LANG == "zh"
         size = sum(d.size_mb for d in m.info.downloads)
-        speed = "music_turbo_mps" if self._tier.dit_backend == "mps" else m.info.speed
+        speed = "music_turbo_mps" if self._tier.dit_backend == "mps" and not self._sa3() else m.info.speed
         self._facts.setText((m.info.blurb_zh if zh else m.info.blurb_en) + "  "
                             + facts_text(m.info.params, size, False, speed))
         need = music.ram_need_mb(m, self._planner_on(), dit_backend=self._tier.dit_backend)
         lines = [t("studio.compose.memory").format(gb=f"{need / 1024:.1f}")]
-        lines += [t("studio.compose.needs").format(name=music.model(d).info.name, gb=music.model(d).min_memory_gb)
-                  for d in self._tier.disabled]
-        if self._tier.experimental:
-            lines.append(t("studio.compose.experimental"))
-        if not self._repaint_fits(m, self._tier.dit_backend):
-            lines.append(t("studio.compose.repaint_memory"))
+        if self._sa3():
+            from thundertalk.core import sfx
+            lines.append(t("studio.compose.sa3_note"))
+            if self._pending():
+                lines.append(sfx.LICENSE_NOTE["zh" if zh else "en"])
+        else:
+            lines += [t("studio.compose.needs").format(name=music.model(d).info.name, gb=music.model(d).min_memory_gb)
+                      for d in self._tier.disabled]
+            if self._tier.experimental:
+                lines.append(t("studio.compose.experimental"))
+            if not self._repaint_fits(m, self._tier.dit_backend):
+                lines.append(t("studio.compose.repaint_memory"))
         self._needs.setText("\n".join(lines))
         self._planner.setText(t("studio.compose.planner").format(size=_gb(music.PLANNER.size_mb)))
+        self._planner.setVisible(self._tier.planner and not self._sa3())
 
         pending = self._pending()
         from thundertalk.core.runtime import size_mb
@@ -524,7 +563,7 @@ class ComposeTab(QWidget):
         if self.busy() or self._blocked:
             return
         m = music.model(self._model_id)
-        w = BackendDownloadWorker(music.with_planner(m) if self._planner_on() else m.info)
+        w = BackendDownloadWorker(music.with_planner(m) if self._planner_on() else m.info)    # SA3: m.info
         self._dl = w
         w.progress.connect(self._on_dl_progress)
         w.done.connect(lambda _r: self.toast.emit(t("studio.engine.ready"), "success"))
@@ -568,16 +607,23 @@ class ComposeTab(QWidget):
         title = style or next((ln for ln in lyrics.splitlines() if ln.strip() and not ln.strip().startswith("[")), "")
         self._check_rules()
         req = MusicRequest(
-            project_root=str(music.project_root()), model_folder=m.folder,
+            project_root=str(self._project_root(m)), model_folder=m.folder,
             job_dir=str(music.new_job_dir(title or "song")), caption=style,
             lyrics=music_lyrics.sung_lyrics(lyrics, self._lang.currentData(), self._sung.overrides), shown_lyrics=lyrics,
             instrumental=not song, vocal_language=(self._lang.currentData() or "unknown") if song else "unknown",
             duration=seconds, bpm=self._bpm.value(), steps=m.steps,
             seeds=take_seeds(self._seed.value(), int(self._takes.currentData() or 1)),
-            planner=planner, dit_backend=self._tier.dit_backend,
+            planner=planner, dit_backend="mlx" if m.engine == "sa3" else self._tier.dit_backend,
             artist_warnings=sorted(self._warnings_shown),
             estimate_s=music.estimate_take_s(m, seconds, planner))
         return req, music.ram_need_mb(m, planner, dit_backend=req.dit_backend)
+
+    @staticmethod
+    def _project_root(m):
+        if m.engine == "sa3":
+            from thundertalk.core import models
+            return models.get_models_dir()
+        return music.project_root()
 
     def _generate(self) -> None:
         if self.busy() or self._blocked or not self._ready() or not self._texts_ok():

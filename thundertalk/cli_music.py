@@ -30,7 +30,8 @@ def add_parser(sub):
     p.add_argument("--language", help="vocal language code, e.g. zh, en")
     p.add_argument("--takes", type=int, default=1)
     p.add_argument("--seed", type=int)
-    p.add_argument("--model", choices=("turbo", "xl"))
+    p.add_argument("--model", choices=("turbo", "xl", "sa3-medium", "sa3-small"),
+                   help="songs: turbo | xl (ACE-Step); instrumentals: sa3-medium (default) | sa3-small (Stable Audio 3)")
     p.add_argument("--planner", choices=("on", "off"), default="off")
     p.add_argument("--dit-backend", choices=("auto", "mlx", "mps"), default="auto")
     p.add_argument("--out-dir", help="new job directory under this root (default ~/Music/ThunderTalk)")
@@ -144,19 +145,27 @@ def cmd_compose(a, out):
     repaint = a.action == "repaint"
     reuse = a.action in ("another", "repaint")
     folder = meta.get("model") if reuse else None
-    selected = "acestep-" + a.model if a.model else (
-        next((m.info.id for m in music.MUSIC_MODELS if m.folder == folder), "") if reuse else
-        _settings().get("compose_model") or tier.recommended)
-    if selected not in tier.models:
-        raise CliError("unsupported", "This model needs more memory than this machine has")
+    wants_instrumental = a.instrumental or bool(meta and meta.get("instrumental"))
+    named = {"turbo": music.TURBO.info.id, "xl": music.XL.info.id, "sa3-medium": music.SA3_MEDIUM.info.id,
+             "sa3-small": music.SA3_SMALL.info.id}
+    selected = named[a.model] if a.model else (
+        next((m.info.id for m in music.MUSIC_MODELS + music.INSTRUMENTAL_MODELS if m.folder == folder), "") if reuse
+        else (_settings().get("compose_instrumental_model") or music.SA3_MEDIUM.info.id) if wants_instrumental
+        else _settings().get("compose_model") or tier.recommended)
     m = music.model(selected)
-    planner = a.planner == "on" and not repaint
+    sa3 = m.engine == "sa3"
+    if sa3 and not wants_instrumental:
+        raise CliError("bad_args", "Stable Audio 3 makes instrumentals; for a song with vocals use --model turbo or xl")
+    if not sa3 and selected not in tier.models:
+        raise CliError("unsupported", "This model needs more memory than this machine has")
+    planner = a.planner == "on" and not repaint and not sa3
     if planner and not tier.planner:
         raise CliError("unsupported", "The planner requires at least 24 GB memory")
     seconds = a.length if a.length is not None else int(meta["duration"]) if reuse else 30
-    if not music.MIN_SECONDS <= seconds <= tier.max_seconds:
-        raise CliError("bad_args", f"--length must be between 10 and {tier.max_seconds}")
-    if not 1 <= a.takes <= music.MAX_TAKES or total_mb < 24 * 1024 and a.takes != 1:
+    longest = m.max_seconds if sa3 else tier.max_seconds
+    if not music.MIN_SECONDS <= seconds <= longest:
+        raise CliError("bad_args", f"--length must be between 10 and {longest}")
+    if not 1 <= a.takes <= music.MAX_TAKES or (total_mb < 24 * 1024 and a.takes != 1 and not sa3):
         raise CliError("bad_args", "Use 1–5 takes (one take below 24 GB)")
     if a.bpm is not None and not 30 <= a.bpm <= 300 or a.seed is not None and not 0 <= a.seed < 2**32:
         raise CliError("bad_args", "Require BPM 30–300 and seed 0–4294967295")
@@ -199,7 +208,9 @@ def cmd_compose(a, out):
         if folder != m.folder:
             raise CliError("bad_args", "Repaint must use the original model")
     job = _job_dir(a.out_dir, style or lyrics or "song")
-    req = MusicRequest(project_root=str(music.project_root()), model_folder=m.folder, job_dir=str(job),
+    from thundertalk.core import models as _models
+    req = MusicRequest(project_root=str(_models.get_models_dir() if sa3 else music.project_root()),
+                       model_folder=m.folder, job_dir=str(job),
                        caption=style, lyrics="" if instrumental else music_lyrics.sung_lyrics(lyrics, language, overrides),
                        shown_lyrics="" if instrumental else lyrics, instrumental=instrumental,
                        vocal_language="unknown" if instrumental else language, duration=seconds,

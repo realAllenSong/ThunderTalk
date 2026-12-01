@@ -36,7 +36,7 @@ def add_parsers(sub, vo):
     mods.add_argument("id", nargs="?")
     mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx", "align", "speakers"))
     mods.add_argument("--accept-license", action="store_true",
-                      help="accept the model's licence (required for hunyuanvideo-foley and stable-audio-3-sfx)")
+                      help="accept the model's licence (required for hunyuanvideo-foley and the Stable Audio 3 models)")
     mods.add_argument("--planner", action="store_true", help="include optional music planner")
 
 
@@ -162,10 +162,12 @@ def catalog():
     for b in speech.backends():
         entries.append(dict(id=b.info.id, name=b.info.name, kind="tts", ready=b.is_ready(), compatible=True,
                             size_mb=b.info.size_mb))
-    for m in music.MUSIC_MODELS:
+    for m in music.MUSIC_MODELS + music.INSTRUMENTAL_MODELS:
         entries.append(dict(id=m.info.id, name=m.info.name, kind="music", ready=not music.missing(m, False),
-                            compatible=bool(tier and m.info.id in tier.models),
-                            size_mb=m.info.size_mb))
+                            compatible=bool(tier and (m.engine == "sa3" or m.info.id in tier.models)),
+                            size_mb=m.info.size_mb,
+                            **({"license": music.SA3_LICENSE_URL, "use": "instrumental"} if m.engine == "sa3"
+                               else {"use": "song"})))
     from thundertalk.core import foley
     entries.append(dict(id=foley.ID, name=foley.INFO.name, kind="foley", ready=foley.ready(),
                         compatible=music_process.total_memory_mb() >= 24 * 1024, size_mb=foley.INFO.size_mb,
@@ -220,6 +222,9 @@ def cmd_models(a, out):
                 models.download_model(info, progress_cb=progress(out))
         else:
             m = music.model(a.id) if kind == "music" else None
+            if m is not None and m.engine == "sa3" and not a.accept_license:
+                from thundertalk.core import sfx
+                raise CliError("license_required", sfx.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
             info = music.with_planner(m) if m and a.planner else m.info if m else speech.backend(a.id).info
             speech.download_backend(info, progress=progress(out))
         out.progress(1.0)

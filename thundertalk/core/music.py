@@ -1,4 +1,9 @@
-"""Studio ▸ Compose: ACE-Step 1.5 model catalog, hardware tiers and job folders.
+"""Studio ▸ Compose: model catalog, hardware tiers and job folders.
+
+Two engines, each for what it does best: Stable Audio 3 (Stability AI, MLX) for instrumentals,
+ACE-Step 1.5 for songs with vocals and lyrics. Side by side on four short-video beds (2026-11-30)
+the owner judged ACE-Step's instrumentals far behind; Stability's own test gives Stable Audio 3
+medium MOS 4.20 against 3.35 for ACE-Step 1.5 xl-turbo.
 
 Pure data and rules, no torch: the generation itself runs in a spawned worker
 (``core/music_worker.py``). Sizes are the repo file sizes; memory and timing figures are measured on the
@@ -57,6 +62,8 @@ class MusicModel:
     convert_bf16: bool = False  # F32 checkpoint converted once after download (decision 3)
     mps_ram_mb: Optional[int] = None  # measured no-planner MPS generation
     mps_repaint_ram_mb: Optional[int] = None
+    engine: str = "ace"         # "ace" (songs, ACE-Step) | "sa3" (instrumentals, Stable Audio 3)
+    max_seconds: int = MAX_SECONDS
 
 
 def _model(id_, name, params, blurb_en, blurb_zh, dit: Download, folder, steps, ram_mb, min_memory_gb,
@@ -87,9 +94,42 @@ TURBO = _model(
 
 MUSIC_MODELS: tuple[MusicModel, ...] = (TURBO, XL)
 
+# ── instrumentals: Stable Audio 3 (mlx-community conversions, pinned; Stability AI Community License) ──
+SA3_LICENSE_URL = "https://stability.ai/community-license-agreement"
+_SA3_FILES = ("config.json", "model.safetensors", "model.safetensors.index.json", "model_config.json",
+              "t5gemma-b-b-ul2/config.json", "t5gemma-b-b-ul2/generation_config.json",
+              "t5gemma-b-b-ul2/model.safetensors", "t5gemma-b-b-ul2/special_tokens_map.json",
+              "t5gemma-b-b-ul2/tokenizer.json", "t5gemma-b-b-ul2/tokenizer.model",
+              "t5gemma-b-b-ul2/tokenizer_config.json")
+
+
+def _sa3(id_, name, repo, revision, folder, size_mb, blurb_en, blurb_zh, ram_mb, min_memory_gb, rate,
+         max_seconds, speed) -> MusicModel:
+    info = BackendInfo(id=id_, name=name, blurb_en=blurb_en, blurb_zh=blurb_zh, languages=(),
+                       supports_presets=False, supports_clone=False, needs_gpu=True, speed=speed,
+                       downloads=(Download("hf-dir", repo, dest=folder, size_mb=size_mb, revision=revision,
+                                           allow=_SA3_FILES),),
+                       components=())
+    return MusicModel(info, folder, 8, ram_mb, min_memory_gb, rate, engine="sa3", max_seconds=max_seconds)
+
+
+SA3_MEDIUM = _sa3(
+    "stable-audio-3-medium", "Stable Audio 3 Medium", "mlx-community/stable-audio-3-medium",
+    "834efd1f09288051f1b58e05de705ca298863da8", "stable-audio-3-medium", 4610,
+    "Best instrumentals: beds, scores and loops up to about 6 minutes (Stability AI).",
+    "纯音乐效果最好：背景音乐、配乐、循环，最长约 6 分钟（Stability AI）。",
+    ram_mb=7500, min_memory_gb=16, rate=1.0, max_seconds=380, speed="music_sa3_medium")
+SA3_SMALL = _sa3(
+    "stable-audio-3-small-music", "Stable Audio 3 Small", "mlx-community/stable-audio-3-small-music",
+    "48bf34ca57d6f5a2e37282602066210dc6ff3eac", "stable-audio-3-small-music", 2270,
+    "Instrumentals in about a second, up to 2 minutes (Stability AI).",
+    "约一秒出一段纯音乐，最长 2 分钟（Stability AI）。",
+    ram_mb=3500, min_memory_gb=16, rate=0.05, max_seconds=120, speed="music_sa3_small")
+INSTRUMENTAL_MODELS: tuple[MusicModel, ...] = (SA3_MEDIUM, SA3_SMALL)
+
 
 def model(model_id: str) -> MusicModel:
-    for m in MUSIC_MODELS:
+    for m in MUSIC_MODELS + INSTRUMENTAL_MODELS:
         if m.info.id == model_id:
             return m
     raise KeyError(model_id)

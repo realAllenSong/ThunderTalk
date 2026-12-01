@@ -105,6 +105,8 @@ MODELS = {
         "zh": "170 秒歌曲：约 1 分 11 秒 · M3 Max · 启用规划",
     },
     "models.speed.unmeasured": {"en": "Speed not measured", "zh": "速度未测量"},
+    "models.speed.music_sa3_small": {"en": "30 s of music in about 1 s · M3 Max", "zh": "30 秒音乐约 1 秒生成 · M3 Max"},
+    "models.speed.music_sa3_medium": {"en": "30 s of music in about 30 s · M3 Max", "zh": "30 秒音乐约 30 秒生成 · M3 Max"},
     "models.speed.qwen_mlx": {
         "en": "~11× real time · M3 Max",
         "zh": "约 11 倍实时速度 · M3 Max",

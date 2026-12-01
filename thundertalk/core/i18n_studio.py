@@ -70,6 +70,10 @@ STUDIO: dict[str, dict[str, str]] = {
     },
     "studio.label_speakers": {"en": "Label speakers", "zh": "标注说话人"},
     "studio.word_times": {"en": "Word timing", "zh": "逐字时间"},
+    "studio.compose.sa3_note": {
+        "en": "Instrumentals use Stable Audio 3; songs with vocals and lyrics use ACE-Step. Powered by Stability AI.",
+        "zh": "纯音乐用 Stable Audio 3，带人声和歌词的歌曲用 ACE-Step。Powered by Stability AI。",
+    },
     "studio.speakers.tip": {
         "en": "Label who spoke. MOSS does it itself; any other model gets speaker turns from Nemotron diarization "
               "(with Word timing, a turn splits at the right word).",
