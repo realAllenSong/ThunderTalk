@@ -28,6 +28,8 @@ ones, `--quick` one voice per engine. Heavy work always goes through the shared 
 | sfx | `core/sfx*`, `moss_sfx`, `stable_audio*` | both engines | peak −1 dBFS, no clipping |
 | foley | `core/foley*` | an 8 s clip, Fast and Standard | video + audio streams written |
 | compose | `core/music*`, Studio ▸ Compose | a 20 s instrumental | written, not clipped |
+| timing | `core/align*`, `cli_align`, `core/speakers*`, `nemotron_diarization`, `core/transcribe*` | `transcribe --word-times` on a reference clip; `align` with its reference text; `--speakers` on two Kokoro voices joined, and on one voice | words ordered; ≥ 2 cues; exactly 2 speakers, and none for one voice |
+| dialogue | `core/dialogue*`, `cli_dialogue`, Studio ▸ Speak ▸ Dialogue | a two-speaker Chinese script with subtitles (skipped as "unsupported" below 32 GB) | written, not clipped, both names in the subtitles, read back ≤ 15 % |
 | mcp | `thundertalk/mcp` | a real MCP client: tool list, status, speak, transcribe, sound effect, batch | no error |
 | memory | `core/priority*`, `memory*`, `idle*` | pulls in transcribe, speak, compose | as above |
 | ui | `thundertalk/ui` | click-through (real Qt events), stylesheet, Sound and Studio tests | pass |

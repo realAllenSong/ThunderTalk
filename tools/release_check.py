@@ -46,6 +46,9 @@ AREAS = {
     "sfx": ["thundertalk/core/sfx", "thundertalk/core/moss_sfx", "thundertalk/core/stable_audio", "thundertalk/cli_sfx"],
     "foley": ["thundertalk/core/foley", "thundertalk/cli_foley"],
     "compose": ["thundertalk/core/music", "thundertalk/cli_music", "thundertalk/ui/studio/compose"],
+    "timing": ["thundertalk/core/align", "thundertalk/cli_align", "thundertalk/core/speakers",
+               "thundertalk/core/nemotron_diarization", "thundertalk/core/transcribe"],
+    "dialogue": ["thundertalk/core/dialogue", "thundertalk/cli_dialogue", "thundertalk/ui/studio/dialogue"],
     "mcp": ["thundertalk/mcp"],
     "memory": ["thundertalk/core/priority", "thundertalk/core/memory", "thundertalk/core/idle"],
     "ui": ["thundertalk/ui"],
@@ -322,6 +325,70 @@ def area_compose(app: str, r: Report, out: Path, a) -> None:
         r.sound(str(f), "compose", 1.0)
 
 
+def area_timing(app: str, r: Report, out: Path, a) -> None:
+    """Word times on a reference clip, speakers on two voices joined, `align` on its own."""
+    import numpy as np
+    import soundfile as sf
+    man = json.loads((CORPUS / "clean.json").read_text("utf-8")) if (CORPUS / "clean.json").exists() else []
+    clip = next((c for c in man if c["dataset"] == "fleurs-zh"), None)
+    if clip is None:
+        r.add("timing", "reference clip", False, f"corpus missing: {CORPUS}")
+        return
+    src = str(CORPUS / clip["path"])
+    res = cli(app, "transcribe", src, "--word-times", "--out", str(out / "words.json"), timeout=1800)
+    words = json.loads((out / "words.json").read_text("utf-8")).get("words", []) if (out / "words.json").exists() else []
+    mono = all(w["start"] <= w["end"] for w in words) and all(a_["start"] <= b_["start"] for a_, b_ in zip(words, words[1:]))
+    r.add("timing", "transcribe --word-times", ok_result(res) and len(words) >= 5 and mono,
+          f"{len(words)} words, ordered {mono}" if words else str(res.get("error"))[:160])
+    res = cli(app, "align", src, "--text", clip["reference"], "--out", str(out / "align.srt"), timeout=1800)
+    srt = (out / "align.srt").read_text("utf-8") if (out / "align.srt").exists() else ""
+    r.add("timing", "align reference text", ok_result(res) and srt.count("-->") >= 2,
+          f"{srt.count('-->')} cues" if srt else str(res.get("error"))[:160])
+    # two clearly different voices, one after the other
+    parts = []
+    for vid, text in (("kokoro:3", "今天我们来聊一聊本地语音模型，它们不需要联网，也不用上传录音。"),
+                      ("kokoro:0", "Thanks for having me. Honestly, the biggest win for me is privacy, and speed is a bonus.")):
+        f = out / f"spk-{vid.split(':')[1]}.wav"
+        cli(app, "speak", "--engine", "kokoro", "--voice", vid, "--text", text, "--out", str(f), "--no-check")
+        if f.exists():
+            x, sr = sf.read(str(f), dtype="float32")
+            parts.append((x, sr))
+    if len(parts) == 2 and parts[0][1] == parts[1][1]:
+        sr = parts[0][1]
+        both = np.concatenate([parts[0][0], np.zeros(int(0.6 * sr), np.float32), parts[1][0]] * 2)
+        sf.write(str(out / "two-voices.wav"), both, sr)
+        res = cli(app, "transcribe", str(out / "two-voices.wav"), "--speakers", "--out", str(out / "two-voices.json"))
+        d = json.loads((out / "two-voices.json").read_text("utf-8")) if (out / "two-voices.json").exists() else {}
+        spk = {s_.get("speaker") for s_ in d.get("segments", []) if s_.get("speaker")}
+        r.add("timing", "speaker labels, two voices", ok_result(res) and len(spk) == 2, f"speakers {sorted(spk)}")
+        res = cli(app, "transcribe", str(out / f"spk-3.wav"), "--speakers", "--out", str(out / "one-voice.json"))
+        d = json.loads((out / "one-voice.json").read_text("utf-8")) if (out / "one-voice.json").exists() else {}
+        spk = {s_.get("speaker") for s_ in d.get("segments", []) if s_.get("speaker")}
+        r.add("timing", "one voice gets no labels", ok_result(res) and not spk, f"speakers {sorted(spk)}")
+    else:
+        r.add("timing", "speaker labels, two voices", False, "could not make the two-voice clip with Kokoro")
+
+
+def area_dialogue(app: str, r: Report, out: Path, a) -> None:
+    res = cli(app, "dialogue", "--text", "主持人：欢迎收听本期节目，今天我们聊聊本地语音模型。\n嘉宾：谢谢邀请，我觉得最大的好处是隐私。",
+              "--voice", "主持人=warm-female-zh", "--voice", "嘉宾=calm-male-zh", "--out", str(out / "dialogue.wav"),
+              "--subtitles", str(out / "dialogue.srt"), timeout=1800)
+    if res.get("code") == "unsupported":
+        r.add("dialogue", "offered only on 32 GB Macs", True, "unsupported here, as expected")
+        return
+    f = out / "dialogue.wav"
+    s = audio_stats(str(f)) if f.exists() else {}
+    srt = (out / "dialogue.srt").read_text("utf-8") if (out / "dialogue.srt").exists() else ""
+    r.add("dialogue", "two speakers spoken", ok_result(res) and s.get("seconds", 0) > 4 and s.get("clip_pct", 1) < 0.1,
+          f"{s.get('seconds')} s, peak {res.get('peak_memory_gb')} GB" if s else str(res.get("error"))[:160])
+    r.add("dialogue", "subtitles name the speakers", "主持人" in srt and "嘉宾" in srt, f"{srt.count('-->')} cues")
+    if f.exists():
+        hyp = read_back(app, [str(f)], out / "readback").get(str(f), "")
+        err = error_rate("欢迎收听本期节目，今天我们聊聊本地语音模型。谢谢邀请，我觉得最大的好处是隐私。", hyp, "zh")
+        r.add("dialogue", "read back", err <= 0.15, f"error {err:.1%}")
+        r.sound(str(f), "dialogue", err)
+
+
 def area_mcp(app: str, r: Report, out: Path, a) -> None:
     import asyncio
 
@@ -370,7 +437,8 @@ def area_memory(app: str, r: Report, out: Path, a) -> None:
 
 
 RUN = {"core": area_core, "transcribe": area_transcribe, "speak": area_speak, "fx": area_fx, "sfx": area_sfx,
-       "foley": area_foley, "compose": area_compose, "mcp": area_mcp, "memory": area_memory, "ui": area_ui,
+       "foley": area_foley, "compose": area_compose, "timing": area_timing, "dialogue": area_dialogue,
+       "mcp": area_mcp, "memory": area_memory, "ui": area_ui,
        "unit": area_unit}
 
 
