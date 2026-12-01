@@ -322,13 +322,14 @@ class Attention(nn.Module):
         """
         bsz, seqlen, _ = x.shape
 
+        q_size = self.n_head * self.head_dim
         kv_size = self.n_local_heads * self.head_dim
 
         # Project to q, k, v
         qkv = self.wqkv(x)
-        q = qkv[:, :, :kv_size]
-        k = qkv[:, :, kv_size:2*kv_size]
-        v = qkv[:, :, 2*kv_size:]
+        q = qkv[:, :, :q_size]
+        k = qkv[:, :, q_size:q_size+kv_size]
+        v = qkv[:, :, q_size+kv_size:]
 
         # Reshape
         q = q.reshape(bsz, seqlen, self.n_head, self.head_dim)
@@ -351,13 +352,13 @@ class Attention(nn.Module):
 
         # Scaled dot-product attention
         scale = 1.0 / math.sqrt(self.head_dim)
-        scores = (q @ k.transpose(0, 1, 3, 2)) * scale
-
+        # Rotary frequencies promote Q/K to fp32. Keep that precision (and
+        # the original matmul promotion of V), while avoiding materialized
+        # [batch, heads, time, time] scores/probabilities for every Euler step.
+        v = v.astype(q.dtype)
         if mask is not None:
-            scores = scores + mask
-
-        attn = mx.softmax(scores, axis=-1)
-        y = attn @ v
+            mask = mask.astype(q.dtype)
+        y = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
 
         # Reshape back
         y = y.transpose(0, 2, 1, 3).reshape(bsz, seqlen, -1)
@@ -673,7 +674,7 @@ class DiT(nn.Module):
         # Full attention mask (all visible)
         x_mask = _sequence_mask(x_lens + self.style_as_token + self.time_as_token, seq_len)
         x_mask = x_mask[:, None, None, :]  # (batch, 1, 1, seq_len)
-        x_mask = x_mask * mx.ones((1, 1, seq_len, 1))  # (batch, 1, seq_len, seq_len)
+        # Broadcast the key mask across queries; no quadratic allocation.
         # Convert to attention mask (0 for attend, -inf for mask)
         attn_mask = mx.where(x_mask > 0, 0.0, float('-inf'))
 

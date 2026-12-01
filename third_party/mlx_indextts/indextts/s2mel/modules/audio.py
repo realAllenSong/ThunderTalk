@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 import torch.utils.data
-from mlx_indextts._librosa_free import _mel_filters as librosa_mel_fn
+from mlx_indextts._librosa_free import mel_filters_np as librosa_mel_fn
 from scipy.io.wavfile import read
 
 MAX_WAV_VALUE = 32768.0

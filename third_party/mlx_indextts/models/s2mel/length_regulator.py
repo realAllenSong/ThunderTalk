@@ -157,17 +157,13 @@ class GroupNorm(nn.Module):
         """
         batch, channels, length = x.shape
         output_dtype = x.dtype
+        # GroupNorm reduces across channels and time. On long fp16 sequences
+        # these reductions can overflow/lose precision even with small finite
+        # inputs. Match PyTorch mixed-precision normalization with fp32 stats.
+        x = x.astype(mx.float32)
 
         # Reshape for group norm: (batch, groups, channels_per_group, length)
-        # Match PyTorch GroupNorm's higher-precision accumulation for half
-        # inputs. Reducing directly in float16 can flatten time-varying speaker
-        # conditioning and make S2Mel emit stationary noise.
-        x = x.astype(mx.float32).reshape(
-            batch,
-            self.num_groups,
-            channels // self.num_groups,
-            length,
-        )
+        x = x.reshape(batch, self.num_groups, channels // self.num_groups, length)
 
         # Compute mean and variance over (channels_per_group, length)
         mean = x.mean(axis=(2, 3), keepdims=True)
@@ -180,8 +176,7 @@ class GroupNorm(nn.Module):
         x = x.reshape(batch, channels, length)
 
         # Apply affine transformation
-        x = x * self.weight.astype(mx.float32)[None, :, None]
-        x = x + self.bias.astype(mx.float32)[None, :, None]
+        x = x * self.weight.astype(mx.float32)[None, :, None] + self.bias.astype(mx.float32)[None, :, None]
 
         return x.astype(output_dtype)
 

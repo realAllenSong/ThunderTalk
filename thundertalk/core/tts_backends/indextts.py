@@ -5,8 +5,9 @@ built-in voices are the shared preset clips (``presets.py``); "My voices" are
 the user's own recordings.
 
 Mac notes (see third_party/README.md): the official PyTorch build is slow and
-memory-hungry on MPS, so this uses the MLX port with the fp32 GroupNorm fix,
-8-bit weights (1.7 GB) and the official 120-token text segmentation.
+memory-hungry on MPS, so this uses the MLX port (indextts-mlx) with 8-bit weights and
+the official 120-token text segmentation. Everything, the reference-voice front end
+included, runs on MLX from one 2.4 GB folder: no PyTorch.
 """
 
 from __future__ import annotations
@@ -25,23 +26,16 @@ from thundertalk.core.mlx_runtime import chunked, preemptible, replaced, seriali
 from thundertalk.core.tts_backends.base import BackendInfo, BackendVoice, Download, TtsBackend
 from thundertalk.core.tts_backends.presets import load_presets
 
-REPO = "vanch007/mlx-indextts2-2.5-8bit"
-W2V_REPO = "facebook/w2v-bert-2.0"          # semantic front-end, fetched by the port via transformers
+REPO = "Oulasong/IndexTTS-2.5-MLX"           # one folder: weights, native front end, W2V-BERT (indextts-mlx)
+REVISION = "39d927dff09c782f049fdf06b4b9789c7102417d"
 SR = 22050
 _LANG = {"chinese": "zh", "english": "en", "japanese": "ja", "spanish": "es", "arabic": "ar"}
-# Everything the vendored port reads at load time. The generic MLX download
-# filter (json/safetensors/txt/model) used to skip the yaml, .pt and tiktoken
-# files, so fresh installs never became ready.
+# Everything the port reads at load time (no .pt files: the native front end reads safetensors).
 _NEEDED = ("config.yaml", "gpt.safetensors", "s2mel.safetensors", "bigvgan.safetensors",
-           "codec.safetensors", "model_manifest.json", "wav2vec2bert_stats.pt",
-           "feat1.pt", "feat2.pt", "multilingual_zh_ja_yue_char_del.tiktoken")
-_EXTRA_FILES = ("*.yaml", "*.pt", "*.tiktoken")
-_W2V_NEEDED = ("config.json", "preprocessor_config.json", "model.safetensors")
-# Torch-free reference conditioning (W2V-BERT + CAMPPlus on MLX, from blossomstack/mlx-indextts):
-# these two converted files live in ~/.thundertalk/models/indextts-native; with them IndexTTS needs no
-# PyTorch component. Without them the port falls back to its PyTorch front end.
-NATIVE_DIR = "indextts-native"
-NATIVE_FILES = ("campplus.safetensors", "reference-stats.safetensors")
+           "codec.safetensors", "model_manifest.json", "multilingual_zh_ja_yue_char_del.tiktoken",
+           "campplus.safetensors", "reference-stats.safetensors",
+           "w2v-bert/config.json", "w2v-bert/model.safetensors")
+_EXTRA_FILES = ("*.yaml", "*.tiktoken", "w2v-bert/*", "LICENSE", "licenses/*")
 
 
 def _third_party() -> Path:
@@ -65,9 +59,9 @@ class IndexTTSBackend(TtsBackend):
         supports_presets=True,
         supports_clone=True,
         needs_gpu=True,
-        downloads=(Download(kind="hf", source=REPO, size_mb=1720, allow=_EXTRA_FILES, required=_NEEDED),
-                   Download(kind="hf", source=W2V_REPO, size_mb=2320, required=_W2V_NEEDED)),
-        components=("torch",),
+        downloads=(Download(kind="hf", source=REPO, size_mb=2450, revision=REVISION, allow=_EXTRA_FILES,
+                            required=_NEEDED),),
+        components=(),
     )
     sample_rate = SR
 
@@ -82,38 +76,9 @@ class IndexTTSBackend(TtsBackend):
         from thundertalk.core.models import hf_snapshot_dir
         return hf_snapshot_dir(self.repo)
 
-    @staticmethod
-    def native_dir() -> Path:
-        from thundertalk.core.models import get_models_dir
-        return get_models_dir() / NATIVE_DIR
-
-    def native(self) -> bool:
-        """The MLX reference front end is available (no PyTorch needed)."""
-        return all((self.native_dir() / f).is_file() for f in NATIVE_FILES)
-
-    def _model_dir(self) -> Path:
-        """The weights folder the port reads. Native: the snapshot's files linked beside the two
-        converted ones (the Hugging Face cache stays untouched)."""
-        snap = self._snapshot()
-        if not self.native():
-            return snap
-        d = self.native_dir() / "model"
-        d.mkdir(parents=True, exist_ok=True)
-        for f in list(snap.iterdir()) + [self.native_dir() / n for n in NATIVE_FILES]:
-            link = d / f.name
-            target = f.resolve()
-            if link.is_symlink() and link.resolve() != target:
-                link.unlink()
-            if not link.exists():
-                link.symlink_to(target)
-        return d
-
     def is_ready(self) -> bool:
-        from thundertalk.core.models import hf_snapshot_dir
-        snap, w2v = self._snapshot(), hf_snapshot_dir(W2V_REPO)
-        from thundertalk.core.runtime import needed
-        return bool((self.native() or not needed()) and snap and all((snap / f).exists() for f in _NEEDED)
-                    and w2v and all((w2v / f).exists() for f in _W2V_NEEDED))
+        snap = self._snapshot()
+        return bool(snap and all((snap / f).exists() for f in _NEEDED))
 
     def voices(self) -> list[BackendVoice]:
         return [BackendVoice(id=f"indextts:{p.slug}", name=p.name, language=p.language, gender=p.gender,
@@ -126,22 +91,16 @@ class IndexTTSBackend(TtsBackend):
         from thundertalk.core.tts import TtsModelMissing
         if not self.is_ready():
             raise TtsModelMissing(self.repo)
-        if not self.native():
-            from thundertalk.core.runtime import require
-            require()                                       # the PyTorch front end
         tp = str(_third_party())
         if tp not in sys.path:
             sys.path.insert(0, tp)
-        import os
-        from thundertalk.core.models import hf_snapshot_dir
-        # Point the port at the cached encoder so it never reaches the network.
-        os.environ.setdefault("INDEXTTS_W2V_BERT_DIR", str(hf_snapshot_dir(W2V_REPO)))
-        from mlx_indextts.generate_v25 import IndexTTSv25      # torch & co: CPU work, outside GPU_LOCK
+        from mlx_indextts.generate_v25 import IndexTTSv25      # imports are CPU work: outside GPU_LOCK
         with self._lock, GPU_LOCK:
             if self._model is None:
-                self._model = IndexTTSv25(model_dir=str(self._model_dir()), quantize_bits=8,
-                                          reference_backend="mlx" if self.native() else "torch",
-                                          vocoder_backend="reference")
+                # W2V-BERT and CAMPPlus come from the same folder (w2v-bert/, *.safetensors): no network,
+                # no PyTorch.
+                self._model = IndexTTSv25(model_dir=str(self._snapshot()), quantize_bits=8,
+                                          reference_backend="mlx", vocoder_backend="reference")
 
     @serialized_mlx
     def unload(self) -> None:
@@ -185,9 +144,6 @@ class IndexTTSBackend(TtsBackend):
         ref = self._reference_path(voice)
         self.load()
         m = self._model
-        if getattr(m, "reference_backend", "torch") == "torch" and hasattr(m, "_ensure_pytorch_modules"):
-            with GPU_LOCK:
-                m._ensure_pytorch_modules()
         if hasattr(m, "_process_reference_audio"):
             with GPU_LOCK:
                 m._process_reference_audio(str(ref))

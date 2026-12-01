@@ -10,6 +10,8 @@ Architecture:
 - MLX: GPT v2, S2Mel (CFM), BigVGAN v2, vq2emb
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import time
@@ -19,9 +21,8 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-# PyTorch imports (for preprocessing only)
-import torch
-import torchaudio
+# Optional reference backend; never imported by native MLX inference.
+from mlx_indextts.optional_torch import torch, torchaudio, torch_no_grad
 from mlx_indextts._librosa_free import _load_audio
 
 import mlx.core as mx
@@ -312,7 +313,6 @@ class IndexTTSv2:
         Called lazily when processing .wav files (not needed for .npz).
         """
         from mlx_indextts.indextts.utils.maskgct_utils import build_semantic_model, get_w2v_bert_source
-        from mlx_indextts.indextts.s2mel.modules.campplus.DTDNN import CAMPPlus as CAMPPlusModel
         from transformers import AutoFeatureExtractor
 
         # Find w2v stats file
@@ -332,18 +332,29 @@ class IndexTTSv2:
         self.semantic_std = self.semantic_std.to(self.device)
         self.extract_features = AutoFeatureExtractor.from_pretrained(get_w2v_bert_source())
 
-        # CAMPPlus
+        self._init_campplus()
+
+    def _init_campplus(self):
+        from mlx_indextts.indextts.s2mel.modules.campplus.DTDNN import CAMPPlus as CAMPPlusModel
+
         print("Loading CAMPPlus...")
         try:
             from huggingface_hub import hf_hub_download
-            campplus_path = hf_hub_download("funasr/campplus", filename="campplus_cn_common.bin")
+            campplus_path = hf_hub_download(
+                "funasr/campplus", filename="campplus_cn_common.bin",
+                revision="e4b6ede7ce16997aff4ae69fbca1f0175e2afede",
+            )
             self.campplus = CAMPPlusModel(feat_dim=80, embedding_size=192)
-            state_dict = torch.load(campplus_path, map_location=self.device)
+            state_dict = torch.load(campplus_path, map_location=self.device, weights_only=True)
             self.campplus.load_state_dict(state_dict)
             print(f"  CAMPPlus weights restored from: {campplus_path}")
         except Exception as e:
-            print(f"Warning: Failed to load CAMPPlus weights: {e}")
-            self.campplus = CAMPPlusModel(feat_dim=80, embedding_size=192)
+            self.campplus = None
+            raise RuntimeError(
+                "Cannot load pretrained CAMPPlus speaker weights. "
+                "Restore access to funasr/campplus or use a validated speaker cache; "
+                "random speaker embeddings cannot be used for voice cloning."
+            ) from e
         self.campplus = self.campplus.to(self.device)
         self.campplus.eval()
 
@@ -449,7 +460,7 @@ class IndexTTSv2:
 
     def _init_mel_config(self):
         """Initialize mel spectrogram function using PyTorch (matching index-tts)."""
-        from mlx_indextts._librosa_free import _mel_filters as librosa_mel_fn
+        from mlx_indextts._librosa_free import mel_filters_np as librosa_mel_fn
 
         n_fft = self.cfg.s2mel.preprocess_params.spect_params.n_fft
         win_length = self.cfg.s2mel.preprocess_params.spect_params.win_length
@@ -522,7 +533,7 @@ class IndexTTSv2:
 
         self.mel_fn = mel_spectrogram
 
-    @torch.no_grad()
+    @torch_no_grad
     def _get_semantic_embedding(self, audio_16k: torch.Tensor) -> torch.Tensor:
         """Extract semantic embedding using W2V-BERT."""
         inputs = self.extract_features(audio_16k, sampling_rate=16000, return_tensors="pt")
@@ -606,7 +617,7 @@ class IndexTTSv2:
             prompt_condition=ref_data['prompt_condition'].cpu().numpy(),
         )
 
-    @torch.no_grad()
+    @torch_no_grad
     def _process_reference_audio(self, audio_path: str):
         """Process reference audio to get all conditioning.
 

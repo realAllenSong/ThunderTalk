@@ -15,7 +15,7 @@ from thundertalk.core.tts_backends.presets import load_presets, presets_dir
 def test_info_and_downloads():
     b = ix.IndexTTSBackend()
     assert b.info.id == "indextts" and b.info.supports_clone and b.info.needs_gpu
-    assert {d.source for d in b.info.downloads} == {ix.REPO, ix.W2V_REPO}
+    assert [d.source for d in b.info.downloads] == [ix.REPO] and b.info.components == ()
     assert b.sample_rate == 22050
 
 

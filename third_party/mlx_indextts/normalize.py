@@ -218,7 +218,8 @@ class TextNormalizer:
     TECH_TERM_PATTERN = r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+"
 
     # English contraction pattern
-    ENGLISH_CONTRACTION_PATTERN = r"(what|where|who|which|how|t?here|it|s?he|that|this)'s"
+    # Match whole contractions, never suffixes of possessive names (Rabbit's).
+    ENGLISH_CONTRACTION_PATTERN = r"\b(what|where|who|which|how|t?here|it|s?he|that|this)'s\b"
 
     def __init__(self, enable_glossary: bool = False):
         self.zh_normalizer = None

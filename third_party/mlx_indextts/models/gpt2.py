@@ -60,18 +60,19 @@ class GPT2Attention(nn.Module):
         k = k.reshape(batch_size, -1, self.num_heads, self.head_dim).transpose(0, 2, 1, 3)
         v = v.reshape(batch_size, -1, self.num_heads, self.head_dim).transpose(0, 2, 1, 3)
 
-        # Attention scores
-        scores = mx.matmul(q, k.transpose(0, 1, 3, 2)) * self.scale
-
-        # Apply mask
-        if mask is not None:
-            scores = scores + mask
-
-        # Softmax
-        attn = mx.softmax(scores, axis=-1)
-
-        # Apply to values
-        out = mx.matmul(attn, v)
+        # Metal's fused attention avoids materializing the quadratic score and
+        # probability matrices during reference/text prefill. Keep the additive
+        # padding/causal mask and existing cache layout unchanged.
+        if mask is not None and mask.dtype != mx.bool_:
+            # SDPA requires a mask compatible with Q's dtype. Do not turn the
+            # finite -1e9 padding sentinel into -inf in fp16: left-padded rows
+            # may mask every key, and must remain finite as in the old path.
+            mask = mx.where(
+                mx.isfinite(mask), mx.maximum(mask, mx.finfo(q.dtype).min), mask
+            ).astype(q.dtype)
+        out = mx.fast.scaled_dot_product_attention(
+            q, k, v, scale=self.scale, mask=mask
+        )
 
         # Reshape back
         out = out.transpose(0, 2, 1, 3).reshape(batch_size, -1, self.dim)

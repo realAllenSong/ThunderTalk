@@ -120,7 +120,7 @@ class IndexTTSv25(IndexTTSv2):
         qwen_model_path: str = DEFAULT_QWEN_EMOTION_MODEL,
         use_gpt_latent: bool = False,
         campplus_backend: str = "torch",
-        reference_backend: str = "torch",
+        reference_backend: str = "auto",
         vocoder_backend: str = "metal",
     ) -> None:
         if memory_limit_gb is None:
@@ -130,8 +130,14 @@ class IndexTTSv25(IndexTTSv2):
         if vocoder_backend not in {"reference", "metal"}:
             raise ValueError("vocoder_backend must be reference or metal")
         self.vocoder_backend = vocoder_backend
+        if reference_backend == "auto":
+            # Native MLX whenever the converted reference assets ship with the weights (no PyTorch);
+            # the PyTorch reference path otherwise.
+            native = all((Path(model_dir) / f).is_file()
+                         for f in ("campplus.safetensors", "reference-stats.safetensors"))
+            reference_backend = "mlx" if native else "torch"
         if reference_backend not in {"torch", "mlx"}:
-            raise ValueError("reference_backend must be torch or mlx")
+            raise ValueError("reference_backend must be auto, torch or mlx")
         self.reference_backend = reference_backend
         if reference_backend == "torch":
             configure_torch_threads()
@@ -220,7 +226,7 @@ class IndexTTSv25(IndexTTSv2):
             from mlx_indextts.audio_native import resample, fbank, seamless_features, mel_spectrogram
             from mlx_indextts.models.w2v_bert import W2VBert
             if not self._preprocessing_initialized:
-                source = os.environ.get("INDEXTTS_W2V_BERT_DIR", str(self.model_dir.parent / "facebook-w2v-bert-2.0"))
+                source = os.environ.get("INDEXTTS_W2V_BERT_DIR") or str(self._w2v_dir())
                 self.semantic_model = W2VBert(source)
                 stats = mx.load(str(self.model_dir / "reference-stats.safetensors"))
                 self.semantic_mean, self.semantic_std = stats["mean"], stats["std"]
@@ -325,6 +331,12 @@ class IndexTTSv25(IndexTTSv2):
         style = self.campplus(mx.array(fbank.detach().cpu().numpy()[None, ...]))
         _require_finite(style, "MLX CAMPPlus speaker embedding")
         return torch.from_numpy(np.array(style)).to(self.device)
+
+    def _w2v_dir(self) -> Path:
+        """W2V-BERT inside the model folder (the single-download layout: ``w2v-bert/``), else the
+        upstream layout beside it (``../facebook-w2v-bert-2.0``)."""
+        inside = self.model_dir / "w2v-bert"
+        return inside if (inside / "model.safetensors").is_file() else self.model_dir.parent / "facebook-w2v-bert-2.0"
 
     def _ensure_pytorch_modules(self) -> None:
         if self._preprocessing_initialized:

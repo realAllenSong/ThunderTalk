@@ -71,7 +71,7 @@ def test_components_install_before_files(isolated_home, monkeypatch):
     monkeypatch.setattr(models, "_hf_snapshot", lambda *a: seen.append("files"))
     speech.download_backend(_info(ACE, components=("torch",)))
     assert seen == ["torch", "files"]
-    assert speech.backend("indextts").info.components == ("torch",)
+    assert speech.backend("indextts").info.components == ()          # IndexTTS runs without PyTorch now
 
 
 def test_unknown_component_rejected(isolated_home):

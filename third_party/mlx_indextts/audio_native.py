@@ -66,7 +66,7 @@ def seamless_features(audio):
 
 
 def mel_spectrogram(audio,*,sr=22050,n_fft=1024,hop_length=256,win_length=1024,n_mels=80,fmin=0,fmax=None):
-    from mlx_indextts._librosa_free import mel_filters_np as mel   # ThunderTalk: no librosa, no torch
+    from mlx_indextts._librosa_free import mel_filters_np as mel   # numpy; no librosa/numba
     pad=(n_fft-hop_length)//2
     if len(audio)<=pad:raise ValueError('Reference too short for reflect padding')
     x=mx.concatenate((audio[1:pad+1][::-1],audio,audio[-pad-1:-1][::-1]))

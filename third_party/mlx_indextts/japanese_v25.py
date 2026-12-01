@@ -25,7 +25,7 @@ class JapaneseG2PProcessor:
             raise ValueError("g2p_ratio must be between 0 and 1")
         self.g2p_ratio = g2p_ratio
         self.random = random_generator or random
-        self._tagger = tagger          # ThunderTalk: created on first Japanese text, not at start-up
+        self._tagger = tagger          # created on first Japanese text, not at start-up
 
     @property
     def tagger(self):
@@ -39,8 +39,8 @@ class JapaneseG2PProcessor:
             import fugashi
         except ImportError as exc:
             raise RuntimeError(
-                "Japanese text needs the optional 'fugashi' and 'unidic-lite' packages, "
-                "which this build of ThunderTalk does not include"
+                "Japanese text needs the optional fugashi and unidic-lite packages: "
+                "pip install 'indextts-mlx[japanese]'"
             ) from exc
         return fugashi.Tagger()
 

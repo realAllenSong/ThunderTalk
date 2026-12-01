@@ -1,4 +1,5 @@
-"""IndexTTS downloads every file its port reads, and repairs partial snapshots."""
+"""IndexTTS downloads every file its port reads (one pinned folder, no PyTorch), and repairs partial
+snapshots."""
 from pathlib import Path
 
 from thundertalk.core import models, speech
@@ -9,17 +10,20 @@ def _snapshot(root: Path, files) -> Path:
     snap = root / "snap"
     snap.mkdir(parents=True, exist_ok=True)
     for f in files:
+        (snap / f).parent.mkdir(parents=True, exist_ok=True)
         (snap / f).write_bytes(b"x")
     return snap
 
 
 def test_required_files_cover_what_the_port_loads():
     needed = set(indextts._NEEDED)
-    assert {"config.yaml", "wav2vec2bert_stats.pt", "feat1.pt", "feat2.pt",
+    assert {"config.yaml", "campplus.safetensors", "reference-stats.safetensors", "w2v-bert/model.safetensors",
             "multilingual_zh_ja_yue_char_del.tiktoken"} <= needed
-    main, w2v = indextts.IndexTTSBackend.info.downloads
-    assert main.required == indextts._NEEDED and w2v.required == indextts._W2V_NEEDED
-    assert {"*.yaml", "*.pt", "*.tiktoken"} <= set(main.allow)
+    assert not any(f.endswith(".pt") for f in needed)                    # nothing needs PyTorch to read
+    (main,) = indextts.IndexTTSBackend.info.downloads
+    assert main.source == indextts.REPO and main.revision == indextts.REVISION and main.required == indextts._NEEDED
+    assert {"*.yaml", "*.tiktoken", "w2v-bert/*"} <= set(main.allow)
+    assert indextts.IndexTTSBackend.info.components == ()
 
 
 def test_partial_snapshot_is_not_complete_and_is_refetched(monkeypatch, tmp_path):
@@ -34,7 +38,7 @@ def test_partial_snapshot_is_not_complete_and_is_refetched(monkeypatch, tmp_path
                         lambda repo, local, allow, ignore, cb, cancel: fetched.append(allow))
     models.download_repo(main.source, lambda r: models.hf_snapshot_has(r, main.required), None, None,
                          allow=(*models._MLX_ALLOW, *main.allow))
-    assert fetched and {"*.yaml", "*.pt", "*.tiktoken", "*.json"} <= set(fetched[0])
+    assert fetched and {"*.yaml", "w2v-bert/*", "*.tiktoken", "*.json"} <= set(fetched[0])
     _snapshot(tmp_path, indextts._NEEDED)
     assert speech.download_ready(main)
 
@@ -48,26 +52,32 @@ def test_other_hf_backends_keep_the_generic_filter(monkeypatch):
     assert fetched == [models._MLX_ALLOW]
 
 
-def test_native_front_end_needs_no_torch_and_links_a_model_dir(monkeypatch, tmp_path):
-    """With the two converted files IndexTTS is ready without the PyTorch component, and the port
-    reads a folder of links (snapshot files + converted files), never a modified cache."""
-    from thundertalk.core import runtime
+def test_ready_from_the_one_folder_without_the_torch_component(monkeypatch, tmp_path):
+    """Everything comes from the pinned folder; the port reads it directly (MLX front end)."""
     snap = _snapshot(tmp_path, indextts._NEEDED)
-    w2v = _snapshot(tmp_path / "w2v", indextts._W2V_NEEDED)
-    monkeypatch.setattr(models, "hf_snapshot_dir", lambda repo: w2v if repo == indextts.W2V_REPO else snap)
-    monkeypatch.setattr(models, "get_models_dir", lambda: tmp_path / "models")
-    monkeypatch.setattr(runtime, "needed", lambda *a: True)                  # PyTorch component missing
+    monkeypatch.setattr(models, "hf_snapshot_dir", lambda repo: snap)
     b = indextts.IndexTTSBackend()
-    assert not b.native() and not b.is_ready()
-    native = tmp_path / "models" / indextts.NATIVE_DIR
-    native.mkdir(parents=True)
-    for f in indextts.NATIVE_FILES:
-        (native / f).write_bytes(b"y")
-    assert b.native() and b.is_ready()
-    d = b._model_dir()
-    names = {p.name for p in d.iterdir()}
-    assert set(indextts._NEEDED) | set(indextts.NATIVE_FILES) <= names
-    assert all((d / n).is_symlink() for n in names) and (d / "feat1.pt").resolve() == (snap / "feat1.pt").resolve()
+    assert b.is_ready()
+    (snap / "w2v-bert" / "model.safetensors").unlink()
+    assert not b.is_ready()
+
+
+def test_load_uses_the_native_front_end(monkeypatch, tmp_path):
+    import sys
+    import types
+    seen = {}
+
+    class Fake:
+        def __init__(self, **kw):
+            seen.update(kw)
+    mod = types.ModuleType("mlx_indextts.generate_v25")
+    mod.IndexTTSv25 = Fake
+    monkeypatch.setitem(sys.modules, "mlx_indextts.generate_v25", mod)
+    b = indextts.IndexTTSBackend()
+    monkeypatch.setattr(b, "is_ready", lambda: True)
+    monkeypatch.setattr(b, "_snapshot", lambda: tmp_path)
+    b.load()
+    assert seen["model_dir"] == str(tmp_path) and seen["reference_backend"] == "mlx"
 
 
 def test_numpy_mel_filters_match_librosa_defaults():

@@ -126,8 +126,13 @@ def test_index_download_installs_runtime_first(monkeypatch):
     seen = []
     monkeypatch.setattr(runtime, "install", lambda *args: seen.append("runtime"))
     monkeypatch.setattr(models, "download_repo", lambda *args, **kw: seen.append("model"))
-    speech.download_backend(speech.backend("indextts").info)
-    assert seen == ["runtime", "model", "model"]
+    from dataclasses import replace
+    info = speech.backend("indextts").info
+    speech.download_backend(info)
+    assert seen == ["model"]                                   # IndexTTS itself no longer needs PyTorch
+    seen.clear()
+    speech.download_backend(replace(info, components=("torch",)))   # a backend that still does
+    assert seen == ["runtime", "model"]
 
 
 def test_translation_card_and_model_explain_component(qtbot, monkeypatch):
@@ -158,7 +163,9 @@ def test_combined_index_progress_never_finishes_before_models(monkeypatch):
     monkeypatch.setattr(runtime, "install", install)
     monkeypatch.setattr(models, "download_repo", model)
     events = []
-    speech.download_backend(speech.backend("indextts").info, lambda pct, msg: events.append((pct, msg)))
+    from dataclasses import replace
+    info = replace(speech.backend("indextts").info, components=("torch",))
+    speech.download_backend(info, lambda pct, msg: events.append((pct, msg)))
     assert [p for p, _ in events] == sorted(p for p, _ in events)
     assert events[1][0] < 100 and events[-1][0] == 100
 

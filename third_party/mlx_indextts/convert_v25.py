@@ -422,6 +422,8 @@ def convert_model_v25(
         raise ValueError("source_dir and output_dir must be different")
     if detect_source_version(source) != "2.5":
         raise ValueError(f"not an IndexTTS 2.5 source snapshot: {source}")
+    if not (source / "LICENSE").is_file():
+        raise FileNotFoundError("Official source LICENSE is required alongside model weights")
     _mlx_dtype(dtype)
     if quantize_bits not in (None, 4, 8):
         raise ValueError("quantize_bits must be 4, 8, or None")
@@ -621,6 +623,23 @@ def convert_model_v25(
 
     for name in (V25_TOKENIZER, "feat1.pt", "feat2.pt", "wav2vec2bert_stats.pt"):
         shutil.copy2(source / name, staging / name)
+
+    # Converted/quantized weights retain their original licenses, including on
+    # resumed conversion. The repository's MIT license does not replace these.
+    from huggingface_hub import hf_hub_download
+
+    shutil.copy2(source / "LICENSE", staging / "LICENSE.IndexTTS")
+    shutil.copy2(
+        hf_hub_download(BIGVGAN_REPOSITORY, "LICENSE", revision=BIGVGAN_REVISION),
+        staging / "LICENSE.BigVGAN",
+    )
+    (staging / "NOTICE").write_text(
+        "IndexTTS weights converted for MLX. See LICENSE.IndexTTS and LICENSE.BigVGAN.\n"
+        "Any modifications made to the original model in this Derivative Work are not "
+        "endorsed, warranted, or guaranteed by the original right-holder of the original "
+        "model, and the original right-holder disclaims all liability related to this "
+        "Derivative Work.\n", encoding="utf-8",
+    )
 
     components = dict(state["components"])
     quantization = (

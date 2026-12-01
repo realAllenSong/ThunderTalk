@@ -7,6 +7,9 @@ BYTES_PER_GB = 1024 ** 3
 DEFAULT_MEMORY_CAP_GB = 96.0
 DEFAULT_CACHE_CAP_GB = 32.0
 LARGE_UNIFIED_MEMORY_GB = 64.0
+# Below 64 GB the freed-buffer cache otherwise grows without bound (measured: 24.5 GB on a 36 GB Mac
+# for four sentences); 2 GB keeps generation at the same speed with peak memory at 6.7 GB.
+SMALL_CACHE_CAP_GB = 2.0
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,8 @@ def resolve_mlx_memory_limits(
         memory_limit_gb = min(DEFAULT_MEMORY_CAP_GB, total_gb * 0.75)
     if cache_limit_gb is None and total_gb >= LARGE_UNIFIED_MEMORY_GB:
         cache_limit_gb = min(DEFAULT_CACHE_CAP_GB, total_gb * 0.25)
+    elif cache_limit_gb is None and total_gb:
+        cache_limit_gb = SMALL_CACHE_CAP_GB
 
     return MlxMemoryLimits(
         memory_limit_gb=_normalize_limit(memory_limit_gb),
