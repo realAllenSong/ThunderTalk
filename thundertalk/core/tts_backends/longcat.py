@@ -165,6 +165,9 @@ class LongCatBackend(TtsBackend):
                  speed: float = 1.0, context: Optional[dict] = None) -> np.ndarray:
         audio, ref_text = self._reference(voice)
         self.load()
+        from thundertalk.core.text_norm import normalize      # LongCat cannot read digits itself
+        text = normalize(text, language)
+        ref_text = normalize(ref_text, "chinese" if any("\u4e00" <= c <= "\u9fff" for c in ref_text) else "english")
         ref_s = len(audio) / SR
         limit = budget_seconds(ref_s) / pace(ref_s, ref_text)
         parts = split_to_fit(text, lambda s: approx_seconds(s) <= limit)
