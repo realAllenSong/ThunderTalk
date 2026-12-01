@@ -98,6 +98,9 @@ def _parser() -> argparse.ArgumentParser:
     tr.add_argument("--format", choices=FORMATS)
     tr.add_argument("--formats", choices=FORMATS, nargs="+")
     tr.add_argument("--timestamps", action="store_true")
+    tr.add_argument("--word-times", action="store_true",
+                    help="time every word with the forced aligner (subtitles cut on words; JSON gets per-word "
+                         "times); needs: models download qwen3-forced-aligner")
     tr.add_argument("--speaker-name", type=speaker_pair, action="append", default=[])
     tr.add_argument("--save-history", action="store_true")
     tr.add_argument("--notes", action="store_true", help="generate meeting notes for each transcript")
@@ -121,6 +124,8 @@ def _parser() -> argparse.ArgumentParser:
     sp.add_argument("--polish", action="store_true",
                     help="voice-over quality: 4 takes per sentence, each read back, the one in step with its "
                          "neighbours kept, pauses set by meaning (about 4x slower)")
+    sp.add_argument("--subtitles", help="also write subtitles timed word by word to the voice: .srt, .vtt or .json "
+                                        "(needs: models download qwen3-forced-aligner)")
     sp.add_argument("--no-check", action="store_true",
                     help="skip reading each piece back with a local recognizer (faster, unchecked)")
     vo = sub.add_parser("voices", help="list voices")
@@ -138,6 +143,8 @@ def _parser() -> argparse.ArgumentParser:
     add_batch(sub)
     from thundertalk.cli_foley import add_parser as add_foley
     add_foley(sub)
+    from thundertalk.cli_align import add_parser as add_align
+    add_align(sub)
     from thundertalk.cli_sfx import add_parser as add_sfx
     add_sfx(sub)
     fx = sub.add_parser("fx", help="a fun voice effect on an audio file (cartoon, robot, telephone, …)")
@@ -374,16 +381,19 @@ def _transcribe_path(a, out: _Out, src: Path):
             out.stage("transcribe")
 
             def progress(pct: int, msg: str) -> None:
-                if msg in ("decode", "load_moss", "diarize"):
+                if msg in ("decode", "load_moss", "diarize", "words"):
                     out.stage(msg)
                 if pct >= 0:
                     out.progress(pct / 100 * 0.98)
 
             tr = transcribe.transcribe_file(str(src), engine, speakers=speakers, progress=progress,
-                                            cancel=_cancel(), model_id="" if engine is not None else model_id)
+                                            cancel=_cancel(), model_id="" if engine is not None else model_id,
+                                            word_times=bool(getattr(a, "word_times", False)))
             tr.model_id = model_id
         except apple_speech.AppleSpeechError as exc:
             raise _apple_error(exc) from exc
+        except _align_error() as exc:
+            raise CliError(exc.code, exc.detail or str(exc)) from exc
         except audio_io.AudioDecodeError as exc:
             raise CliError("decode", str(exc)) from exc
         except RuntimeError as exc:
@@ -395,6 +405,11 @@ def _transcribe_path(a, out: _Out, src: Path):
                 engine.unload()
     return tr, {"engine": model_id, "duration": round(tr.duration, 2),
                 "seconds": round(time.monotonic() - t0, 2), "entries": len(tr.segments)}
+
+
+def _align_error():
+    from thundertalk.core.align import AlignError
+    return AlignError
 
 
 def cmd_transcribe(a, out):
@@ -596,11 +611,44 @@ def cmd_speak(a, out: _Out) -> dict:
         audio_io.export_audio(str(dest), audio, r.sample_rate)
     except audio_io.AudioDecodeError as exc:
         raise CliError("ffmpeg_missing" if str(exc) == "ffmpeg_missing" else "failed", str(exc)) from exc
+    subtitles = _speak_subtitles(a, out, r, text, lang)
     out.progress(1.0)
     return {"output": str(dest), "engine": bid, "voice": voice_id, "language": lang,
             "duration": round(r.duration, 2), "seconds": round(time.monotonic() - t0, 2),
             "sample_rate": r.sample_rate, "warnings": r.warnings, "polish": polish,
-            "read_back": asr is not None, **({"effect": effect} if effect != "none" else {})}
+            "read_back": asr is not None, **({"effect": effect} if effect != "none" else {}),
+            **({"subtitles": subtitles} if subtitles else {})}
+
+
+def _speak_subtitles(a, out, r, text: str, lang: str):
+    """``speak --subtitles``: the script timed to the finished voice (before any effect)."""
+    path = getattr(a, "subtitles", None)
+    if not path:
+        return None
+    import numpy as np
+
+    from thundertalk.core import align, audio_io
+    from thundertalk.core.transcribe import Segment, Transcript
+    dest = Path(path).expanduser().resolve()
+    fmt = dest.suffix.lower().lstrip(".")
+    if fmt not in ("srt", "vtt", "json"):
+        raise CliError("bad_args", "--subtitles must end in .srt, .vtt or .json")
+    if not align.ready():
+        raise CliError("no_model", f"Subtitles need the aligner: thundertalk models download {align.ID}")
+    out.stage("align")
+    x = audio_io.resample(np.asarray(r.audio, np.float32), r.sample_rate, align.SR)
+    try:
+        with model_slot(out, heavy=True):
+            words = align.align(x, text, "zh" if lang == "chinese" else "en" if lang == "english" else "auto")
+    except align.AlignError as exc:
+        raise CliError(exc.code, exc.detail or str(exc)) from exc
+    if not words:
+        return None
+    tr = Transcript([Segment(words[0][0], words[-1][1], text, words=words)], len(x) / align.SR, "Qwen3-ForcedAligner")
+    body, _ = export_transcript(tr, fmt)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(body, "utf-8")
+    return str(dest)
 
 
 def _readback_engine(out):
@@ -677,7 +725,7 @@ def cmd_status(_a, out: _Out) -> dict:
     return {
         "version": thundertalk.__version__, "cli_version": 3,
         "capabilities": ["transcribe", "batch", "notes", "burn", "translate", "speak", "voices", "compose", "history", "models",
-                         "cloud", "jobs", "service", "serve", "foley", "sfx", "fx"],
+                         "cloud", "jobs", "service", "serve", "foley", "sfx", "fx", "align"],
         "service": service.available() is not None,
         "asr": {"downloaded": downloaded, "dictation_model": settings.get("active_model_id") or "",
                 "auto": resolve_asr("auto", settings) if downloaded else "",
@@ -792,12 +840,14 @@ def _absolute(ns: argparse.Namespace) -> dict:
 
 def _handler(command: str):
     if command not in (*COMMANDS, "notes", "burn", "translate", "history", "models", "compose", "cloud", "eval",
-                       "batch", "foley", "sfx", "fx"):
+                       "batch", "foley", "sfx", "fx", "align"):
         raise CliError("bad_args", "Missing command: transcribe, speak, voices or status")
     handler = COMMANDS.get(command)
     if handler is None:
-        from thundertalk import cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_sfx, cli_studio
+        from thundertalk import (cli_align, cli_batch, cli_cloud, cli_eval, cli_foley, cli_library, cli_music, cli_sfx,
+                                 cli_studio)
         module = (cli_music if command == "compose" else cli_cloud if command == "cloud"
+                  else cli_align if command == "align"
                   else cli_foley if command == "foley" else cli_sfx if command in ("sfx", "fx")
                   else cli_eval if command == "eval" else cli_batch if command == "batch"
                   else cli_studio if command in ("notes", "burn", "translate") else cli_library)

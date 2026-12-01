@@ -34,7 +34,7 @@ def add_parsers(sub, vo):
     mods = sub.add_parser("models", help="ASR, translation, TTS and music setup")
     mods.add_argument("action", choices=("list", "download", "activate"))
     mods.add_argument("id", nargs="?")
-    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx"))
+    mods.add_argument("--kind", choices=("asr", "translation", "tts", "music", "foley", "sfx", "align"))
     mods.add_argument("--accept-license", action="store_true",
                       help="accept the model's licence (required for hunyuanvideo-foley and stable-audio-3-sfx)")
     mods.add_argument("--planner", action="store_true", help="include optional music planner")
@@ -176,6 +176,9 @@ def catalog():
     entries.append(dict(id=sfx.MOSS_ID, name=sfx.MOSS_INFO.name, kind="sfx", ready=sfx.ready(sfx.MOSS_ID),
                         compatible=music_process.total_memory_mb() >= 16 * 1024, size_mb=sfx.MOSS_INFO.size_mb,
                         license="Apache-2.0"))
+    from thundertalk.core import align
+    entries.append(dict(id=align.ID, name=align.INFO.name, kind="align", ready=align.ready(), compatible=True,
+                        size_mb=align.INFO.size_mb, license="Apache-2.0"))
     return entries
 
 
@@ -202,6 +205,9 @@ def cmd_models(a, out):
             if a.id in sfx.NEEDS_LICENSE and not a.accept_license:
                 raise CliError("license_required", sfx.LICENSE_NOTE["en"] + " Add --accept-license to accept.")
             sfx.download(a.id, progress=progress(out))
+        elif kind == "align":
+            from thundertalk.core import align
+            align.download(progress=progress(out))
         elif kind in ("asr", "translation"):
             info = next(m for m in models.BUILTIN_MODELS if m.id == a.id)
             if not info.built_in:
@@ -215,7 +221,7 @@ def cmd_models(a, out):
     if not row["ready"]:
         raise CliError("no_model", f"Download {a.id} first")
     settings = _settings()
-    if kind in ("foley", "sfx"):
+    if kind in ("foley", "sfx", "align"):
         return dict(id=a.id, kind=kind, action="activate", active=True)        # one model, nothing to choose
     key = {"asr": "active_model_id", "translation": "translation_target", "tts": "studio_engine", "music": "compose_model"}[kind]
     if kind == "translation":

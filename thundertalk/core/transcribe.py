@@ -563,13 +563,34 @@ def selected_engine(engine, model_id: str, progress=None):
 def transcribe_file(path: str, engine, speakers: bool = False,
                     progress: Optional[ProgressCB] = None,
                     cancel: Optional[threading.Event] = None,
-                    model_id: str = "") -> Transcript:
+                    model_id: str = "", word_times: bool = False) -> Transcript:
+    """``word_times``: time every word with the forced aligner (core/align.py) after recognition,
+    for engines that give none, so subtitles cut between words and JSON carries per-word times."""
     try:
         with STUDIO.running():
-            return _transcribe_selected(path, engine, speakers, progress, cancel, model_id)
+            tr = _transcribe_selected(path, engine, speakers, progress, cancel, model_id)
+            if word_times and any(not s.words for s in tr.segments):
+                add_word_times(tr, path, progress, cancel)
+            return tr
     finally:
         from thundertalk.core.memory_policy import trim_caches
         trim_caches()
+
+
+def add_word_times(tr: Transcript, path: str, progress: Optional[ProgressCB] = None,
+                   cancel: Optional[threading.Event] = None) -> None:
+    from thundertalk.core import align
+    from thundertalk.core.audio_io import decode_audio
+    if progress:
+        progress(-1, "words")
+    x = decode_audio(path, SR)
+
+    def p(pct: int, msg: str) -> None:
+        if progress:
+            progress(pct, msg)
+    align.add_word_times(tr, x, progress=p, cancel=cancel)
+    if cancel is not None and cancel.is_set():
+        raise TranscribeCancelled()
 
 
 def _transcribe_selected(path, engine, speakers, progress, cancel, model_id):
@@ -776,6 +797,7 @@ def transcribe_link(
     cancel: Optional[threading.Event] = None,
     on_title: Optional[Callable[[str], None]] = None,
     model_id: str = "",
+    word_times: bool = False,
 ) -> Transcript:
     """Download the audio of a web link, transcribe it, delete the download.
 
@@ -795,7 +817,8 @@ def transcribe_link(
     except links.LinkCancelled:
         raise TranscribeCancelled() from None
     try:
-        tr = transcribe_file(got.path, engine, speakers=speakers, progress=progress, cancel=cancel, model_id=model_id)
+        tr = transcribe_file(got.path, engine, speakers=speakers, progress=progress, cancel=cancel, model_id=model_id,
+                             word_times=word_times)
     finally:
         shutil.rmtree(got.workdir, ignore_errors=True)
     tr.title, tr.source_url, tr.expected_duration = got.title, url, got.duration

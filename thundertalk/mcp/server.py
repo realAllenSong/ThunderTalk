@@ -93,15 +93,27 @@ def _flag(on: bool, name: str) -> list[str]:
 @_tool
 def transcribe_file(file_path: str, output_path: str, engine: str = "auto",
                     language: str = "auto", speakers: bool = False,
-                    max_seconds: float | None = None) -> str:
+                    max_seconds: float | None = None, word_times: bool = False) -> str:
     """Speech-to-text / 转写 / 字幕 for one audio, video or URL (YouTube, Bilibili…).
     Format comes from output_path: .txt .md .srt .vtt .json.
     engine: auto (dictation model) | best (most accurate downloaded) | apple | model id |
     <provider>:<model> cloud, only if the user asked (sends audio off this Mac).
-    speakers=True labels who spoke (说话人). language: auto | zh | en | …"""
+    speakers=True labels who spoke (说话人). language: auto | zh | en | …
+    word_times=True: every word timed (逐字时间; .json gets words, subtitles cut on words);
+    needs `models download qwen3-forced-aligner` (1.3 GB)."""
     args = _options(["transcribe", file_path], out=output_path, engine=engine,
                     language=language, max_seconds=max_seconds)
-    return _compact(_cli(*args, *_flag(speakers, "--speakers")))
+    return _compact(_cli(*args, *_flag(speakers, "--speakers"), *_flag(word_times, "--word-times")))
+
+
+@_tool
+def align_text(audio_path: str, text: str, output_path: str, language: str = "auto") -> str:
+    """Time a known text (script, lyrics) to its audio word by word / 文稿对齐、逐字字幕.
+    output_path .json (words with start/end) | .srt | .vtt | .txt. Up to ~5 min of audio.
+    language: auto | zh | en | yue | ja | ko | fr | de | it | pt | ru | es.
+    Needs `models download qwen3-forced-aligner` (1.3 GB, Apache-2.0)."""
+    args = _options(["align", audio_path], text=text, out=output_path, language=language)
+    return _compact(_cli(*args, timeout=900))
 
 
 @_tool
@@ -193,14 +205,15 @@ def run_batch(jobs: list[list[str]], redo: bool = False, stop_on_error: bool = F
 @_tool
 def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "",
                speed: float = 1.0, language: str = "auto", polish: bool = False, scene: str = "auto",
-               effect: str = "none") -> str:
+               effect: str = "none", subtitles_path: str | None = None) -> str:
     """Text-to-speech / 配音 / 朗读 (zh, en, mixed) to .m4a .wav .mp3.
     engine: auto | best | apple | kokoro | voxcpm2 | indextts | longcat, or cloud openai | gemini |
     elevenlabs | custom only if the user asked. voice: id from
     list_local_voices, or my:<id> for a cloned voice (voxcpm2/indextts/longcat). speed 0.5–2.
     polish=True for voice-overs: 4 takes per sentence, best kept, ~4x slower. [pause 0.8] in text sets a pause.
     scene (my: voices): explain | chat | story | mixed | opener | auto.
-    effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs)."""
+    effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs).
+    subtitles_path .srt/.vtt/.json: also write subtitles timed word by word to the voice (needs the aligner)."""
     args = ["speak", "--text", text, "--out", str(Path(output_path).expanduser()),
             "--engine", engine, "--speed", str(speed), "--language", language]
     if polish:
@@ -211,6 +224,8 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
         args += ["--scene", scene]
     if voice:
         args += ["--voice", voice]
+    if subtitles_path:
+        args += ["--subtitles", str(Path(subtitles_path).expanduser())]
     return _compact(_cli(*args))
 
 

@@ -1,0 +1,136 @@
+"""Word timing (core/align.py): repairs, punctuation, transcripts, CLI and MCP surfaces.
+The model itself is replaced by a fake; one real end-to-end run is in docs/RELEASE_TESTING.md."""
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from thundertalk.core import align
+
+
+def test_tidy_orders_clamps_and_gives_every_word_a_length():
+    raw = [(0.0, 0.08, "The"), (1.84, 1.84, "a"), (1.84, 2.24, "walk"), (2.24, 2.24, "in"),
+           (2.20, 2.32, "the"), (2.32, 9.0, "park"), (0.5, 0.6, " ")]
+    out = align.tidy(raw, 3.0)
+    assert [w for _, _, w in out] == ["The", "a", "walk", "in", "the", "park"]
+    assert all(e - s >= align.MIN_WORD_S - 1e-9 for s, e, _ in out)
+    assert all(out[i][1] <= out[i + 1][0] + 1e-9 for i in range(len(out) - 1))
+    assert out[-1][1] <= 3.0
+
+
+def test_restore_text_puts_back_spelling_and_punctuation():
+    zh = [(0, .1, "今"), (.1, .2, "天"), (.2, .3, "不"), (.3, .4, "错"), (1.6, 1.7, "我"), (1.7, 1.8, "们")]
+    assert [w for *_, w in align.restore_text(zh, "“今天不错，”我们")] == ["“今", "天", "不", "错，”", "我", "们"]
+    en = [(0, .1, "the"), (.1, .4, "weather"), (.5, .9, "TODAY"), (1.0, 1.2, "lets")]
+    assert [w for *_, w in align.restore_text(en, "The weather, today; let's")] == ["The", "weather,", "today;", "let's"]
+    assert [w for *_, w in align.restore_text([(0, .5, "2024"), (.5, .6, "年")], "2024年。")] == ["2024", "年。"]
+    # a word the text does not contain keeps the aligner's spelling and does not shift the others
+    odd = align.restore_text([(0, .1, "hello"), (.1, .2, "zzz"), (.2, .3, "world")], "hello world!")
+    assert [w for *_, w in odd] == ["hello", "zzz", "world!"]
+
+
+def test_language_for():
+    assert align.language_for("今天天气不错") == "Chinese"
+    assert align.language_for("The weather is lovely") == "English"
+    assert align.language_for("今日はいい天気です") == "Japanese"
+    assert align.language_for("anything", "yue") == "Cantonese"
+
+
+def test_add_word_times_fills_segments_in_file_time(monkeypatch):
+    from thundertalk.core.transcribe import Segment, Transcript
+    seen = []
+
+    def fake(audio, text, language="auto"):
+        seen.append((len(audio) / align.SR, text))
+        return [(0.2, 0.5, text.split()[0]), (0.5, 0.9, text.split()[-1])]
+    monkeypatch.setattr(align, "align", fake)
+    tr = Transcript([Segment(10.0, 12.0, "hello world"), Segment(12.0, 13.0, "kept", words=[(12.0, 13.0, "kept")]),
+                     Segment(20.0, 400.0, "far too long")], 400.0, "ASR")
+    n = align.add_word_times(tr, np.zeros(int(400 * align.SR), np.float32))
+    assert n == 1 and len(seen) == 1
+    s = tr.segments[0]
+    assert s.words[0] == (round(10.0 - 0.15 + 0.2, 3), round(10.0 - 0.15 + 0.5, 3), "hello")
+    assert tr.segments[1].words == [(12.0, 13.0, "kept")] and tr.segments[2].words == []
+
+
+def test_transcribe_file_adds_word_times_only_when_asked(monkeypatch):
+    from thundertalk.core import transcribe as T
+    calls = []
+    monkeypatch.setattr(T, "_transcribe_selected",
+                        lambda *a: T.Transcript([T.Segment(0, 1, "hi")], 1.0, "ASR"))
+    monkeypatch.setattr(T, "add_word_times", lambda tr, path, progress, cancel: calls.append(path))
+    T.transcribe_file("x.wav", object())
+    assert calls == []
+    T.transcribe_file("x.wav", object(), word_times=True)
+    assert calls == ["x.wav"]
+
+
+class Out:
+    def __init__(self):
+        self.events = []
+
+    def stage(self, *a):
+        pass
+
+    def progress(self, *a):
+        pass
+
+    def emit(self, **e):
+        self.events.append(e)
+
+
+def test_cli_align_writes_words_and_subtitles(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+
+    from thundertalk import cli, cli_align
+    from thundertalk.core import audio_io
+    monkeypatch.setattr(align, "ready", lambda: True)
+    monkeypatch.setattr(audio_io, "decode_audio", lambda path, sr: np.zeros(3 * sr, np.float32))
+    monkeypatch.setattr(cli, "model_slot", lambda out, **k: nullcontext())
+    monkeypatch.setattr(align.ALIGNER, "align",
+                        lambda x, text, lang="auto": align.restore_text(
+                            [(0.1, 0.4, "今"), (0.4, 0.7, "天"), (0.7, 1.0, "好"), (1.5, 1.8, "冷")], text))
+    src = tmp_path / "a.wav"
+    src.write_bytes(b"x")
+    a = SimpleNamespace(input=str(src), text="今天好，冷。", text_file=None, out=str(tmp_path / "a.json"), language="auto")
+    res = cli_align.cmd_align(a, Out())
+    data = json.loads((tmp_path / "a.json").read_text("utf-8"))
+    assert res["words"] == 4 and res["language"] == "Chinese"
+    assert [w["text"] for w in data["words"]] == ["今", "天", "好，", "冷。"]
+    a.out = str(tmp_path / "a.srt")
+    cli_align.cmd_align(a, Out())
+    assert "00:00:00,100 -->" in (tmp_path / "a.srt").read_text("utf-8")
+
+
+def test_cli_align_explains_the_missing_model(tmp_path, monkeypatch):
+    from thundertalk import cli_align
+    from thundertalk.cli import CliError
+    monkeypatch.setattr(align, "ready", lambda: False)
+    src = tmp_path / "a.wav"
+    src.write_bytes(b"x")
+    a = SimpleNamespace(input=str(src), text="hi there", text_file=None, out=str(tmp_path / "a.json"), language="auto")
+    with pytest.raises(CliError) as e:
+        cli_align.cmd_align(a, Out())
+    assert e.value.code == "no_model" and align.ID in str(e.value)
+
+
+def test_surfaces_know_word_timing():
+    from thundertalk import cli, service
+    from thundertalk.cli_library import catalog
+    assert "align" in service.SERVICE_COMMANDS
+    p = cli._parser()
+    assert p.parse_args(["align", "a.wav", "--text", "hi", "--out", "a.json"]).command == "align"
+    assert p.parse_args(["transcribe", "a.wav", "--word-times"]).word_times is True
+    assert p.parse_args(["speak", "--text", "hi", "--out", "a.wav", "--subtitles", "a.srt"]).subtitles == "a.srt"
+    assert any(m["id"] == align.ID and m["kind"] == "align" for m in catalog())
+
+
+def test_mcp_tools_expose_word_timing():
+    import inspect
+
+    from thundertalk.mcp import server
+    assert "word_times" in inspect.signature(server.transcribe_file).parameters
+    assert "subtitles_path" in inspect.signature(server.speak_text).parameters
+    names = {t.name for t in server.mcp._tool_manager.list_tools()}
+    assert "align_text" in names
