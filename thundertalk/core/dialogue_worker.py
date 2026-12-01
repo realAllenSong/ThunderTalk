@@ -10,6 +10,10 @@ import traceback
 from pathlib import Path
 
 LOCAL_FIELDS = ("local_ffn_hidden_size", "local_hidden_size", "local_num_layers")
+# OpenMOSS's recommended decoding for MOSS-TTSD v1.0 (model card). mlx-audio otherwise uses the MOSS-TTS
+# defaults (audio temperature 1.7, top-p 0.8, top-k 25, no repetition penalty), which garbled words at
+# the start of a speaker's turn.
+SAMPLING = {"audio_temperature": 1.1, "audio_top_p": 0.9, "audio_top_k": 50, "audio_repetition_penalty": 1.1}
 
 
 class _Cancelled(Exception):
@@ -63,9 +67,12 @@ def run(job: dict, send, go, cancel) -> dict:
     load_s = time.monotonic() - t0
     _gate(go, cancel)
     send(("stage", "generate"))
+    if job.get("seed") is not None:
+        mx.random.seed(int(job["seed"]))
+    sampling = {**SAMPLING, **(job.get("sampling") or {})}
     t0 = time.monotonic()
     chunks = []
-    for r in model.generate(text=job["text"], ref_audio=job["refs"], ref_text=job["ref_texts"]):
+    for r in model.generate(text=job["text"], ref_audio=job["refs"], ref_text=job["ref_texts"], **sampling):
         chunks.append(np.array(r.audio, dtype=np.float32).reshape(-1))
         send(("progress", -1))
         _gate(go, cancel)

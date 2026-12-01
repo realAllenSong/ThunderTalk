@@ -20,6 +20,7 @@ def add_parser(sub) -> None:
     p.add_argument("--voice", action="append", default=[], metavar="NAME=VOICE",
                    help="voice per speaker, e.g. 主持人=voxcpm2:warm-female-zh or S2=my:abc")
     p.add_argument("--out", required=True, help="output .wav / .m4a / .mp3")
+    p.add_argument("--seed", type=int, help="fixed random seed (the same script and voices then give the same take)")
     p.add_argument("--subtitles", help="also write subtitles timed word by word: .srt / .vtt (clean, for burn-in) or .json (with each line's speaker)")
 
 
@@ -45,7 +46,7 @@ def cmd_dialogue(a, out) -> dict:
     try:                                     # the process manager admits it (memory, dictation), as for sfx/foley
         res = dialogue.generate(script, str(wav), voices,
                                 on_event=lambda e: out.stage(e[1]) if e[0] == "stage" else None,
-                                cancel=cli._cancel())
+                                cancel=cli._cancel(), seed=a.seed)
     except dialogue.DialogueError as exc:
         raise CliError(exc.code.split(":")[0] if exc.code.startswith("dialogue:") else exc.code,
                        exc.detail or str(exc)) from exc

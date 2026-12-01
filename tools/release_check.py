@@ -342,8 +342,14 @@ def area_timing(app: str, r: Report, out: Path, a) -> None:
           f"{len(words)} words, ordered {mono}" if words else str(res.get("error"))[:160])
     res = cli(app, "align", src, "--text", clip["reference"], "--out", str(out / "align.srt"), timeout=1800)
     srt = (out / "align.srt").read_text("utf-8") if (out / "align.srt").exists() else ""
-    r.add("timing", "align reference text", ok_result(res) and srt.count("-->") >= 2,
-          f"{srt.count('-->')} cues" if srt else str(res.get("error"))[:160])
+    # FLEURS references carry no punctuation, so one sentence is one cue; it must sit inside the clip.
+    import re as _re
+    times = [sum(float(x) * m for x, m in zip(t.replace(",", ".").split(":"), (3600, 60, 1)))
+             for t in _re.findall(r"(\d\d:\d\d:\d\d,\d\d\d)", srt)]
+    dur = clip.get("seconds") or clip.get("duration") or 1e9
+    r.add("timing", "align reference text", ok_result(res) and srt.count("-->") >= 1 and bool(times)
+          and times[0] < times[-1] <= dur + 0.5, f"{srt.count('-->')} cues, {times[:1]}…{times[-1:]} s" if srt
+          else str(res.get("error"))[:160])
     # two clearly different voices, one after the other
     parts = []
     for vid, text in (("kokoro:3", "今天我们来聊一聊本地语音模型，它们不需要联网，也不用上传录音。"),
@@ -372,16 +378,17 @@ def area_timing(app: str, r: Report, out: Path, a) -> None:
 def area_dialogue(app: str, r: Report, out: Path, a) -> None:
     res = cli(app, "dialogue", "--text", "主持人：欢迎收听本期节目，今天我们聊聊本地语音模型。\n嘉宾：谢谢邀请，我觉得最大的好处是隐私。",
               "--voice", "主持人=warm-female-zh", "--voice", "嘉宾=calm-male-zh", "--out", str(out / "dialogue.wav"),
-              "--subtitles", str(out / "dialogue.srt"), timeout=1800)
+              "--subtitles", str(out / "dialogue.json"), timeout=1800)
     if res.get("code") == "unsupported":
         r.add("dialogue", "offered only on 32 GB Macs", True, "unsupported here, as expected")
         return
     f = out / "dialogue.wav"
     s = audio_stats(str(f)) if f.exists() else {}
-    srt = (out / "dialogue.srt").read_text("utf-8") if (out / "dialogue.srt").exists() else ""
+    sub = json.loads((out / "dialogue.json").read_text("utf-8")) if (out / "dialogue.json").exists() else {}
+    who = {seg.get("speaker") for seg in sub.get("segments", [])}
     r.add("dialogue", "two speakers spoken", ok_result(res) and s.get("seconds", 0) > 4 and s.get("clip_pct", 1) < 0.1,
           f"{s.get('seconds')} s, peak {res.get('peak_memory_gb')} GB" if s else str(res.get("error"))[:160])
-    r.add("dialogue", "subtitles name the speakers", "主持人" in srt and "嘉宾" in srt, f"{srt.count('-->')} cues")
+    r.add("dialogue", "subtitles name the speakers", {"主持人", "嘉宾"} <= who, f"speakers {sorted(w for w in who if w)}")
     if f.exists():
         hyp = read_back(app, [str(f)], out / "readback").get(str(f), "")
         err = error_rate("欢迎收听本期节目，今天我们聊聊本地语音模型。谢谢邀请，我觉得最大的好处是隐私。", hyp, "zh")

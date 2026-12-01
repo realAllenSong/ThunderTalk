@@ -153,3 +153,24 @@ def test_dialogue_errors_read_as_sentences():
         assert "boom" in friendly_error("dialogue:failed:RuntimeError: boom\ntrace")
     finally:
         i18n.LANG = old
+
+
+def test_official_decoding_and_seed_reach_the_worker(monkeypatch):
+    """OpenMOSS's recommended decoding for MOSS-TTSD (mlx-audio's MOSS-TTS defaults garbled turn starts),
+    and a fixed seed when asked for."""
+    from thundertalk.core import dialogue_worker
+    assert dialogue_worker.SAMPLING == {"audio_temperature": 1.1, "audio_top_p": 0.9, "audio_top_k": 50,
+                                        "audio_repetition_penalty": 1.1}
+    from thundertalk.core import music_process
+    monkeypatch.setattr(music_process, "total_memory_mb", lambda: 36 * 1024)
+    monkeypatch.setattr(dialogue, "ready", lambda: True)
+    monkeypatch.setattr(dialogue, "reference_for", lambda vid: ("/v.wav", "t"))
+    seen = {}
+
+    class P:
+        def run(self, job, relay, cancel, ram_need_mb):
+            seen.update(job)
+            return "done"
+    monkeypatch.setattr(dialogue, "DialogueProcess", lambda: P())
+    dialogue.generate("A: hi\nB: hey", "/tmp/x.wav", {"A": "x", "B": "y"}, seed=7)
+    assert seen["seed"] == 7 and seen["sampling"] == {}
