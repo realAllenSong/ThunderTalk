@@ -98,7 +98,8 @@ def transcribe_file(file_path: str, output_path: str, engine: str = "auto",
     Format comes from output_path: .txt .md .srt .vtt .json.
     engine: auto (dictation model) | best (most accurate downloaded) | apple | model id |
     <provider>:<model> cloud, only if the user asked (sends audio off this Mac).
-    speakers=True labels who spoke (说话人). language: auto | zh | en | …
+    speakers=True labels who spoke (说话人), with any engine once `models download nemotron-diarization`
+    (110 MB) is done, else with MOSS-Transcribe-Diarize. language: auto | zh | en | …
     word_times=True: every word timed (逐字时间; .json gets words, subtitles cut on words);
     needs `models download qwen3-forced-aligner` (1.3 GB)."""
     args = _options(["transcribe", file_path], out=output_path, engine=engine,

@@ -270,7 +270,7 @@ def test_models_catalog_download_activate(run, monkeypatch):
     from thundertalk.core import models
     rc, events = run("models", "list")
     assert rc == 0, events
-    assert {m["kind"] for m in events[-1]["models"]} == {"asr", "tts", "music", "translation", "foley", "sfx", "align"}
+    assert {m["kind"] for m in events[-1]["models"]} == {"asr", "tts", "music", "translation", "foley", "sfx", "align", "speakers"}
     have = set()
     monkeypatch.setattr(models, "is_downloaded", lambda mid: mid in have)
     def download(m, progress_cb=None, cancel=None):

@@ -55,11 +55,13 @@ def test_add_word_times_fills_segments_in_file_time(monkeypatch):
 
 
 def test_transcribe_file_adds_word_times_only_when_asked(monkeypatch):
+    from thundertalk.core import audio_io
     from thundertalk.core import transcribe as T
     calls = []
     monkeypatch.setattr(T, "_transcribe_selected",
                         lambda *a: T.Transcript([T.Segment(0, 1, "hi")], 1.0, "ASR"))
-    monkeypatch.setattr(T, "add_word_times", lambda tr, path, progress, cancel: calls.append(path))
+    monkeypatch.setattr(audio_io, "decode_audio", lambda path, sr: np.zeros(sr, np.float32))
+    monkeypatch.setattr(T, "add_word_times", lambda tr, path, progress, cancel, audio=None: calls.append(path))
     T.transcribe_file("x.wav", object())
     assert calls == []
     T.transcribe_file("x.wav", object(), word_times=True)
@@ -141,7 +143,7 @@ def test_studio_word_timing_toggle(qtbot, monkeypatch):
     made = []
 
     class FakeWorker:
-        def __init__(self, path, engine, speakers, url="", model_id="", word_times=False):
+        def __init__(self, path, engine, speakers, url="", model_id="", word_times=False, speaker_turns=False):
             made.append(word_times)
             from types import SimpleNamespace as NS
             sig = lambda: NS(connect=lambda f: None)       # noqa: E731
@@ -167,3 +169,32 @@ def test_studio_word_timing_toggle(qtbot, monkeypatch):
     tab._start()
     assert made == [True]
     assert tt.phase_text("words:2:5").endswith("2/5") and tt.phase_text("words")
+
+
+def test_speaker_turns_split_a_segment_at_the_right_word():
+    from thundertalk.core import speakers
+    from thundertalk.core.transcribe import Segment, Transcript
+    words = [(0.0, 0.3, "你"), (0.3, 0.6, "好，"), (1.0, 1.3, "我"), (1.3, 1.6, "很"), (1.6, 1.9, "好。")]
+    tr = Transcript([Segment(0.0, 1.9, "你好，我很好。", words=list(words)), Segment(3.0, 4.0, "没有词时间")], 4.0, "ASR")
+    speakers.label(tr, [(0.0, 0.7, "S01"), (0.9, 2.0, "S02"), (2.9, 4.1, "S01")])
+    assert [(s.speaker, s.text) for s in tr.segments] == [("S01", "你好，"), ("S02", "我很好。"), ("S01", "没有词时间")]
+    assert tr.has_speakers and tr.segments[1].start == 1.0
+
+
+def test_transcribe_file_labels_speakers_for_any_model(monkeypatch):
+    from thundertalk.core import speakers
+    from thundertalk.core import transcribe as T
+    from thundertalk.core import audio_io
+    monkeypatch.setattr(T, "_transcribe_selected",
+                        lambda *a: T.Transcript([T.Segment(0, 1, "hi there")], 1.0, "ASR"))
+    monkeypatch.setattr(audio_io, "decode_audio", lambda path, sr: np.zeros(sr, np.float32))
+    monkeypatch.setattr(align, "ready", lambda: False)
+    monkeypatch.setattr(speakers, "turns", lambda x: [(0.0, 1.0, "S01")])
+    tr = T.transcribe_file("x.wav", object(), speaker_turns=True)
+    assert tr.segments[0].speaker == "S01" and tr.has_speakers
+
+
+def test_cli_speakers_prefers_any_model_plus_diarizer():
+    from thundertalk.cli_library import catalog
+    from thundertalk.core import speakers
+    assert any(m["id"] == speakers.ID and m["kind"] == "speakers" for m in catalog())

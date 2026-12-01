@@ -346,10 +346,15 @@ def _transcribe_path(a, out: _Out, src: Path):
     from thundertalk.core.models import find, get_model_path
     settings = _settings()
     speakers = bool(getattr(a, "speakers", False))
-    if speakers:
+    # Speaker labels: any recognizer + Nemotron diarization when it is downloaded (MOSS when asked for
+    # by name, or as the fallback when only it is there).
+    from thundertalk.core import speakers as spk
+    turns = speakers and a.engine != DIARIZE_MODEL and spk.ready()
+    if speakers and not turns:
         from thundertalk.core.models import is_downloaded
         if not is_downloaded(DIARIZE_MODEL):
-            raise CliError("no_model", "Speaker labels need MOSS-Transcribe-Diarize; download it on the Models page.")
+            raise CliError("no_model", f"Speaker labels need {spk.ID} (110 MB): thundertalk models download {spk.ID} "
+                                       "(or MOSS-Transcribe-Diarize on the Models page)")
         model_id = DIARIZE_MODEL
     else:
         model_id = resolve_asr(a.engine, settings)
@@ -381,14 +386,14 @@ def _transcribe_path(a, out: _Out, src: Path):
             out.stage("transcribe")
 
             def progress(pct: int, msg: str) -> None:
-                if msg in ("decode", "load_moss", "diarize", "words"):
+                if msg in ("decode", "load_moss", "diarize", "words", "speakers"):
                     out.stage(msg)
                 if pct >= 0:
                     out.progress(pct / 100 * 0.98)
 
-            tr = transcribe.transcribe_file(str(src), engine, speakers=speakers, progress=progress,
+            tr = transcribe.transcribe_file(str(src), engine, speakers=speakers and not turns, progress=progress,
                                             cancel=_cancel(), model_id="" if engine is not None else model_id,
-                                            word_times=bool(getattr(a, "word_times", False)))
+                                            word_times=bool(getattr(a, "word_times", False)), speaker_turns=turns)
             tr.model_id = model_id
         except apple_speech.AppleSpeechError as exc:
             raise _apple_error(exc) from exc

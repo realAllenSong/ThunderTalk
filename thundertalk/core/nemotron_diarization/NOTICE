@@ -1,0 +1,5 @@
+Nemotron 3 Diarization, MLX implementation, copied unchanged from mlx-audio
+(https://github.com/Blaizzy/mlx-audio, mlx_audio/vad/models/nemotron_diarization at commit 93cfb9f),
+MIT License (LICENSE-mlx-audio). ThunderTalk's installed mlx-audio predates this model; the rest of
+what it imports (Sortformer modules, dsp.hanning / mel_filters, BaseModelArgs) is identical there.
+Model weights: nvidia/Nemotron-3-Diarization via mlx-community, OpenMDW-1.1.

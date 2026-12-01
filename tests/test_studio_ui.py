@@ -962,9 +962,10 @@ def test_model_picker_defaults_to_dictation_and_offers_installed_asr_only(studio
     ids = [tab._model_picker.itemData(i) for i in range(tab._model_picker.count())]
     assert tt.MOSS_ID in ids and "sensevoice-small-int8" in ids
     assert not any("seamless" in i for i in ids)
-    assert tab._label_speakers.isHidden()
+    # any model can label speakers (Nemotron diarization); off until asked for
+    assert not tab._label_speakers.isHidden() and not tab._label_speakers.isChecked() and not tab._turns_mode()
     tab._model_picker.setCurrentIndex(tab._model_picker.findData(tt.MOSS_ID))
-    assert not tab._label_speakers.isHidden() and tab._speakers_mode()
+    assert tab._label_speakers.isChecked() and tab._speakers_mode() and not tab._turns_mode()
     assert "who said what" in tab._mode_desc.text()
     tab._label_speakers.setChecked(False)
     assert not tab._speakers_mode()

@@ -563,14 +563,31 @@ def selected_engine(engine, model_id: str, progress=None):
 def transcribe_file(path: str, engine, speakers: bool = False,
                     progress: Optional[ProgressCB] = None,
                     cancel: Optional[threading.Event] = None,
-                    model_id: str = "", word_times: bool = False) -> Transcript:
+                    model_id: str = "", word_times: bool = False, speaker_turns: bool = False) -> Transcript:
     """``word_times``: time every word with the forced aligner (core/align.py) after recognition,
-    for engines that give none, so subtitles cut between words and JSON carries per-word times."""
+    for engines that give none, so subtitles cut between words and JSON carries per-word times.
+    ``speaker_turns``: label speakers with Nemotron diarization (core/speakers.py) whatever the
+    recognizer; words are timed first when the aligner is there, so turns split at the right word."""
     try:
         with STUDIO.running():
             tr = _transcribe_selected(path, engine, speakers, progress, cancel, model_id)
-            if word_times and any(not s.words for s in tr.segments):
-                add_word_times(tr, path, progress, cancel)
+            if speaker_turns and tr.has_speakers:
+                speaker_turns = False                     # MOSS already labelled them
+            x = None
+            if speaker_turns or (word_times and any(not s.words for s in tr.segments)):
+                from thundertalk.core.audio_io import decode_audio
+                x = decode_audio(path, SR)
+            if word_times or speaker_turns:
+                from thundertalk.core import align
+                if any(not s.words for s in tr.segments) and (word_times or align.ready()):
+                    add_word_times(tr, path, progress, cancel, audio=x)
+            if speaker_turns:
+                from thundertalk.core import speakers as spk
+                if progress:
+                    progress(-1, "speakers")
+                spk.label(tr, spk.turns(x))
+                if cancel is not None and cancel.is_set():
+                    raise TranscribeCancelled()
             return tr
     finally:
         from thundertalk.core.memory_policy import trim_caches
@@ -578,12 +595,12 @@ def transcribe_file(path: str, engine, speakers: bool = False,
 
 
 def add_word_times(tr: Transcript, path: str, progress: Optional[ProgressCB] = None,
-                   cancel: Optional[threading.Event] = None) -> None:
+                   cancel: Optional[threading.Event] = None, audio: Optional[np.ndarray] = None) -> None:
     from thundertalk.core import align
     from thundertalk.core.audio_io import decode_audio
     if progress:
         progress(-1, "words")
-    x = decode_audio(path, SR)
+    x = audio if audio is not None else decode_audio(path, SR)
 
     def p(pct: int, msg: str) -> None:
         if progress:
@@ -798,6 +815,7 @@ def transcribe_link(
     on_title: Optional[Callable[[str], None]] = None,
     model_id: str = "",
     word_times: bool = False,
+    speaker_turns: bool = False,
 ) -> Transcript:
     """Download the audio of a web link, transcribe it, delete the download.
 
@@ -818,7 +836,7 @@ def transcribe_link(
         raise TranscribeCancelled() from None
     try:
         tr = transcribe_file(got.path, engine, speakers=speakers, progress=progress, cancel=cancel, model_id=model_id,
-                             word_times=word_times)
+                             word_times=word_times, speaker_turns=speaker_turns)
     finally:
         shutil.rmtree(got.workdir, ignore_errors=True)
     tr.title, tr.source_url, tr.expected_duration = got.title, url, got.duration
