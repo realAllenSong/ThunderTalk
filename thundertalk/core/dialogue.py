@@ -2,8 +2,8 @@
 MOSS-TTSD v1.0 (OpenMOSS, Apache-2.0) speaks a script of up to five speakers, each in a voice the user
 picks from ThunderTalk's presets or their saved voices, with natural turn-taking.
 
-Weights: mlx-community/MOSS-TTSD-v1.0-MLX-8bit (8.9 GB) and the MOSS audio tokenizer (OpenMOSS), both
-pinned. The 8-bit conversion carries local-transformer fields MOSS-TTSD (a Delay model) does not have,
+Weights: mlx-community/MOSS-TTSD-v1.0-MLX-8bit (8.9 GB) and the MOSS audio tokenizer (OpenMOSS, Apache-2.0)
+in float16 (3.3 GB instead of 7.1 GB; decoding the same codes: 60.5 dB SNR against float32), both pinned. The 8-bit conversion carries local-transformer fields MOSS-TTSD (a Delay model) does not have,
 and quantized its audio embeddings too; the worker loads it with the original config shape and
 quantizes exactly the layers that have scales.
 
@@ -25,9 +25,9 @@ ID = "moss-ttsd"
 REPO = "mlx-community/MOSS-TTSD-v1.0-MLX-8bit"
 REVISION = "71218455a298c168ec093211bfa97f9e8d04148f"
 DIR = "moss-ttsd-v1.0-8bit"
-TOKENIZER_REPO = "OpenMOSS-Team/MOSS-Audio-Tokenizer"
-TOKENIZER_REVISION = "3cd226ba2947efa357ef453bcad111b6eafba782"
-TOKENIZER_DIR = "moss-audio-tokenizer"
+TOKENIZER_REPO = "Oulasong/MOSS-Audio-Tokenizer-fp16"      # OpenMOSS-Team/MOSS-Audio-Tokenizer @3cd226b in fp16
+TOKENIZER_REVISION = "b5c4a8fe4838212f403214863fb019c71c1e5314"
+TOKENIZER_DIR = "moss-audio-tokenizer-fp16"
 MIN_MEMORY_GB = 32
 RAM_NEED_MB = 19000
 MAX_SPEAKERS = 5
@@ -42,7 +42,7 @@ INFO = BackendInfo(
     downloads=(
         Download("hf-dir", REPO, dest=DIR, size_mb=8890, revision=REVISION,
                  allow=("mlx-int8/*.json", "mlx-int8/*.txt", "mlx-int8/model.safetensors")),
-        Download("hf-dir", TOKENIZER_REPO, dest=TOKENIZER_DIR, size_mb=7100, revision=TOKENIZER_REVISION,
+        Download("hf-dir", TOKENIZER_REPO, dest=TOKENIZER_DIR, size_mb=3300, revision=TOKENIZER_REVISION,
                  allow=("config.json", "model-*.safetensors", "model.safetensors.index.json")),
     ),
 )
