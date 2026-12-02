@@ -66,3 +66,8 @@ dev = [
     "pyinstaller>=6.19.0",
     "ruff>=0.11",
 ]
+
+[tool.pytest.ini_options]
+# anyio 4.16's pytest plugin (pulled in by mlx-audio 0.6.9) makes the end-of-session garbage collection
+# crash Qt-widget tests (exit 139) after they pass; no test here uses anyio's async marker.
+addopts = "-p no:anyio"
