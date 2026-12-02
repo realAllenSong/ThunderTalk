@@ -157,6 +157,10 @@ class KokoroBackend(TtsBackend):
             context["native_speed"] = True
         if not text.strip():
             return np.zeros(0, dtype=np.float32)
+        # the front end's number-zh rules read every digit in Chinese ("1889" -> "yi ba ba jiu"); English text has
+        # its numbers spelled out in English first (text with Chinese in it keeps the zh rules)
+        from thundertalk.core.tts_backends.en_numbers import spell_numbers
+        text = spell_numbers(text)
         self.load()
         with self._lock:
             tts = self._tts
