@@ -139,9 +139,11 @@ TRANSLATION_TARGETS_NEW: list[tuple[str, str]] = [
 ]
 
 
-class TranslationModeCard(theme.Card):
+class TranslationModeCard(QWidget):
     """Off / Direct / Review switch, target-language picker, and the status
-    of the translation engine (missing → loading → ready / error).
+    of the translation engine (loading → ready / error). It sits inside the
+    SeamlessM4T card, the one model that translates, below that model's own
+    download / use row (so it has no frame, title or download button of its own).
 
     Settings semantics:
       - Mode = Off    → translation_target = "off"  (mode value preserved)
@@ -162,18 +164,19 @@ class TranslationModeCard(theme.Card):
         ]
 
     def __init__(self, settings) -> None:
-        super().__init__(radius=theme.RADIUS_CARD)
+        super().__init__()
         self._settings = settings
+        self.setStyleSheet("background: transparent;")
 
         ly = QVBoxLayout(self)
-        ly.setContentsMargins(24, 20, 24, 22)
-        ly.setSpacing(10)
+        ly.setContentsMargins(0, 4, 0, 8)
+        ly.setSpacing(8)
 
         head = QHBoxLayout()
         head.setSpacing(10)
         self._title_lbl = QLabel(t("models.translation"))
-        self._title_lbl.setFont(theme.font_serif(18))
-        self._title_lbl.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
+        self._title_lbl.setStyleSheet(
+            f"color: {theme.TEXT_PRIMARY}; font-size: 13px; font-weight: 600; background: transparent;")
         head.addWidget(self._title_lbl)
         head.addStretch()
         ly.addLayout(head)
@@ -192,6 +195,9 @@ class TranslationModeCard(theme.Card):
         self._segment.changed.connect(self._on_mode_clicked)
         controls.addWidget(self._segment)
         controls.addStretch()
+        self._into_lbl = QLabel(t("models.translate_into"))
+        self._into_lbl.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
+        controls.addWidget(self._into_lbl)
 
         self._target_combo = QComboBox()
         self._target_combo.setFixedHeight(34)
@@ -258,16 +264,12 @@ class TranslationModeCard(theme.Card):
         color, pulse, default_msg = palette.get(state, (theme.TEXT_MUTED, False, ""))
         self._dot.set_state(color, pulse)
         self._status_label.setText(message or default_msg)
-        if state == "missing":
-            self._action_btn.setText(t("models.btn.download"))
-            self._action_btn.setFixedWidth(96)
-            self._action_btn.show()
-        else:
-            self._action_btn.hide()
+        self._action_btn.hide()                     # the model's own row above has the download
         self._status_row.show()
 
     def retranslate(self) -> None:
         self._title_lbl.setText(t("models.translation"))
+        self._into_lbl.setText(t("models.translate_into"))
         from thundertalk.core.runtime import status
         self._subtitle_lbl.setText(t("models.translation_subtitle") + "  " + status())
         self._segment.set_options(self._modes())
@@ -605,6 +607,13 @@ class FamilyCard(theme.Card):
             layout.addWidget(row)
             self._rows[v.id] = row
 
+    def add_option_widget(self, widget) -> None:
+        """Append a per-family block below the variant rows (e.g. translation settings)."""
+        layout = self.layout()
+        layout.addSpacing(2)
+        layout.addWidget(theme.separator())
+        layout.addWidget(widget)
+
     def add_option_row(self, row_layout) -> None:
         """Append a per-family option row (e.g. a feature toggle)."""
         layout = self.layout()
@@ -761,10 +770,8 @@ class ModelsPage(QWidget):
             self._layout.addWidget(card)
             self._family_cards[family] = card
             if family == "SeamlessM4T-v2" and self._mode_card is not None:
-                self._layout.addWidget(self._mode_card)      # how translation is used, beside its model
+                card.add_option_widget(self._mode_card)      # how translation is used, inside its model's card
 
-        if self._mode_card is not None and self._layout.indexOf(self._mode_card) < 0:
-            self._layout.addWidget(self._mode_card)
         self._cloud_card = None
         if self._settings is not None:
             from thundertalk.ui.pages.cloud_card import CloudCard

@@ -61,6 +61,11 @@ def _no_real_keys_language_or_network(monkeypatch, tmp_path, request):
     # A developer running the CLI from source sets this so jobs are not handed to the installed app;
     # the service tests check exactly that hand-off.
     monkeypatch.delenv("THUNDERTALK_LOCAL", raising=False)
+    # The model slot and dictation lock are machine-wide files; a ThunderTalk app or `serve` running on
+    # this Mac holds them, so each test gets its own.
+    from thundertalk.core import priority
+    monkeypatch.setattr(priority.EXTRA_MODEL, "path", tmp_path / "locks" / "extra-model.lock")
+    monkeypatch.setattr(priority.DICTATION, "_shared_path", tmp_path / "locks" / "dictation.lock")
     monkeypatch.setenv("THUNDERTALK_CLOUD_USAGE", str(tmp_path / "cloud_usage.json"))
     for name in ("OPENAI_ADMIN_KEY", "THUNDERTALK_OPENAI_ADMIN_KEY"):
         monkeypatch.delenv(name, raising=False)

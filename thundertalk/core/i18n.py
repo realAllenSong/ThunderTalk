@@ -93,12 +93,13 @@ _STRINGS: dict[str, dict[str, str]] = {
     "models.download": {"en": "Download", "zh": "下载"},
     "models.delete": {"en": "Delete", "zh": "删除"},
     "models.downloading": {"en": "Downloading…", "zh": "下载中…"},
-    # Translation card (top of Models page)
-    "models.translation": {"en": "Translation", "zh": "翻译"},
+    # Translation settings (inside the SeamlessM4T card on the Models page)
+    "models.translation": {"en": "Translate while dictating", "zh": "听写时翻译"},
     "models.translation_subtitle": {
-        "en": "Speech translation via SeamlessM4T v2",
-        "zh": "通过 SeamlessM4T v2 进行语音翻译",
+        "en": "Direct pastes the translation; Review transcribes first, then lets you replace or keep the original.",
+        "zh": "直译：直接粘贴译文；审阅：先识别原文再翻译，由你选择替换或保留原文。",
     },
+    "models.translate_into": {"en": "Into", "zh": "译成"},
     "models.mode_off": {"en": "Off", "zh": "关闭"},
     "models.mode_direct": {"en": "Direct", "zh": "直译"},
     "models.mode_review": {"en": "Review", "zh": "审阅"},
