@@ -235,12 +235,10 @@ def subtitles(tagged: str, names: list[str], audio, sr: int):
     x = resample(np.asarray(audio, np.float32).reshape(-1), sr, align.SR)
     duration = len(x) / align.SR
     text = " ".join(s for _, s in turns)
-    pieces = []
     if duration <= align.MAX_SECONDS:
-        pieces = [(0.0, align.align(x, text))]
-    else:                                                   # long: align in ~4 min windows by turn
-        raise DialogueError("too_long", "Subtitles for dialogue over ~5 minutes are not supported yet")
-    words = [w for _, ws in pieces for w in ws]
+        words = list(align.align(x, text))
+    else:
+        words = _align_long(x, duration, [s for _, s in turns])
     segs, cursor = [], 0
     for who, said in turns:
         n = len([c for c in said if c.isalnum()])
@@ -253,3 +251,32 @@ def subtitles(tagged: str, names: list[str], audio, sr: int):
             segs.append(Segment(take[0][0], take[-1][1], said, names[who], take))
     return Transcript(segs, duration, "MOSS-TTSD", has_speakers=len({s.speaker for s in segs}) > 1,
                       speaker_names={})
+
+
+GROUP_SECONDS = 150.0              # turns aligned together in one pass (the aligner takes up to ~290 s)
+
+
+def _align_long(x, duration: float, turns: list[str]) -> list:
+    """Word times for a dialogue longer than the aligner's limit: turns go in groups of about
+    GROUP_SECONDS (estimated from their share of the characters), each aligned within a window that starts
+    where the previous group's last word ended, with room on both sides for a wrong estimate."""
+    from thundertalk.core import align
+    chars = [max(1, len([c for c in t if c.isalnum()])) for t in turns]
+    per_char = duration / max(1, sum(chars))
+    words, cursor, i = [], 0.0, 0
+    while i < len(turns):
+        j, est = i, 0.0
+        while j < len(turns) and (j == i or est + chars[j] * per_char <= GROUP_SECONDS):
+            est += chars[j] * per_char
+            j += 1
+        start = max(0.0, cursor - 1.0)
+        end = duration if j >= len(turns) else min(duration, cursor + est * 1.35 + 15.0)
+        end = min(end, start + align.MAX_SECONDS)
+        got = align.align(x[int(start * align.SR):int(end * align.SR)], " ".join(turns[i:j]))
+        shifted = [(a + start, b + start, w) for a, b, w in got]
+        words.extend(shifted)
+        if shifted:
+            cursor = shifted[-1][1]
+        i = j
+    return words
+

@@ -246,3 +246,28 @@ def test_dialogue_panel_plays_chunks_then_keeps_the_final_take(qapp, monkeypatch
     assert calls == [("start", 100, 24000), ("append", 50)] and not p._result_card.isHidden()
     p._on_done((np.zeros(150, np.float32), 24000, {"speakers": ["A", "B"]}))
     assert calls[-1] == ("end", 150, 24000) and p._result[0].shape == (150,)
+
+
+def test_long_dialogue_subtitles_align_in_windows(monkeypatch):
+    """Over the aligner's ~290 s limit: turns are aligned in groups inside windows that follow on, so
+    every word is timed, times only move forward and no pass exceeds the limit."""
+    from thundertalk.core import align
+    calls = []
+
+    def fake_align(x, text, lang="auto"):
+        seconds = len(x) / align.SR
+        calls.append(seconds)
+        chars = [c for c in text if c.isalnum()]
+        step = seconds / max(1, len(chars))
+        return [(k * step, (k + 1) * step, c) for k, c in enumerate(chars)]
+    monkeypatch.setattr(align, "align", fake_align)
+    lines = [f"{'主持人' if k % 2 == 0 else '嘉宾'}：" + "我们今天聊聊本地语音模型" * 8 for k in range(12)]
+    tagged, names = dialogue.parse_script("\n".join(lines))
+    sr = 16000
+    tr = dialogue.subtitles(tagged, names, np.zeros(sr * 600, np.float32), sr)
+    assert len(calls) > 1 and max(calls) <= align.MAX_SECONDS + 1e-6
+    words = [w for seg in tr.segments for w in seg.words]
+    assert len(words) == 12 * 8 * 12                                   # every character timed
+    starts = [w[0] for w in words]
+    assert all(b >= a - 1.0 for a, b in zip(starts, starts[1:]))       # windows overlap by at most 1 s
+    assert [s.speaker for s in tr.segments] == ["主持人", "嘉宾"] * 6 and tr.segments[-1].end <= 600

@@ -76,3 +76,12 @@ def test_json_text_joins_lines_without_breaking_cjk():
     assert _one_line("周末要不要去露营？\n最近天气超舒服。") == "周末要不要去露营？最近天气超舒服。"
     assert _one_line("Hello there\nfriend") == "Hello there friend"
     assert _one_line("Hello there,\n朋友") == "Hello there, 朋友"
+
+
+def test_chinese_without_punctuation_breaks_after_a_function_word():
+    """No comma near the middle: break after 的/了/是… instead of cutting a word such as 篇章 in half."""
+    from thundertalk.core.transcribe import _two_lines
+    out = _two_lines("这并不是告别这是一个篇章的结束也是新篇章的开始", 32, True)
+    first, second = out.split("\n")
+    assert first.endswith("的") and "篇\n章" not in out
+    assert _two_lines("我昨天用 MacBook Pro 跑了一下 Whisper 速度比 GPU 版本慢一点", 32, True).count("\n") == 1

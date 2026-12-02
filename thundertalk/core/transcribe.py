@@ -309,6 +309,10 @@ def _glue(prev: str, word: str, cjk: bool) -> str:
     return prev + (" " if latin or not cjk else "") + word
 
 
+_CJK_BREAK_AFTER = "的了是在和与及也就都还又而但把被让给对从向着过吧呢吗啊呀嘛"
+_CJK_NO_BREAK_BEFORE = "的了着过们吧呢吗啊呀嘛，。！？；：、）》」』"
+
+
 def _two_lines(text: str, limit: int, cjk: bool) -> str:
     """Break a cue longer than one line (half of ``limit``) near its middle:
     at a space for Latin text, after a comma for Chinese if one is close."""
@@ -319,6 +323,12 @@ def _two_lines(text: str, limit: int, cjk: bool) -> str:
         line = max(limit // 2, mid)
         marks = [i + 1 for i, c in enumerate(text[:-1])
                  if c in _CLAUSE_END + "。" and i + 1 <= line and len(text) - i - 1 <= line]
+        if not marks:
+            # No punctuation near the middle: break after a function word (的, 了, 是, 在…), as Chinese
+            # subtitle style does, so a word such as 篇章 is never split across the two lines.
+            marks = [i for i in range(2, len(text) - 1)
+                     if text[i - 1] in _CJK_BREAK_AFTER and text[i] not in _CJK_NO_BREAK_BEFORE
+                     and i <= line and len(text) - i <= line]
         if not marks:
             # Never cut inside a Latin word or number embedded in Chinese.
             def latin(c: str) -> bool:
