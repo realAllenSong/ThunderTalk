@@ -19,6 +19,9 @@ hidden_imports += ["mlx_qwen3_asr"]
 # mlx_audio loads STT model modules dynamically by name (MODEL_REMAPPING →
 # importlib), so static analysis misses them — collect the full tree.
 hidden_imports += collect_submodules("mlx_audio")
+# MLX 0.32.4+ imports mlx.__array_api_info (and _reprlib_fix) while its extension initializes; a
+# dunder module name is skipped by PyInstaller's analysis, and without it `import mlx.core` fails.
+hidden_imports += collect_submodules("mlx") + ["mlx.__array_api_info", "mlx._reprlib_fix"]
 hidden_imports += collect_submodules("mlx_lm")
 # huggingface_hub: needed by mlx_qwen3_asr for model downloads
 hidden_imports += ["huggingface_hub"]
@@ -115,6 +118,11 @@ custom_datas += collect_data_files("contractions")      # wetext → contraction
 custom_datas += collect_data_files("anyascii")
 custom_datas += collect_data_files("textsearch")
 custom_datas += collect_data_files("mlx")
+# transformers 5.2x reads the `kernels` package's data at import (translation failed without it).
+import importlib.util as _ilu2
+if _ilu2.find_spec("kernels"):
+    custom_datas += collect_data_files("kernels")
+    hidden_imports += collect_submodules("kernels")
 custom_datas += collect_data_files("mlx_qwen3_asr")
 custom_datas += collect_data_files("mlx_audio")
 custom_datas += collect_data_files("mlx_lm")
