@@ -745,7 +745,6 @@ class ModelsPage(QWidget):
             self._mode_card.target_changed.connect(self.translation_target_changed)
             self._mode_card.download_translator_clicked.connect(self.download_translator_requested)
             self._mode_card.mode_changed.connect(self._on_mode_changed)
-            self._layout.addWidget(self._mode_card)
 
         refresh_system_models()
         for family, variants in get_families().items():
@@ -761,7 +760,11 @@ class ModelsPage(QWidget):
                 card.add_option_row(row)
             self._layout.addWidget(card)
             self._family_cards[family] = card
+            if family == "SeamlessM4T-v2" and self._mode_card is not None:
+                self._layout.addWidget(self._mode_card)      # how translation is used, beside its model
 
+        if self._mode_card is not None and self._layout.indexOf(self._mode_card) < 0:
+            self._layout.addWidget(self._mode_card)
         self._cloud_card = None
         if self._settings is not None:
             from thundertalk.ui.pages.cloud_card import CloudCard

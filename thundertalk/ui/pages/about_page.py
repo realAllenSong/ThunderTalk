@@ -36,6 +36,15 @@ from thundertalk.core.updater import (
 from thundertalk.ui import theme
 
 
+MCP_COMMAND = "/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk --mcp"
+
+
+def agent_setup_text() -> str:
+    """One sentence any AI assistant (Claude Code, Codex, Cursor…) can act on."""
+    return (f"Set up ThunderTalk for me: add its MCP server ({MCP_COMMAND}) for all my projects, "
+            f"following {promo.REPO_URL}#command-line")
+
+
 class _CheckWorker(QThread):
     """Background GitHub Releases poll. Never raises — updater
     swallows network errors and returns None."""
@@ -187,23 +196,19 @@ class AboutPage(QWidget):
         tagline.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 14px; font-style: italic;")
         tagline.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ly.addWidget(tagline)
-        credits = QLabel(t("about.music_credits"))
-        credits.setWordWrap(True)
-        credits.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        credits.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
-        ly.addWidget(credits)
         ly.addSpacing(10)
+        # AI assistants: one sentence to hand them (repo + the one command), nothing to read here.
         agents = QLabel(t("about.agents"))
-        agents.setWordWrap(True)
         agents.setAlignment(Qt.AlignmentFlag.AlignCenter)
         agents.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 12px;")
         ly.addWidget(agents)
-        how = QPushButton(t("about.agents.link"))
-        how.setCursor(Qt.CursorShape.PointingHandCursor)
-        how.setStyleSheet(f"QPushButton {{ color: {theme.ACCENT_BLUE}; background: transparent; border: none;"
-                          " font-size: 12px; padding: 2px 6px; text-decoration: underline; }")
-        how.clicked.connect(lambda: webbrowser.open(promo.REPO_URL + "#command-line"))
-        ly.addWidget(how, alignment=Qt.AlignmentFlag.AlignCenter)
+        self._agents_copy = QPushButton(t("about.agents.copy"))
+        self._agents_copy.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._agents_copy.setToolTip(agent_setup_text())
+        self._agents_copy.setStyleSheet(f"QPushButton {{ color: {theme.ACCENT_BLUE}; background: transparent; border: none;"
+                                        " font-size: 12px; padding: 2px 6px; text-decoration: underline; }")
+        self._agents_copy.clicked.connect(self._copy_agent_setup)
+        ly.addWidget(self._agents_copy, alignment=Qt.AlignmentFlag.AlignCenter)
 
         ly.addStretch()
 
@@ -249,6 +254,13 @@ class AboutPage(QWidget):
         copyright.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
         copyright.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ly.addWidget(copyright)
+
+    def _copy_agent_setup(self) -> None:
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        QApplication.clipboard().setText(agent_setup_text())
+        self._agents_copy.setText(t("about.agents.copied"))
+        QTimer.singleShot(2000, lambda: self._agents_copy.setText(t("about.agents.copy")))
 
     def _recommend(self) -> None:
         from thundertalk.ui.recommend_dialog import RecommendDialog

@@ -68,8 +68,11 @@ def test_sidebar_click_opens_about_with_the_handle_not_the_name(window):
     from PySide6.QtWidgets import QLabel, QPushButton
     texts = " ".join(lb.text() for lb in page.findChildren(QLabel))
     assert "realAllenSong" in texts and "Zhiyuan" not in texts
-    assert "MCP" in texts and "--cli" in texts
-    assert any(b.text() in ("怎么接入", "How to connect") for b in page.findChildren(QPushButton))
+    copy = next(b for b in page.findChildren(QPushButton) if b.text() in ("复制一句话发给它", "Copy one line to send it"))
+    _click(copy)
+    from PySide6.QtWidgets import QApplication
+    sent = QApplication.clipboard().text()
+    assert "--mcp" in sent and "github.com/realAllenSong/ThunderTalk" in sent
 
 
 def test_sound_flow_with_real_clicks(window, monkeypatch, tmp_path):
