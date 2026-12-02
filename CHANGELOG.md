@@ -2,6 +2,11 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.22.1 (2026-12-01)
+
+- **Dialogue plays while it is being made.** Studio ▸ Speak ▸ Dialogue starts playing about 2 seconds of audio at a time as MOSS-TTSD writes it, instead of after the whole take: on a three-turn, 16-second dialogue the first sound came after 9.7 s instead of 19.1 s (model loading included). The saved take is unchanged; it replaces the streamed audio for replay and Save.
+- **Up-to-date speech libraries:** mlx-audio 0.4.5 → 0.6.9, with MLX 0.32.5 and Transformers 5.25. Checked against the previous versions on the same tests: transcription errors 8.1 % both, every engine's voice read back word for word, word times and speaker labels identical, dialogue read back with no errors, nothing slower.
+
 ## v1.22.0 (2026-12-01)
 
 Who said what and when: word-level timing and speaker labels for any recognizer, multi-speaker dialogue voice-overs, Stable Audio 3 for instrumentals, and IndexTTS without PyTorch.
