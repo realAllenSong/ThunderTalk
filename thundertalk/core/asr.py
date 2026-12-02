@@ -205,6 +205,25 @@ def load_qwen_mlx(path_or_repo: str):
     return model
 
 
+def seed_tokenizer(model_dir: str) -> None:
+    """Serve the Qwen3-ASR tokenizer from the model folder on disk.
+
+    Handed a model object, mlx_qwen3_asr looks its tokenizer up under the default
+    repo id, i.e. the Hugging Face cache of Qwen/Qwen3-ASR-0.6B. Without that cache
+    it either fails offline (thundertalk serve, --cli) or downloads the whole 1.8 GB
+    base model just for two text files. Every Qwen3-ASR size and our tuned model
+    share one tokenizer (vocab.json and merges.txt are byte-identical)."""
+    from pathlib import Path
+    p = Path(model_dir)
+    if not ((p / "vocab.json").is_file() and (p / "merges.txt").is_file()):
+        return
+    from mlx_qwen3_asr.config import DEFAULT_MODEL_ID
+    from mlx_qwen3_asr.tokenizer import Tokenizer, _TokenizerHolder
+    key = _TokenizerHolder._canonical_key(DEFAULT_MODEL_ID)
+    if _TokenizerHolder._cache.get(key) is None:
+        _TokenizerHolder._cache.put(key, Tokenizer(str(p)))
+
+
 def remember_encoder_output(model) -> None:
     """Keep the audio encoder's last output on ``model``.
 
@@ -523,6 +542,7 @@ class AsrEngine:
 
         print(f"[ASR-MLX] Calling load_model({source!r})...")
         model = load_qwen_mlx(source)
+        seed_tokenizer(source)
         evaluate_model(model)
         remember_encoder_output(model)
         mx.clear_cache()
