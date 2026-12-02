@@ -46,7 +46,7 @@ def _third_party() -> Path:
 class IndexTTSBackend(TtsBackend):
     preemptible = True
     info = BackendInfo(
-        params="~0.8B", language_codes=("zh", "en", "ja", "es", "ar"), speed="realtime",
+        params="~0.8B", language_codes=("zh", "en", "ja", "es", "ar"), speed="indextts",
         backbone_params=True,
         id="indextts",
         name="IndexTTS-2.5",

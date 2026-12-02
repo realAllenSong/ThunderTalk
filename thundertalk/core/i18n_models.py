@@ -107,9 +107,18 @@ MODELS = {
     "models.speed.unmeasured": {"en": "Speed not measured", "zh": "速度未测量"},
     "models.speed.music_sa3_small": {"en": "30 s of music in about 1 s · M3 Max", "zh": "30 秒音乐约 1 秒生成 · M3 Max"},
     "models.speed.music_sa3_medium": {"en": "30 s of music in about 30 s · M3 Max", "zh": "30 秒音乐约 30 秒生成 · M3 Max"},
+    # Measured 2026-12-01 per clip, end to end, model loaded (12 reference clips, ~7 s each)
     "models.speed.qwen_mlx": {
-        "en": "~11× real time · M3 Max",
-        "zh": "约 11 倍实时速度 · M3 Max",
+        "en": "~8× real time · M3 Max",
+        "zh": "约 8 倍实时速度 · M3 Max",
+    },
+    "models.speed.qwen_mlx_tuned": {
+        "en": "~16× real time · M3 Max",
+        "zh": "约 16 倍实时速度 · M3 Max",
+    },
+    "models.speed.indextts": {
+        "en": "~0.6× real time (slower than real time) · M3 Max",
+        "zh": "约 0.6 倍实时速度（比实时慢）· M3 Max",
     },
     "models.speed.qwen_cpu": {
         "en": "~12× real time · M3 Max",

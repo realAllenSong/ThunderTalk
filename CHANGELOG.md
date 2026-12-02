@@ -2,6 +2,11 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.22.2 (2026-12-01)
+
+- **Subtitles:** a two-line Chinese subtitle with no punctuation near the middle now breaks after a function word (的、了、是、在…) instead of inside a word (篇｜章). Dialogue subtitles now work past the aligner's ~5-minute limit: turns are aligned in windows that follow on; on a real 5-minute interview the turn starts came within 0.04 s of the recognizer's timestamps (median), 0.20 s at the 90th percentile.
+- **Speed labels on the Models page** re-measured on an M3 Max, per short clip, end to end: ThunderTalk ASR 0.6B ~16× real time (it showed Qwen3's ~11×), Qwen3-ASR 0.6B MLX ~8×, and IndexTTS ~0.6× (slower than real time; it said real time). VoxCPM2 and LongCat stay at about real time (0.99× and 0.96×).
+
 ## v1.22.1 (2026-12-01)
 
 - **Dialogue plays while it is being made.** Studio ▸ Speak ▸ Dialogue starts playing about 2 seconds of audio at a time as MOSS-TTSD writes it, instead of after the whole take: on a three-turn, 16-second dialogue the first sound came after 9.7 s instead of 19.1 s (model loading included). The saved take is unchanged; it replaces the streamed audio for replay and Save.
