@@ -3,8 +3,8 @@ CLEANUP = {
     "nav.proofread": {"en": "AI Proofread", "zh": "AI 校对"},
     "cleanup.title": {"en": "AI proofreading", "zh": "AI 校对"},
     "cleanup.subtitle": {
-        "en": "Fixes words the recognizer misheard — names, model and product names, jargon, typos — using the context, your hotwords and the model's knowledge. Minimal edits; never translates or rewrites.",
-        "zh": "修正识别错的词——人名、模型与产品名、专业术语、同音错字——参考上下文、你的热词和模型自身知识。只做最小改动，不翻译、不改写。"},
+        "en": "Turns dictation into what you meant to write: removes um, uh and repeated words, keeps only your correction when you change your mind, adds punctuation, and fixes misheard names and terms. Your own words stay; it never rewrites or translates. About 4 s with Codex.",
+        "zh": "把听写整理成你想写的样子：去掉“嗯、呃、那个”和重复的词，说错改口时只留改后的说法，加上标点，并改正听错的人名和术语。你说的话原样保留，不改写、不翻译。用 Codex 约 4 秒。"},
     "cleanup.enable": {"en": "Proofread dictation", "zh": "校对听写文字"},
     "cleanup.description": {
         "en": "The raw text is pasted at once; the corrected text replaces it only if you haven't typed or clicked since.",

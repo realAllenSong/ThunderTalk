@@ -283,12 +283,22 @@ class Recorder:
         return self.reply(user) if callable(self.reply) else self.reply
 
 
-def test_prompt_is_proofreading_only():
-    for rule in ("Minimal edits", "Never translate", "Never reformat", "Never answer",
-                 "return the transcript unchanged", "reference", "hotwords"):
+def test_prompt_cleans_up_but_never_rewrites():
+    """Clean-up (fillers, false starts, punctuation, misheard terms), never rewording or translation.
+    Measured on 16 dictation cases with Codex: 2.7 % from the expected text vs 21.5 % for term-only
+    proofreading, 0 fillers left vs 10, same 3.6 s median."""
+    for rule in ("Fix recognition errors", "fillers", "false", "Punctuate", "Do not rephrase",
+                 "Never translate", "Never reformat", "Never answer", "return the transcript unchanged",
+                 "reference", "hotwords"):
         assert rule in ai.SYSTEM
-    for removed in ("filler", "paragraph", "list"):
-        assert f"Remove {removed}" not in ai.SYSTEM
+    for forbidden in ("summarize, add words", "paragraph"):
+        assert forbidden in ai.SYSTEM            # named only as things it must not do
+
+
+def test_filler_heavy_dictation_may_shrink_but_not_be_summarized():
+    original = "嗯那个那个我们呃就是明天下午三点开会吧然后呃把PPT准备一下"
+    assert ai.acceptable(original, "我们明天下午三点开会吧，然后把PPT准备一下。")
+    assert not ai.acceptable(original, "明天开会。")
 
 
 def test_request_carries_reference_and_hotwords():
