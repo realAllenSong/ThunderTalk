@@ -2,6 +2,11 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.22.3 (2026-12-02)
+
+- **Recognition no longer depends on a second copy of Qwen3-ASR.** The default model (ThunderTalk ASR 0.6B) took its tokenizer from the Hugging Face cache of the base Qwen3-ASR 0.6B, which it does not download. Without that cache, `thundertalk serve` answered every transcription with an error, `--cli` and offline use failed, and in the app the first dictation silently downloaded the 1.8 GB base model for two small text files. The tokenizer now comes from the model's own folder (its vocabulary and merges are byte-identical to the base model's and to 1.7B's). Checked offline with an empty Hugging Face cache: previews and final results, with hotwords, came back word for word.
+- **Release checks:** the click check no longer counts the glottal pulses of a low, buzzy voice (Kokoro 63 failed at 4.1-4.6 "clicks" a second; the spikes repeat every pitch period and are already in Kokoro's raw output). Re-scoring all 150 files of the 1.22.2 check: 4 over the limit before, none after; 626 of 900 clicks injected on purpose are still caught (644 before).
+
 ## v1.22.2 (2026-12-01)
 
 - **Subtitles:** a two-line Chinese subtitle with no punctuation near the middle now breaks after a function word (的、了、是、在…) instead of inside a word (篇｜章). Dialogue subtitles now work past the aligner's ~5-minute limit: turns are aligned in windows that follow on; on a real 5-minute interview the turn starts came within 0.04 s of the recognizer's timestamps (median), 0.20 s at the 90th percentile.
