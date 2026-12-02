@@ -171,12 +171,14 @@ def test_combined_index_progress_never_finishes_before_models(monkeypatch):
 
 
 @pytest.mark.parametrize("lang", ["en", "zh"])
-def test_index_card_shows_component_and_blocks_until_restart(qtbot, isolated_home, monkeypatch, lang):
+def test_index_card_needs_no_component_or_restart(qtbot, isolated_home, monkeypatch, lang):
+    """IndexTTS runs without PyTorch since 1.22: its card never mentions the component and a pending
+    restart (for translation's component) does not block it."""
     from thundertalk.core import i18n, speech
     from thundertalk.ui.studio.speak_tab import SpeakTab
     monkeypatch.setattr(i18n, "LANG", lang)
     monkeypatch.setattr(runtime, "needed", lambda *_: True)
-    monkeypatch.setattr(runtime, "restart_needed", lambda *_: False)
+    monkeypatch.setattr(runtime, "restart_needed", lambda *_: True)
     for b in speech.backends():
         monkeypatch.setattr(b, "is_ready", lambda: False)
     tab = SpeakTab()
@@ -184,14 +186,10 @@ def test_index_card_shows_component_and_blocks_until_restart(qtbot, isolated_hom
     tab._engine_id = "indextts"
     tab._voice_id = speech.backend("indextts").voices()[0].id
     tab._refresh()
-    assert "PyTorch" in tab._engine_body.text() and "90 MB" in tab._engine_body.text()
-    assert not tab._go.isEnabled()
-    monkeypatch.setattr(runtime, "needed", lambda *_: False)
-    monkeypatch.setattr(runtime, "restart_needed", lambda *_: True)
+    assert "PyTorch" not in tab._engine_body.text() and "90 MB" not in tab._engine_body.text()
+    assert not tab._dl_btn.isHidden()
     monkeypatch.setattr(speech.backend("indextts"), "is_ready", lambda: True)
-    tab._refresh()
-    assert i18n.t("runtime.restart") in tab._engine_body.text()
-    assert tab._dl_btn.isHidden() and not tab._engine_ready()
+    assert tab._engine_ready()
 
 
 def test_concurrent_installers_publish_once(component, monkeypatch):

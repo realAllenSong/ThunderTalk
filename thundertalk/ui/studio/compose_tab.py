@@ -107,6 +107,15 @@ class ComposeTab(QWidget):
         ely = QVBoxLayout(ecard)
         ely.setContentsMargins(24, 20, 24, 20)
         ely.setSpacing(10)
+        # What to make comes first; the model and its download follow from it.
+        mode = self._pref("compose_mode", "song")
+        self._mode = SegmentedControl([(k, t(f"studio.compose.mode.{k}")) for k in MODES],
+                                      mode if mode in MODES else "song")
+        self._mode.changed.connect(self._on_mode)
+        mrow = QHBoxLayout()
+        mrow.addWidget(self._mode)
+        mrow.addStretch()
+        ely.addLayout(mrow)
         head = QHBoxLayout()
         head.setSpacing(12)
         self._cap_model = _caption()
@@ -147,14 +156,6 @@ class ComposeTab(QWidget):
         sly = QVBoxLayout(scard)
         sly.setContentsMargins(24, 20, 24, 20)
         sly.setSpacing(10)
-        mode = self._pref("compose_mode", "song")
-        self._mode = SegmentedControl([(k, t(f"studio.compose.mode.{k}")) for k in MODES],
-                                      mode if mode in MODES else "song")
-        self._mode.changed.connect(self._on_mode)
-        mrow = QHBoxLayout()
-        mrow.addWidget(self._mode)
-        mrow.addStretch()
-        sly.addLayout(mrow)
         self._cap_style = _caption()
         sly.addWidget(self._cap_style)
         self._style = QPlainTextEdit()
@@ -300,6 +301,10 @@ class ComposeTab(QWidget):
     # ── public ────────────────────────────────────────────────────────
     def busy(self) -> bool:
         return self._job is not None or self._dl is not None or self._check is not None
+
+    def gpu_busy(self) -> bool:
+        """Model work that would compete for memory with another tab (a download does not)."""
+        return self._job is not None or self._check is not None
 
     def set_engine(self, engine) -> None:
         self._engine = engine
@@ -535,7 +540,7 @@ class ComposeTab(QWidget):
         ready = not pending_mb
         self._dl_btn.setText(t("studio.engine.download_named").format(name=m.info.name, size=_gb(pending_mb)))
         self._dl_btn.setVisible(not ready and not downloading)
-        self._dl_btn.setEnabled(not self.busy() and not self._blocked)
+        self._dl_btn.setEnabled(self._dl is None)              # downloading never competes with other tabs
         self._dl_cancel.setVisible(downloading)
         self._dl_bar.setVisible(downloading)
         if not downloading:
@@ -560,9 +565,16 @@ class ComposeTab(QWidget):
 
     # ── download ──────────────────────────────────────────────────────
     def _download(self) -> None:
-        if self.busy() or self._blocked:
+        if self._dl is not None:
             return
         m = music.model(self._model_id)
+        if m.engine == "sa3":                     # Stability AI Community License: accepted before the download
+            from thundertalk.core import sfx
+            dialog = StyledDialog(self, title=t("sound.license.title"),
+                                  body=sfx.LICENSE_NOTE["zh" if i18n.LANG == "zh" else "en"],
+                                  accept_label=t("sound.license.accept"), cancel_label=t("common.cancel"))
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
         w = BackendDownloadWorker(music.with_planner(m) if self._planner_on() else m.info)    # SA3: m.info
         self._dl = w
         w.progress.connect(self._on_dl_progress)
@@ -572,7 +584,6 @@ class ComposeTab(QWidget):
         self._dl_bar.set_indeterminate(True)
         self._dl_status.setText(t("studio.engine.connecting"))
         self._refresh()
-        self.busy_changed.emit(True)
         w.start()
 
     def _on_dl_progress(self, pct: int, msg: str) -> None:
@@ -593,7 +604,6 @@ class ComposeTab(QWidget):
         self._dl_status.setText("")
         self._dl_cancel.setEnabled(True)
         self._refresh()
-        self.busy_changed.emit(self.busy())
 
     # ── generate ──────────────────────────────────────────────────────
     def build_request(self) -> tuple[MusicRequest, int]:
@@ -728,14 +738,14 @@ class ComposeTab(QWidget):
                                  if not r.meta.get("instrumental") and (r.meta.get("lyrics") or r.meta.get("shown_lyrics")))
         self._next_check()
         self._refresh()
-        self.busy_changed.emit(self.busy())
+        self.busy_changed.emit(self.gpu_busy())
 
     def _next_check(self) -> None:
         if self._shutting_down or not self._check_queue:
             self._cancel.hide()
             self._go.show()
             self._refresh()
-            self.busy_changed.emit(self.busy())
+            self.busy_changed.emit(self.gpu_busy())
             return
         row = self._check_queue.pop(0)
         w = self._make_check(row.path, self._engine, row.meta)

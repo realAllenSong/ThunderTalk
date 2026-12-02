@@ -368,6 +368,10 @@ class SoundTab(QWidget):
     def busy(self) -> bool:
         return self._job is not None or self._dl is not None
 
+    def gpu_busy(self) -> bool:
+        """Model work that would compete for memory with another tab (a download does not)."""
+        return self._job is not None
+
     def set_engine(self, engine) -> None:                 # the dictation engine is not used here
         pass
 
@@ -519,7 +523,7 @@ class SoundTab(QWidget):
 
     # ── downloads ─────────────────────────────────────────────────────
     def _download(self) -> None:
-        if self.busy() or self._blocked:
+        if self._dl is not None:
             return
         note = foley.LICENSE_NOTE if self._video_mode() else (sfx.LICENSE_NOTE if self._engine_id() in sfx.NEEDS_LICENSE else None)
         if note:
@@ -537,7 +541,6 @@ class SoundTab(QWidget):
         self._dl_bar.set_indeterminate(True)
         self._dl_status.setText(t("studio.engine.connecting"))
         self._refresh()
-        self.busy_changed.emit(True)
         w.start()
 
     def _on_dl_progress(self, pct: int, msg: str) -> None:
@@ -556,7 +559,6 @@ class SoundTab(QWidget):
         self._dl = None
         self._dl_status.setText("")
         self._refresh()
-        self.busy_changed.emit(self.busy())
 
     # ── generate ──────────────────────────────────────────────────────
     def _choose_video(self) -> None:
@@ -688,7 +690,7 @@ class SoundTab(QWidget):
             self._start(kind, job)
             return
         self._refresh()
-        self.busy_changed.emit(self.busy())
+        self.busy_changed.emit(self.gpu_busy())
 
     # ── takes ─────────────────────────────────────────────────────────
     def _add_group(self, result: dict) -> None:

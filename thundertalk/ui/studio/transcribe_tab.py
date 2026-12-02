@@ -398,6 +398,10 @@ class TranscribeTab(QWidget):
         return any(w is not None for w in (self._worker, self._dl_worker, self._batch,
                                           self._burn_worker, self._notes_worker))
 
+    def gpu_busy(self) -> bool:
+        """Transcribing or burning (a model download does not compete with the other tabs)."""
+        return any(w is not None for w in (self._worker, self._batch, self._burn_worker, self._notes_worker))
+
     def set_blocked(self, on: bool) -> None:
         """Compose is running a music job: Transcribe waits for it."""
         self._blocked = on

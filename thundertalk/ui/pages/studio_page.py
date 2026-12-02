@@ -40,6 +40,12 @@ class _StudioStack(QWidget):
             page.setVisible(i == index)
 
 
+def _gpu_busy(tab) -> bool:
+    """A tab doing model work that competes for memory; downloads never block another tab."""
+    gpu = getattr(tab, "gpu_busy", None)
+    return gpu() if callable(gpu) else tab.busy()
+
+
 def _compose_supported() -> bool:
     from thundertalk.core import music
     from thundertalk.core.music_process import total_memory_mb
@@ -160,19 +166,19 @@ class StudioPage(QWidget):
 
     def _on_heavy_busy(self, on: bool) -> None:
         # The signal can arrive before the tab's own state says busy: trust it either way.
-        any_heavy = on or any(h.busy() for h in self._heavy())
+        any_heavy = on or any(_gpu_busy(h) for h in self._heavy())
         self._speak.set_blocked(any_heavy)
         self._transcribe.set_blocked(any_heavy)
         self._sync_blocked()
 
     def _sync_blocked(self) -> None:
-        light = self._speak.busy() or self._transcribe.busy()
+        light = _gpu_busy(self._speak) or _gpu_busy(self._transcribe)
         if self._compose is not None:
-            blocked = light or self._sound.busy()
+            blocked = light or _gpu_busy(self._sound)
             if blocked != self._compose_blocked:
                 self._compose_blocked = blocked
                 self._compose.set_blocked(blocked)
-        blocked = light or (self._compose is not None and self._compose.busy())
+        blocked = light or (self._compose is not None and _gpu_busy(self._compose))
         if blocked != self._sound_blocked:
             self._sound_blocked = blocked
             self._sound.set_blocked(blocked)

@@ -52,6 +52,18 @@ def _voice_tag(v, zh: bool) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def _fav_key(vid: str) -> str:
+    """What a favourite is: a shared preset voice by its name across engines (``warm-female-zh``), any
+    other voice by its full id (``kokoro:3``, ``apple:…``)."""
+    from thundertalk.core.tts_backends.presets import load_presets
+    if ":" not in vid:
+        return vid
+    engine, slug = vid.split(":", 1)
+    if engine in ("voxcpm2", "indextts", "longcat") and slug in {p.slug for p in load_presets()}:
+        return slug
+    return vid
+
+
 def default_voice() -> str:
     """The first voice to offer: Kokoro when it is already on disk (small and
     instant), otherwise VoxCPM2's warm voice in the UI language."""
@@ -382,6 +394,10 @@ class SpeakTab(QWidget):
         return self._synth is not None or self._dl is not None or (
             self._dialogue is not None and self._dialogue.busy())
 
+    def gpu_busy(self) -> bool:
+        """Speech being made (a download does not compete with the other tabs)."""
+        return self._synth is not None or (self._dialogue is not None and self._dialogue.gpu_busy())
+
     def set_blocked(self, on: bool) -> None:
         """Compose is running a music job: Generate and preloading wait for it."""
         if self._dialogue is not None:
@@ -495,7 +511,7 @@ class SpeakTab(QWidget):
         favs = self._favorites()
         for v in b.voices():
             chip = VoiceChip(v.name, _voice_tag(v, zh), previewable=has_preview(v.id), starrable=True,
-                             starred=v.id in favs)
+                             starred=_fav_key(v.id) in favs)
             chip.setToolTip(v.blurb_zh if zh else v.blurb_en)
             chip.clicked.connect(lambda _=False, vid=v.id: self._select(vid))
             chip.preview.connect(lambda vid=v.id: self._toggle_preview(vid))
@@ -556,17 +572,19 @@ class SpeakTab(QWidget):
             self.toast.emit(t("studio.play_failed"), "warn")
             return
         self._preview_vid = vid
-        for chips in (self._chips, self._fav_chips):
-            if vid in chips:
-                chips[vid].set_playing(True)
+        if vid in self._chips:
+            self._chips[vid].set_playing(True)
+        if _fav_key(vid) in self._fav_chips:
+            self._fav_chips[_fav_key(vid)].set_playing(True)
         self._preview_timer.start()
 
     def _stop_preview(self) -> None:
         self._preview_timer.stop()
         self._preview.stop()
-        for chips in (self._chips, self._fav_chips):
-            if self._preview_vid in chips:
-                chips[self._preview_vid].set_playing(False)
+        if self._preview_vid in self._chips:
+            self._chips[self._preview_vid].set_playing(False)
+        if self._preview_vid and _fav_key(self._preview_vid) in self._fav_chips:
+            self._fav_chips[_fav_key(self._preview_vid)].set_playing(False)
         self._preview_vid = None
 
     def _on_preview_tick(self) -> None:
@@ -576,51 +594,82 @@ class SpeakTab(QWidget):
     def _mark_selected(self) -> None:
         for vid, chip in self._chips.items():
             chip.setChecked(vid == self._voice_id)
-        for vid, chip in self._fav_chips.items():
-            chip.setChecked(vid == self._voice_id)
+        for key, chip in self._fav_chips.items():
+            chip.setChecked(key == _fav_key(self._voice_id))
 
     # ── favourites ────────────────────────────────────────────────────
+    # A favourite is a voice, not an engine's copy of it: the shared preset voices exist in VoxCPM2,
+    # IndexTTS and LongCat under one name, so starring one stars it everywhere, and picking it keeps the
+    # engine in use when that engine has it.
     def _favorites(self) -> list[str]:
         if getattr(self, "_favs", None) is None:
             favs = self._pref("studio_favorites", []) or []
-            self._favs = [f for f in favs if isinstance(f, str)]
+            keys: list[str] = []
+            for f in favs:                       # older settings kept "<engine>:<slug>"
+                if isinstance(f, str) and _fav_key(f) not in keys:
+                    keys.append(_fav_key(f))
+            self._favs = keys
         return list(self._favs)
 
     def _set_favorite(self, vid: str, on: bool) -> None:
-        self._favs = [f for f in self._favorites() if f != vid] + ([vid] if on else [])
+        key = _fav_key(vid)
+        self._favs = [f for f in self._favorites() if f != key] + ([key] if on else [])
         self._save_pref("studio_favorites", list(self._favs))
-        if vid in self._chips:
-            self._chips[vid].set_starred(on)
+        for cid, chip in self._chips.items():
+            if not cid.startswith(MY_PREFIX) and _fav_key(cid) == key:
+                chip.set_starred(on)
         self._rebuild_favorites()
 
+    def _resolve_favorite(self, key: str) -> Optional[tuple]:
+        """(voice id, backend) for a favourite: in the engine in use if it has the voice, else the first
+        engine that does (downloaded engines first)."""
+        engines = self._backends()
+        if ":" in key:                           # an engine's own voice (Kokoro, system voices)
+            b = next((e for e in engines if e.info.id == key.split(":", 1)[0]), None)
+            return (key, b) if b is not None and any(v.id == key for v in b.voices()) else None
+        order = sorted(engines, key=lambda e: (e.info.id != self._engine_id, not e.is_ready()))
+        for e in order:
+            vid = f"{e.info.id}:{key}"
+            if any(v.id == vid for v in e.voices()):
+                return vid, e
+        return None
+
     def _rebuild_favorites(self) -> None:
-        """Starred voices from any engine, one click away: picking one also picks its engine."""
+        """Starred voices, each once, one click away."""
         self._clear_flow(self._fav_host, self._fav_flow)
         self._fav_chips = {}
         zh = i18n.LANG == "zh"
-        engines = {b.info.id: b for b in self._backends()}
-        for vid in self._favorites():
-            b = engines.get(vid.split(":", 1)[0])
-            v = next((x for x in b.voices() if x.id == vid), None) if b is not None else None
-            if v is None:
+        for key in self._favorites():
+            found = self._resolve_favorite(key)
+            if found is None:
                 continue                       # an engine now hidden, or a system voice this Mac lacks
-            chip = VoiceChip(v.name, f"{_voice_tag(v, zh)} · {b.info.name}", previewable=has_preview(vid),
-                             starrable=True, starred=True)
+            vid, b = found
+            v = next(x for x in b.voices() if x.id == vid)
+            sub = _voice_tag(v, zh) if ":" not in key else f"{_voice_tag(v, zh)} · {b.info.name}"
+            chip = VoiceChip(v.name, sub, previewable=has_preview(vid), starrable=True, starred=True)
             chip.setToolTip(v.blurb_zh if zh else v.blurb_en)
-            chip.clicked.connect(lambda _=False, fid=vid: self._pick_favorite(fid))
-            chip.preview.connect(lambda fid=vid: self._toggle_preview(fid))
-            chip.star_toggled.connect(lambda on, fid=vid: self._set_favorite(fid, on))
-            chip.setChecked(vid == self._voice_id)
+            chip.clicked.connect(lambda _=False, k=key: self._pick_favorite(k))
+            chip.preview.connect(lambda k=key: self._preview_favorite(k))
+            chip.star_toggled.connect(lambda on, k=key: self._set_favorite(k, on))
+            chip.setChecked(_fav_key(self._voice_id) == key)
             self._fav_flow.addWidget(chip)
-            self._fav_chips[vid] = chip
+            self._fav_chips[key] = chip
         for w in (self._cap_fav, self._fav_host, self._fav_rule):
             w.setVisible(bool(self._fav_chips))
 
-    def _pick_favorite(self, vid: str) -> None:
-        bid = vid.split(":", 1)[0]
-        if bid != self._engine_id:
-            self._engine_pick.set_current(bid)
-            self._on_engine(bid)
+    def _preview_favorite(self, key: str) -> None:
+        found = self._resolve_favorite(key)
+        if found is not None:
+            self._toggle_preview(found[0])
+
+    def _pick_favorite(self, key: str) -> None:
+        found = self._resolve_favorite(key)
+        if found is None:
+            return
+        vid, b = found
+        if b.info.id != self._engine_id:
+            self._engine_pick.set_current(b.info.id)
+            self._on_engine(b.info.id)
         self._select(vid)
 
     def _select(self, vid: str) -> None:
@@ -878,7 +927,7 @@ class SpeakTab(QWidget):
     def _engine_ready(self) -> bool:
         from thundertalk.core.runtime import restart_needed
         b = self._needed_backend()
-        return b.is_ready() and not (b.info.id == "indextts" and restart_needed())
+        return b.is_ready() and not ("torch" in b.info.components and restart_needed())
 
     def _refresh(self) -> None:
         b = self._needed_backend()
@@ -888,15 +937,15 @@ class SpeakTab(QWidget):
         size = b.info.size_mb
         size_txt = f"{size / 1000:.1f} GB" if size >= 1000 else f"{size} MB"
         from thundertalk.core.runtime import SIZE_MB, needed, restart_needed, status
-        component = status() if b.info.id == "indextts" else ""
-        if b.info.id == "indextts" and needed():
+        component = status() if "torch" in b.info.components else ""
+        if "torch" in b.info.components and needed():
             size_txt += f" + {SIZE_MB} MB"
         self._engine_card.setVisible(not ready or downloading or bool(component))
         self._engine_title.setText(t("studio.engine.title_named").format(name=b.info.name))
         self._engine_body.setText((b.info.blurb_zh if zh else b.info.blurb_en) + "  "
                                   + t("studio.engine.size").format(size=size_txt) + "  " + component)
         self._dl_btn.setText(t("studio.engine.download_named").format(name=b.info.name, size=size_txt))
-        self._dl_btn.setVisible(not downloading and not (b.info.id == "indextts" and restart_needed()))
+        self._dl_btn.setVisible(not downloading and not ("torch" in b.info.components and restart_needed()))
         if not b.info.downloads:                    # built into macOS: nothing to download
             self._engine_body.setText(t("studio.voices.none_apple"))
             self._dl_btn.setVisible(False)
@@ -925,7 +974,8 @@ class SpeakTab(QWidget):
 
     def _on_backend_downloaded(self, _result) -> None:
         from thundertalk.core.runtime import restart_needed
-        key = "runtime.restart" if self._engine_id == "indextts" and restart_needed() else "studio.engine.ready"
+        key = ("runtime.restart" if "torch" in speech.backend(self._engine_id).info.components and restart_needed()
+               else "studio.engine.ready")
         self.toast.emit(t(key), "success")
 
     def _on_dl_progress(self, pct: int, msg: str) -> None:

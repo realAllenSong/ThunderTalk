@@ -1343,11 +1343,23 @@ def test_compose_and_the_other_tabs_block_each_other(qapp, isolated_home, monkey
         compose.busy_changed.emit(False)
         assert not speak._blocked and not tr_tab._blocked
 
-        monkeypatch.setattr(speak, "busy", lambda: True)
+        monkeypatch.setattr(speak, "gpu_busy", lambda: True)
         page._sync_blocked()
         assert compose._blocked and not compose._go.isEnabled()
         assert compose._go.toolTip() == t_("studio.compose.blocked")
-        monkeypatch.setattr(speak, "busy", lambda: False)
+        assert compose._dl_btn.isEnabled()                   # a download never waits for another tab
+        monkeypatch.setattr(speak, "gpu_busy", lambda: False)
+        page._sync_blocked()
+        assert not compose._blocked
+        # Speak downloading an engine is busy for Speak itself, but blocks nothing else
+        class _Dl:
+            def cancel(self):
+                pass
+
+            def wait(self, *_):
+                return True
+        monkeypatch.setattr(speak, "_dl", _Dl())
+        assert speak.busy() and not speak.gpu_busy()
         page._sync_blocked()
         assert not compose._blocked
     finally:
@@ -1411,20 +1423,42 @@ def test_the_dialog_for_another_way_of_speaking_opens_and_saves_to_that_voice(qa
 
 # ── favourites and the local-only engine list ────────────────────────────
 
-def test_starring_a_voice_puts_it_in_favourites_and_it_picks_its_engine(speak):
+def test_a_favourite_is_the_voice_whichever_engine_speaks_it(speak):
+    """Starring 温婉女声 in LongCat stars it in VoxCPM2 and IndexTTS too; the favourites row lists it once,
+    and picking it keeps the engine in use."""
     pick_engine(speak, "longcat")
     vid = next(v for v in speak._chips if v.startswith("longcat:"))
+    slug = vid.split(":", 1)[1]
     assert speak._cap_fav.isHidden()
     speak._chips[vid].set_starred(True)
     speak._chips[vid].star_toggled.emit(True)
-    assert list(speak._fav_chips) == [vid] and not speak._cap_fav.isHidden()
+    assert list(speak._fav_chips) == [slug] and not speak._cap_fav.isHidden()
     pick_engine(speak, "voxcpm2")
-    assert vid in speak._fav_chips and speak._fav_chips[vid].is_starred()           # still there on another engine
+    assert speak._chips[f"voxcpm2:{slug}"].is_starred()                        # the same voice, starred here too
+    assert list(speak._fav_chips) == [slug]
+    speak._fav_chips[slug].click()
+    assert speak._engine_id == "voxcpm2" and speak._voice_id == f"voxcpm2:{slug}"   # stays on the engine in use
+    assert speak._fav_chips[slug].isChecked()
+    speak._fav_chips[slug].star_toggled.emit(False)                             # unstar from the row itself
+    assert speak._fav_chips == {} and speak._cap_fav.isHidden()
+    assert not speak._chips[f"voxcpm2:{slug}"].is_starred()
+
+
+def test_old_per_engine_favourites_become_one_per_voice(speak, monkeypatch):
+    old = ["voxcpm2:warm-female-zh", "indextts:warm-female-zh", "kokoro:3"]
+    monkeypatch.setattr(speak, "_pref", lambda key, default=None: old if key == "studio_favorites" else default)
+    speak._favs = None
+    assert speak._favorites() == ["warm-female-zh", "kokoro:3"]
+
+
+def test_an_engines_own_voice_stays_with_its_engine(speak):
+    pick_engine(speak, "kokoro")
+    vid = next(v for v in speak._chips if v.startswith("kokoro:"))
+    speak._chips[vid].star_toggled.emit(True)
+    assert list(speak._fav_chips) == [vid]
+    pick_engine(speak, "voxcpm2")
     speak._fav_chips[vid].click()
-    assert speak._engine_id == "longcat" and speak._voice_id == vid
-    assert speak._chips[vid].is_starred() and speak._fav_chips[vid].isChecked()
-    speak._fav_chips[vid].star_toggled.emit(False)                                    # unstar from the row itself
-    assert speak._fav_chips == {} and speak._cap_fav.isHidden() and not speak._chips[vid].is_starred()
+    assert speak._engine_id == "kokoro" and speak._voice_id == vid
 
 
 def test_cloud_engines_stay_out_of_studio_until_asked_for(speak, monkeypatch):

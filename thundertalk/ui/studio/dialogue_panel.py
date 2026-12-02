@@ -203,6 +203,9 @@ class DialoguePanel(QWidget):
     def busy(self) -> bool:
         return self._worker is not None or self._dl is not None
 
+    def gpu_busy(self) -> bool:
+        return self._worker is not None
+
     def set_blocked(self, on: bool) -> None:
         self._blocked = on
         self._refresh()
