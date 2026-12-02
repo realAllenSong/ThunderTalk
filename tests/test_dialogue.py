@@ -174,3 +174,75 @@ def test_official_decoding_and_seed_reach_the_worker(monkeypatch):
     monkeypatch.setattr(dialogue, "DialogueProcess", lambda: P())
     dialogue.generate("A: hi\nB: hey", "/tmp/x.wav", {"A": "x", "B": "y"}, seed=7)
     assert seen["seed"] == 7 and seen["sampling"] == {}
+
+
+def test_player_plays_live_audio_and_waits_for_more(monkeypatch):
+    from thundertalk.core.playback import Player
+    p = Player()
+    monkeypatch.setattr(p, "_ensure_stream", lambda: p._prepare(16000))
+    assert p.start_live(np.ones(160, np.float32), 16000) and p.live
+    out = np.zeros((320, 1), np.float32)
+    p._callback(out, 320, None, None)                      # caught up: silence, still playing
+    assert p.is_playing and not p._ended and out[160:].sum() == 0
+    p.append(np.full(160, 0.5, np.float32))
+    assert p.duration == 320 / 16000
+    out = np.zeros((160, 1), np.float32)
+    p._callback(out, 160, None, None)
+    assert abs(out.mean() - 0.5) < 1e-6
+    p.end_live()
+    p._callback(np.zeros((160, 1), np.float32), 160, None, None)
+    assert not p.is_playing and p._ended                    # nothing more coming: playback ends
+
+
+def test_stream_tap_rebuilds_delayed_frames_like_the_model(monkeypatch):
+    """Rows arrive in MOSS-TTSD's delay pattern; the tap rebuilds frames exactly as mlx-audio's
+    apply_de_delay_pattern does, skips pad frames, and sends decoded chunks."""
+    import mlx.core as mx
+    from mlx_audio.tts.models.moss_tts.processor import apply_de_delay_pattern
+
+    from thundertalk.core.dialogue_worker import _StreamTap
+    n_vq, pad = 4, 1024
+    rng = np.random.default_rng(0)
+    frames = rng.integers(0, 1000, size=(30, n_vq)).astype(np.int32)
+    delayed = np.full((30 + n_vq - 1, n_vq), pad, np.int32)       # delay pattern: codebook k shifted by k
+    for k in range(n_vq):
+        delayed[k:k + 30, k] = frames[:, k]
+    decoded = []
+
+    class Dec:
+        def decode_frames(self, f):
+            decoded.append(np.asarray(f))
+            return mx.zeros((len(f) * 10,))
+
+        def reset(self):
+            pass
+    model = type("M", (), {})()
+    model.config = type("C", (), {"n_vq": n_vq, "audio_pad_code": pad})()
+    model.sample_rate = 24000
+    model._make_audio_tokenizer_streaming_decoder = lambda: Dec()
+    sent = []
+    tap = _StreamTap(model, sent.append, first_frames=5, chunk_frames=10)
+    tap.on_input(mx.zeros((1, 7, n_vq + 1), dtype=mx.int32))     # the prompt
+    for row in delayed:
+        tap.on_input(mx.array(np.concatenate([[0], row])[None, None, :].astype(np.int32)))
+    tap.finish()
+    got = np.concatenate(decoded)
+    want = np.array(apply_de_delay_pattern(mx.array(delayed)))
+    assert np.array_equal(got, want) and np.array_equal(got, frames)
+    assert sent and all(e[0] == "chunk" and e[2] == 24000 for e in sent)
+
+
+def test_dialogue_panel_plays_chunks_then_keeps_the_final_take(qapp, monkeypatch):
+    from thundertalk.ui.studio.dialogue_panel import DialoguePanel
+    monkeypatch.setattr(dialogue, "ready", lambda: True)
+    p = DialoguePanel(_Prefs())
+    calls = []
+    monkeypatch.setattr(p._player, "start_live", lambda x, sr: calls.append(("start", len(x), sr)))
+    monkeypatch.setattr(p._player, "append_live", lambda x: calls.append(("append", len(x))))
+    monkeypatch.setattr(p._player, "end_live", lambda x, sr: calls.append(("end", len(x), sr)))
+    p._streaming = False
+    p._on_event(("chunk", np.zeros(100, np.float32), 24000))
+    p._on_event(("chunk", np.zeros(50, np.float32), 24000))
+    assert calls == [("start", 100, 24000), ("append", 50)] and not p._result_card.isHidden()
+    p._on_done((np.zeros(150, np.float32), 24000, {"speakers": ["A", "B"]}))
+    assert calls[-1] == ("end", 150, 24000) and p._result[0].shape == (150,)

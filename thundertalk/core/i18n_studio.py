@@ -653,6 +653,7 @@ STUDIO: dict[str, dict[str, str]] = {
     "studio.dialogue.go": {"en": "Generate dialogue", "zh": "生成对话"},
     "studio.dialogue.loading": {"en": "Loading the dialogue model…", "zh": "正在加载对话模型…"},
     "studio.dialogue.speaking": {"en": "Speaking the dialogue…", "zh": "正在生成对话…"},
+    "studio.dialogue.playing": {"en": "Playing while the rest is made…", "zh": "边生成边播放…"},
     "studio.dialogue.waiting": {"en": "Waiting for memory to free up…", "zh": "正在等待内存释放…"},
     "studio.dialogue.done": {"en": "{dur} · {n} speakers · took {took}", "zh": "{dur} · {n} 人 · 用时 {took}"},
     "studio.dialogue.err.empty": {"en": "Write a script first.", "zh": "请先写台词。"},

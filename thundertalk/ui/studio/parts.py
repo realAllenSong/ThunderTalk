@@ -519,6 +519,33 @@ class PlayerBar(QWidget):
         self._btn.set_icon("play")
         self._update_time()
 
+    # -- live: audio still being made ------------------------------------
+    def start_live(self, x: np.ndarray, sr: int) -> None:
+        """Play the first piece of audio that is still being made."""
+        self._sr = sr
+        self._pending = None
+        if self._player.start_live(x, sr):
+            self._wave.set_audio(x)
+            self.started.emit()
+            self._btn.set_icon("pause")
+            self._timer.start()
+        else:
+            self.set_audio(x, sr)
+
+    def append_live(self, x: np.ndarray) -> None:
+        self._player.append(x)
+        self._wave.set_audio(self._player._x)
+        self._update_time()
+
+    def end_live(self, final: np.ndarray, sr: int) -> None:
+        """Nothing more is coming; ``final`` (the finished, levelled take) replaces what streamed in
+        once playback stops, so replay and Save use it."""
+        self._player.end_live()
+        if self._player.is_playing:
+            self._pending = (final, sr)
+        else:
+            self.set_audio(final, sr)
+
     def clear(self) -> None:
         self._timer.stop()
         self._player.clear()
@@ -565,6 +592,10 @@ class PlayerBar(QWidget):
         if not playing:
             self._btn.set_icon("play")
             self._timer.stop()
+            if getattr(self, "_pending", None) is not None:
+                final, sr = self._pending
+                self._pending = None
+                self.set_audio(final, sr)
 
     def _update_time(self) -> None:
         self._time.setText(f"{fmt_time(self._player.position)} / {fmt_time(self._player.duration)}")

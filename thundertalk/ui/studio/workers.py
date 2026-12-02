@@ -424,9 +424,9 @@ class DialogueWorker(_Worker):
 
     event = Signal(object)                # ("stage", "load"|"generate") / paused / memory_low_warn
 
-    def __init__(self, script: str, voices: dict[str, str]) -> None:
+    def __init__(self, script: str, voices: dict[str, str], stream: bool = True) -> None:
         super().__init__()
-        self._script, self._voices = script, dict(voices)
+        self._script, self._voices, self._stream = script, dict(voices), stream
 
     def work(self):
         import tempfile
@@ -435,7 +435,7 @@ class DialogueWorker(_Worker):
         out = Path(tempfile.mkdtemp(prefix="tt-dialogue-")) / "dialogue.wav"
         try:
             res = dialogue.generate(self._script, str(out), self._voices, on_event=self.event.emit,
-                                    cancel=self._cancel)
+                                    cancel=self._cancel, stream=self._stream)
         except dialogue.DialogueError as exc:
             if exc.code == "cancelled":
                 raise MusicCancelled from None

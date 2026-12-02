@@ -33,6 +33,7 @@ class Player:
         self._playing = False
         self._ended = False
         self._stream = None
+        self._live = False                         # more audio is coming: wait instead of ending
         self.error: str = ""
 
     # -- state ----------------------------------------------------------
@@ -64,11 +65,40 @@ class Player:
     def load(self, x: np.ndarray, sr: int) -> None:
         self.stop()
         with self._lock:
+            self._live = False
             self._x = np.ascontiguousarray(x, dtype=np.float32)
             self._sr = int(sr)
             self._buf, self._rate, self._pos = None, 0, 0
             self._ended = False
             self.error = ""
+
+    def start_live(self, x: np.ndarray, sr: int) -> bool:
+        """Begin playing audio that is still being made; ``append`` adds to it and ``end_live`` says
+        nothing more is coming. Until then, catching up plays silence instead of ending."""
+        self.load(x, sr)
+        with self._lock:
+            self._live = True
+        return self.play()
+
+    def append(self, x: np.ndarray) -> None:
+        """More of the audio being played live (same sample rate)."""
+        x = np.ascontiguousarray(x, dtype=np.float32).reshape(-1)
+        if not len(x):
+            return
+        with self._lock:
+            self._x = x if self._x is None else np.concatenate([self._x, x])
+            if self._buf is not None and self._rate:
+                # resample the whole take again so chunk edges stay smooth; the playhead is in device frames
+                self._prepare(self._rate)
+            self._ended = False
+
+    def end_live(self) -> None:
+        with self._lock:
+            self._live = False
+
+    @property
+    def live(self) -> bool:
+        return self._live
 
     def clear(self) -> None:
         self.stop()
@@ -185,5 +215,7 @@ class Player:
                 self._pos += n
             if n < frames:
                 outdata[max(n, 0):] = 0
+                if self._live:                     # caught up with audio still being made: wait
+                    return
                 self._playing = False
                 self._ended = True

@@ -76,6 +76,7 @@ class DialoguePanel(QWidget):
         self._result = None                           # (audio, sr)
         self._t0 = 0.0
         self._phase = ""
+        self._streaming = False                       # the take is playing while it is being made
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -350,6 +351,7 @@ class DialoguePanel(QWidget):
         w.finished.connect(self._on_finished)
         self._t0 = time.monotonic()
         self._phase = t("studio.dialogue.loading")
+        self._streaming = False
         self._go.setVisible(False)
         self._cancel.setVisible(True)
         self._cancel.setEnabled(True)
@@ -364,11 +366,23 @@ class DialoguePanel(QWidget):
 
     def _on_event(self, event: tuple) -> None:
         kind = event[0]
+        if kind == "chunk":                       # the dialogue plays while it is being made
+            import numpy as np
+            audio = np.asarray(event[1], dtype=np.float32) * 0.9     # head-room: the take is levelled later
+            if not self._streaming:
+                self._streaming = True
+                self._result_card.setVisible(True)
+                self._result_info.setText("")
+                self._player.start_live(audio, int(event[2]))
+                self._phase = t("studio.dialogue.playing")
+            else:
+                self._player.append_live(audio)
+            return
         if kind in ("stage", "phase") and len(event) > 1:
             self._phase = t("studio.dialogue.speaking" if event[1] == "generate" else "studio.dialogue.loading")
         elif kind == "paused":
             self._phase = t("studio.music.progress.paused")
-        elif kind in ("admit_wait", "waiting"):
+        elif kind == "waiting_memory":
             self._phase = t("studio.dialogue.waiting")
         elif kind == "memory_low_warn":
             self._phase = t("studio.music.progress.memory_low").format(pct=event[1])
@@ -386,7 +400,10 @@ class DialoguePanel(QWidget):
     def _on_done(self, payload) -> None:
         audio, sr, res = payload
         self._result = (audio, sr)
-        self._player.set_audio(audio, sr)
+        if self._streaming:
+            self._player.end_live(audio, sr)       # replay and Save use the finished, levelled take
+        else:
+            self._player.set_audio(audio, sr)
         took = float(res.get("load_seconds", 0) or 0) + float(res.get("generate_seconds", 0) or 0)
         self._result_info.setText(t("studio.dialogue.done").format(
             dur=fmt_seconds(len(audio) / sr), n=len(res.get("speakers") or self._names),

@@ -159,7 +159,7 @@ def assign_voices(names: list[str], voices: dict[str, str]) -> list[tuple[str, s
 def generate(script: str, out: str, voices: dict[str, str], *,
              on_event: Callable[[tuple], None] = lambda e: None,
              cancel: Optional[threading.Event] = None, seed: Optional[int] = None,
-             sampling: Optional[dict] = None) -> dict:
+             sampling: Optional[dict] = None, stream: bool = False) -> dict:
     """Speak ``script`` into ``out`` (.wav) in the worker process; returns the result dict.
     Raises DialogueError (no_model, unsupported, bad_args, not_found, dialogue:memory…, cancelled)."""
     from thundertalk.core import music_process
@@ -171,7 +171,8 @@ def generate(script: str, out: str, voices: dict[str, str], *,
     refs = assign_voices(names, voices)
     job = {"model": str(folder()), "tokenizer": str(tokenizer_folder()), "text": text,
            "refs": [r[0] for r in refs], "ref_texts": [r[1] for r in refs],
-           "output": str(Path(out).expanduser().resolve()), "seed": seed, "sampling": sampling or {}}
+           "output": str(Path(out).expanduser().resolve()), "seed": seed, "sampling": sampling or {},
+           "stream": bool(stream)}
     result: dict = {}
 
     def relay(event):
