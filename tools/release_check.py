@@ -114,17 +114,52 @@ def ok_result(d: dict) -> bool:
 
 # ── audio checks ────────────────────────────────────────────────────────
 
-def audio_stats(path: str) -> dict:
-    """Level, clipping and clicks. A click is a jump in the second difference far above its
-    surroundings (a discontinuity), counted per second; clean speech scores ~0."""
-    import soundfile as sf
-    x, sr = sf.read(path, always_2d=True)
-    m = x.mean(axis=1)
+def _repeats_at_pitch(m: np.ndarray, d2: np.ndarray, e: int, sr: int) -> bool:
+    """True when the spike at ``e`` comes back one pitch period before or after it: the
+    glottal pulse of a low, buzzy voice (Kokoro 63), not a click. A real click is a one-off."""
+    w = int(0.03 * sr)
+    seg = m[max(0, e - w):e + w]
+    seg = seg - seg.mean()
+    lo, hi = int(sr / 400), int(sr / 60)
+    if len(seg) <= hi:
+        return False
+    ac = np.correlate(seg, seg, "full")[len(seg) - 1:]
+    if ac[0] <= 0:
+        return False
+    p = lo + int(np.argmax(ac[lo:hi]))
+    if ac[p] / ac[0] < 0.5:                       # not voiced, so no period to repeat at
+        return False
+    tol = max(2, p // 10)
+
+    def peak(c: int) -> float:
+        a, b = c - tol, c + tol + 1
+        return float(d2[a:b].max()) if a >= 0 and b <= len(d2) else 0.0
+    return max(peak(e - p), peak(e + p)) >= 0.4 * d2[e]
+
+
+def count_clicks(m: np.ndarray, sr: int) -> int:
+    """Clicks in a mono signal: a jump in the second difference far above its surroundings
+    (a discontinuity). Samples within 2 ms are one click; spikes that repeat every pitch
+    period are part of the voice and are not counted."""
     d2 = np.abs(np.diff(m, 2))
     win = max(1, int(sr * 0.01))
     local = np.convolve(d2, np.ones(win) / win, mode="same") + 1e-6
     floor = np.median(local) + 1e-6
-    clicks = int(np.sum((d2 > 12 * local) & (d2 > 30 * floor) & (d2 > 0.05)))
+    cand = np.flatnonzero((d2 > 12 * local) & (d2 > 30 * floor) & (d2 > 0.05))
+    if cand.size == 0:
+        return 0
+    groups = np.split(cand, np.flatnonzero(np.diff(cand) > int(0.002 * sr)) + 1)
+    events = [int(g[np.argmax(d2[g])]) for g in groups]
+    return sum(1 for e in events if not _repeats_at_pitch(m, d2, e, sr))
+
+
+def audio_stats(path: str) -> dict:
+    """Level, clipping and clicks (see ``count_clicks``), counted per second; clean speech
+    scores ~0."""
+    import soundfile as sf
+    x, sr = sf.read(path, always_2d=True)
+    m = x.mean(axis=1)
+    clicks = count_clicks(m, sr)
     dur = len(m) / sr
     # dropouts: runs of exact silence (≥ 4 ms) between voiced stretches
     z = np.r_[0, (m == 0).astype(np.int8), 0]
