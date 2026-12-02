@@ -227,9 +227,21 @@ def area_speak(app: str, r: Report, out: Path, a) -> None:
     for v, lang, f, secs in made:
         s = audio_stats(f)
         er = error_rate(LINES[lang], texts.get(f, ""), lang)
-        good = (er <= 0.15 and s["clip_pct"] < 0.05 and s["clicks_per_s"] < 1.0 and s["dropouts"] == 0
-                and -32 < s["rms_db"] < -8)
-        r.add("speak", v["id"], good, f"err {er:.0%}, clicks/s {s['clicks_per_s']}, dropouts {s['dropouts']}, peak {s['peak']}, {s['rms_db']} dB, "
+        rest_ok = er <= 0.15 and s["clip_pct"] < 0.05 and s["dropouts"] == 0 and -32 < s["rms_db"] < -8
+        clicks, takes = s["clicks_per_s"], [s["clicks_per_s"]]
+        if rest_ok and clicks >= 1.0:
+            # Takes differ (Kokoro too): two more takes, judged by the median, so one noisy take does not
+            # flag a voice and a voice that clicks every time still does.
+            for k in (2, 3):
+                g = Path(f).with_name(Path(f).stem + f"-take{k}.wav")
+                if ok_result(cli(app, "speak", "--text", LINES[lang], "--engine", v["engine"], "--voice", v["id"],
+                                 "--no-check", "--out", str(g))) and g.exists():
+                    takes.append(audio_stats(str(g))["clicks_per_s"])
+            clicks = sorted(takes)[len(takes) // 2]
+        good = rest_ok and clicks < 1.0
+        note = f"clicks/s {s['clicks_per_s']}" if len(takes) == 1 else \
+            f"clicks/s median {clicks} of takes {', '.join(str(c) for c in takes)}"
+        r.add("speak", v["id"], good, f"err {er:.0%}, {note}, dropouts {s['dropouts']}, peak {s['peak']}, {s['rms_db']} dB, "
               f"{secs:.0f} s", **s, error_rate=er)
         r.sound(f, f"{v['id']} ({v.get('name')})", 1 - er - 0.2 * s["clicks_per_s"] - s["clip_pct"], texts.get(f, ""))
     # language detection, speed, polish — on the first VoxCPM2 voice

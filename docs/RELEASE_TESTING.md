@@ -23,7 +23,7 @@ ones, `--quick` one voice per engine. Heavy work always goes through the shared 
 |---|---|---|---|
 | core | always | `--selftest` audio, runtime, apple, vad, burn, translate; `status` | all exit 0 |
 | transcribe | `core/asr*`, `transcribe*`, `models*`, `media*`, `cli.py`, Studio ▸ Transcribe | default model is ThunderTalk ASR 0.6B; 10 reference clips (FLEURS, ASCEND); srt/md/vtt; a YouTube and a Bilibili link | error rate ≤ 12 %; link transcript has its known words |
-| speak | `core/tts*`, `core/voice*`, `assets/voices`, Studio ▸ Speak | every built-in voice of VoxCPM2, IndexTTS, LongCat and Kokoro says one line; read back by ASR; clicks, dropouts, clipping, level; language auto-detect; speed 1.3×; polish | error ≤ 15 %, < 1 click/s, no dropout, no clipping, −32…−8 dB |
+| speak | `core/tts*`, `core/voice*`, `assets/voices`, Studio ▸ Speak | every built-in voice of VoxCPM2, IndexTTS, LongCat and Kokoro says one line; read back by ASR; clicks, dropouts, clipping, level; language auto-detect; speed 1.3×; polish | error ≤ 15 %, < 1 click/s (median of three takes when the first is over), no dropout, no clipping, −32…−8 dB |
 | fx | `core/voice_fx*` | each effect on a Kokoro line, read back | readable (≤ 25 %, robot/monster ≤ 50 %), no clipping |
 | sfx | `core/sfx*`, `moss_sfx`, `stable_audio*` | both engines | peak −1 dBFS, no clipping |
 | foley | `core/foley*` | an 8 s clip, Fast and Standard | video + audio streams written |

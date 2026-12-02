@@ -192,6 +192,8 @@ def test_transcribe_markdown_with_best_engine(tmp_path):
         pytest.skip("no ASR model downloaded")
     if code and msgs[-1].get("code") == "memory":
         pytest.skip("not enough free memory on this machine right now for a real model")
+    if code and msgs[-1].get("code") == "model_busy":
+        pytest.skip("a ThunderTalk app or `serve` on this Mac holds the model slot (machine-wide)")
     assert code == 0, msgs[-1]
     text = out.read_text(encoding="utf-8")
     assert text.startswith("# ") and "`0:00`" in text
