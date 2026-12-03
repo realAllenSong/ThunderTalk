@@ -2,6 +2,11 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.22.4 (2026-12-02)
+
+- **Kokoro reads numbers in English sentences in English.** Its front end applied the Chinese number rules to every sentence, so "finished in 1889" came out as "yi ba ba jiu" ("Iba baseo" when read back), "$2.50" as "dollar-denominated" and "RTX 4090" as "RTX 4070". English text now has its numbers written out first by the normaliser LongCat already uses, with two new rules (ids and phone numbers of seven or more digits are read digit by digit; "$2.50" is "two dollars fifty") and a fallback that spells out any number the normaliser leaves or fails on ("order #2026"). Text with Chinese in it is read as before. Six English test sentences full of numbers, spoken and read back: every number was wrong in 1.22.3 and right in 1.22.4. LongCat's English gets the same two rules and fallback.
+- **Sharper audio going into recognition.** Files at 44.1 or 48 kHz were converted to 16 kHz with macOS's default rate converter, which is already 3.8 dB down at 7 kHz and 12.7 dB down at 7.6 kHz, the top of the speech band; that was enough to turn a 48 kHz "1889." into "107,". The high-quality converter keeps the band flat to 7.6 kHz and everything above 8 kHz at -82 dB. At quality 64 it measures the same as at its default and costs about 1 s per 10 minutes of 48 kHz audio (3.4 s at the default). The error rate on the 12 reference clips stays at 8.1 %.
+
 ## v1.22.3 (2026-12-02)
 
 - **Recognition no longer depends on a second copy of Qwen3-ASR.** The default model (ThunderTalk ASR 0.6B) took its tokenizer from the Hugging Face cache of the base Qwen3-ASR 0.6B, which it does not download. Without that cache, `thundertalk serve` answered every transcription with an error, `--cli` and offline use failed, and in the app the first dictation silently downloaded the 1.8 GB base model for two small text files. The tokenizer now comes from the model's own folder (its vocabulary and merges are byte-identical to the base model's and to 1.7B's). Checked offline with an empty Hugging Face cache: previews and final results, with hotwords, came back word for word.
