@@ -128,8 +128,12 @@ def wav_bytes(x: np.ndarray, sr: int) -> bytes:
 # ── decoding ─────────────────────────────────────────────────────────────
 
 def _afconvert(src: str, dst: str, sr: int) -> None:
+    # "bats" is afconvert's high-quality rate converter. The default ("norm") is already 4 dB down at
+    # 7 kHz and 13 dB at 7.6 kHz when it brings 44.1/48 kHz to 16 kHz, and lets more alias through;
+    # that was enough to turn a 48 kHz "1889." into "107," in both Qwen3-ASR and Parakeet. It costs
+    # about 10 s per 30 min of 48 kHz audio and nothing when the file is already at ``sr``.
     r = subprocess.run(
-        ["afconvert", "-f", "WAVE", "-d", f"LEI16@{sr}", "-c", "1", src, dst],
+        ["afconvert", "-f", "WAVE", "-d", f"LEI16@{sr}", "-c", "1", "--src-complexity", "bats", src, dst],
         capture_output=True, text=True, timeout=1800,
     )
     if r.returncode != 0:
