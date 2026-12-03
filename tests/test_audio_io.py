@@ -103,6 +103,18 @@ def test_decode_resamples_wav_to_target(tmp_path):
 
 
 @needs_afconvert
+@pytest.mark.parametrize("src_sr", [44100, 48000])
+def test_decode_keeps_the_top_of_the_speech_band(tmp_path, src_sr):
+    # 7.6 kHz survives 44.1/48 kHz -> 16 kHz at full level, and 8.6 kHz (above Nyquist) is gone
+    for hz, lo, hi in ((7000, -0.5, 0.5), (7600, -0.5, 0.5), (8600, -999, -70)):
+        p = tmp_path / f"t{hz}.wav"
+        audio_io.write_wav(str(p), _tone(1.0, hz=hz, sr=src_sr), src_sr)
+        y = audio_io.decode_audio(str(p), 16000)[2000:-2000]
+        db = 20 * np.log10(np.sqrt(np.mean(y.astype(np.float64) ** 2)) / (0.4 / np.sqrt(2)) + 1e-12)
+        assert lo < db < hi, (hz, db)
+
+
+@needs_afconvert
 def test_m4a_export_and_decode_round_trip(tmp_path):
     x = _tone(2.0, 350.0, 24000)
     p = tmp_path / "out.m4a"
