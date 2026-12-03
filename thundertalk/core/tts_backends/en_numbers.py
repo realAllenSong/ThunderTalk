@@ -97,6 +97,10 @@ def _clock(h: int, m: int) -> str:
     return cardinal(h) + " " + ("oh " + _ONES[m] if m < 10 else cardinal(m))
 
 
+def has_cjk(text: str) -> bool:
+    return bool(_CJK.search(text))
+
+
 def spell_numbers(text: str) -> str:
     """English text with its numbers in words; text with any CJK in it is returned unchanged (the zh rules fit it)."""
     if not text or not any(c.isdigit() for c in text) or _CJK.search(text):
