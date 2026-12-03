@@ -344,3 +344,16 @@ import pytest as _pytest
 def test_digit_runs_and_years_are_read_as_written(spoken, written):
     from thundertalk.core.itn import normalize_numbers
     assert normalize_numbers(spoken) == written
+
+
+@_pytest.mark.parametrize("spoken,written", [
+    ("between nine and five", "between 9 and 5"),
+    ("one hundred and five", "105"),
+    ("two thousand and twenty", "2020"),
+    ("a fifty fifty chance", "a 5050 chance"),
+    ("a hundred", "100"),
+    ("a million thanks", "a million thanks"),
+])
+def test_and_between_numbers_and_a_before_tens(spoken, written):
+    from thundertalk.core.itn import normalize_numbers
+    assert normalize_numbers(spoken) == written

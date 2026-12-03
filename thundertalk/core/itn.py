@@ -422,6 +422,8 @@ def _parse_en_number(s: str) -> int | None:
             return None
         if prev == "tens" and (kind == "tens" or (kind == "small" and _EN_ONES[w] >= 10)):
             return None
+        if prev == "a" and kind != "power":     # "a hundred", "a million"; not "a fifty" (that came out as 51)
+            return None
         prev = kind
 
     result = 0
@@ -470,16 +472,21 @@ def _split_en_numbers(span: str) -> str:
 
     best = None
     for i in range(2, len(num_words)):
-        lv = _parse_en_number(" ".join(num_words[:i]))
+        left = num_words[:i]
+        # "between nine and five": an "and" between two whole numbers is a word of the sentence, kept as is
+        joined = num_words[i - 1] == "and" and len(left) > 1
+        lv = _parse_en_number(" ".join(left[:-1] if joined else left))
         rv = _parse_en_number(" ".join(num_words[i:]))
         if lv is None or rv is None:
             continue
         if num_words[i] in _EN_POWER_WORDS:
             continue
-        best = (i, lv, rv)
+        best = (i, lv, rv, joined)
 
     if best:
-        idx, lv, rv = best
+        idx, lv, rv, joined = best
+        if joined:
+            return f"{lv}{seps[idx - 2]}{words[idx - 1]}{seps[idx - 1]}{rv}"
         sep = seps[idx - 1] if idx - 1 < len(seps) else " "
         return f"{lv}{sep}{rv}"
 
@@ -517,6 +524,10 @@ def _en_digits_or_pairs(span: str) -> str | None:
 
 def _convert_en_number(match: re.Match) -> str:
     span = match.group()
+    head = re.match(r"(a[\s-]+)(?!(?:hundred|thousand|million|billion|trillion)\b)", span, re.IGNORECASE)
+    if head and _EN_NUM_RE.fullmatch(span[head.end():]):
+        # "a fifty fifty chance": the article stays, the number after it is read on its own
+        return head.group(1) + _convert_en_number(_EN_NUM_RE.fullmatch(span[head.end():]))
     run = _en_digits_or_pairs(span)
     if run is not None and _parse_en_number(span) is None:
         return run
