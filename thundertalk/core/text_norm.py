@@ -8,7 +8,9 @@ VoxCPM2 and IndexTTS normalise text themselves and do not need this.
 
 wetext (WeNet text normalisation, Apache-2.0, already shipped for IndexTTS) does the work; a small
 pre-pass keeps product names readable: "RTX 4090" → "RTX forty ninety" / "RTX 四零九零", and
-"GPT-4o" is not read as "minus four".
+"GPT-4o" is not read as "minus four". English also gets two rules wetext lacks: an id or phone number
+(seven or more digits) is read digit by digit, and "$2.50" is "two dollars fifty". Whatever wetext
+leaves as digits, or a sentence it fails on ("order #2026"), is spelled out by ``en_numbers``.
 """
 from __future__ import annotations
 
@@ -28,6 +30,8 @@ _PRODUCT = r"(?:[A-Za-z]*[A-Z][A-Za-z]*[A-Z0-9][A-Za-z0-9]*|[A-Z]{2,})"
 _MODEL_NO = re.compile(rf"\b({_PRODUCT})\s(\d{{3,4}})\b")
 _HYPHEN = re.compile(r"(?<=[A-Za-z])-(?=\d)")            # GPT-4o: a joiner, not a minus sign
 _NEEDS = re.compile(r"[0-9%$€£¥℃]")
+_LONG_DIGITS = re.compile(r"(?<![\d.,])\d{7,}(?![\d.,]\d)")        # 4155550123, 20261202
+_DOLLARS_CENTS = re.compile(r"\$(\d+)\.(\d{2})(?!\d)")               # $2.50 (not $1.5 million)
 
 
 def _two(n: int) -> str:
@@ -65,10 +69,19 @@ def normalize(text: str, language: str) -> str:
     t = _HYPHEN.sub(" ", text)
     if zh:
         t = _MODEL_NO.sub(lambda m: m.group(1) + " " + "".join(_ZH_DIGITS[int(d)] for d in m.group(2)), t)
-    else:
-        t = _MODEL_NO.sub(lambda m: m.group(1) + " " + _en_model_number(m.group(2)), t)
+        try:
+            out = _normalizer("zh").normalize(t)
+        except Exception:                                 # noqa: BLE001 - speak the text as written
+            return text
+        return out if out and out.strip() else text
+    from thundertalk.core.tts_backends import en_numbers as en
+    t = _MODEL_NO.sub(lambda m: m.group(1) + " " + _en_model_number(m.group(2)), t)
+    t = _LONG_DIGITS.sub(lambda m: en.digits(m.group(0)), t)
+    t = _DOLLARS_CENTS.sub(lambda m: en.spell_numbers("$" + m.group(1) + "." + m.group(2)), t)
     try:
-        out = _normalizer("zh" if zh else "en").normalize(t)
-    except Exception:                                     # noqa: BLE001 - speak the text as written
-        return text
-    return out if out and out.strip() else text
+        out = _normalizer("en").normalize(t)
+    except Exception:                                     # noqa: BLE001
+        out = ""
+    if not out or not out.strip() or out == t:            # wetext gave up on the sentence
+        out = t
+    return en.spell_numbers(out)                          # any digits still left

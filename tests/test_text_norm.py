@@ -48,3 +48,36 @@ def test_longcat_speaks_normalized_text(monkeypatch):
     monkeypatch.setattr(b, "load", lambda: None)
     b.generate("房间302。", "longcat:x", "chinese")
     assert seen == ["房间三百零二。"]
+
+
+def test_english_ids_and_cents():
+    # an id or phone number is read digit by digit, dollars and cents the way people say them
+    assert normalize("call 4155550123", "english") == "call four one five five five five zero one two three"
+    assert normalize("It costs $2.50, or $1.", "english") == "It costs two dollars fifty, or one dollar."
+    assert "one point five million dollars" in normalize("$1.5 million", "english")
+
+
+def test_english_digits_never_survive_a_wetext_failure():
+    # wetext gives up on a sentence with "#2026" in it; the fallback still spells the number out
+    out = normalize("order #2026 and #17", "english")
+    assert not any(c.isdigit() for c in out), out
+
+
+def test_kokoro_writes_english_numbers_out_and_leaves_chinese_alone(monkeypatch):
+    from types import SimpleNamespace
+
+    from thundertalk.core.tts_backends.kokoro import KokoroBackend
+    said = []
+
+    class FakeTts:
+        def generate(self, text, sid, speed):
+            said.append(text)
+            return SimpleNamespace(samples=[0.0] * 10, sample_rate=24000)
+
+    b = KokoroBackend()
+    monkeypatch.setattr(b, "load", lambda: None)
+    b._tts = FakeTts()
+    b.generate("It was finished in 1889.", "kokoro:0", "english")
+    b.generate("订单 5523 已取消", "kokoro:3", "chinese")
+    assert said[0] == "It was finished in eighteen eighty nine."
+    assert said[1] == "订单 5523 已取消"                 # sherpa's zh rules read it
