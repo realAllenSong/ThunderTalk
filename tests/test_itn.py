@@ -321,3 +321,26 @@ def test_english_decimals_and_large_scales(spoken, written):
 )
 def test_spoken_shorthand_numbers(spoken: str, expected: str) -> None:
     assert normalize_numbers(spoken) == expected
+
+
+# ── Digits read one by one are not a sum ─────────────────────────────────
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("spoken,written", [
+    ("The order ID is A B C one two three.", "The order ID is ABC123."),
+    ("ID is X Y Z eight eight.", "ID is XYZ88."),
+    ("B O B one two", "BOB12"),
+    ("order FAST nine nine", "order FAST 99"),
+    ("call one two three", "call 123"),
+    ("nineteen eighty nine", "1989"),
+    ("twenty twenty six", "2026"),
+    ("twenty five", "25"),
+    ("one hundred twenty three", "123"),
+    ("three thousand five hundred", "3500"),
+    ("I B M 5 stars", "IBM 5 stars"),
+    ("I have two dogs", "I have two dogs"),
+])
+def test_digit_runs_and_years_are_read_as_written(spoken, written):
+    from thundertalk.core.itn import normalize_numbers
+    assert normalize_numbers(spoken) == written

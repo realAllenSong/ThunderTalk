@@ -411,6 +411,19 @@ def _parse_en_number(s: str) -> int | None:
     if not all(w in _EN_ALL_WORDS for w in words):
         return None
 
+    # One number has one shape: a ones word or a teen ends a group (only "hundred" or a power may follow it),
+    # a tens word may be followed by a ones word. "one two three" or "eight eight" are digits read one by one,
+    # and "nineteen eighty nine" is a year read in pairs: neither is a sum (they came out as 6, 16 and 108).
+    prev = ""
+    for w in words:
+        kind = ("power" if w in _EN_POWER_WORDS else "tens" if w in _EN_TENS
+                else "small" if w in _EN_ONES else "a")
+        if prev == "small" and kind in ("small", "tens"):
+            return None
+        if prev == "tens" and (kind == "tens" or (kind == "small" and _EN_ONES[w] >= 10)):
+            return None
+        prev = kind
+
     result = 0
     current = 0
     last_power = float("inf")
@@ -488,8 +501,25 @@ def _scaled(value: int, last_word: str) -> str | None:
     return f"{value // power} {last_word}"
 
 
+def _en_digits_or_pairs(span: str) -> str | None:
+    """'one two three' -> '123' (an id, a phone or order number read digit by digit); 'nineteen eighty nine' ->
+    '1989' and 'twenty twenty six' -> '2026' (a year read in pairs). None for anything else."""
+    words = [w for w in re.split(r"[\s-]+", span.lower().strip()) if w]
+    if len(words) >= 2 and all(w in _EN_DIGIT_WORDS for w in words):
+        return "\x01" + "".join(_EN_DIGIT_WORDS[w] for w in words)   # \x01: read digit by digit
+    if len(words) in (2, 3) and "and" not in words and "a" not in words:
+        for i in range(1, len(words)):
+            hi, lo = _parse_en_number(" ".join(words[:i])), _parse_en_number(" ".join(words[i:]))
+            if hi is not None and lo is not None and 10 <= hi <= 99 and 10 <= lo <= 99:
+                return f"{hi}{lo}"
+    return None
+
+
 def _convert_en_number(match: re.Match) -> str:
     span = match.group()
+    run = _en_digits_or_pairs(span)
+    if run is not None and _parse_en_number(span) is None:
+        return run
     value = _parse_en_number(span)
     if value is not None:
         scaled = _scaled(value, re.split(r"[\s-]+", span.strip())[-1])
@@ -546,10 +576,13 @@ def _merge_spaced_letters(text: str) -> str:
         span = m.group()
         letters = re.findall(r"[A-Za-z]", span)
         if len(letters) >= 2:
-            return "".join(letters)
+            return "".join(letters) + "\x00"
         return span
 
-    return _LETTER_SPACES_RE.sub(_replacer, text)
+    # A code spelled letter by letter keeps the digits read after it one by one:
+    # 'A B C one two three' → 'ABC123' (but 'I B M 5 stars' stays 'IBM 5 stars').
+    text = _LETTER_SPACES_RE.sub(_replacer, text)
+    return re.sub(r"\x00\s\x01", "", text).replace("\x00", "").replace("\x01", "")
 
 
 # ── Public API ───────────────────────────────────────────────────────────
