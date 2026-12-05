@@ -465,7 +465,7 @@ class DownloadCancelled(Exception):
 # load, with dictation unavailable until it finished. Now a launch loads what
 # is on disk and never waits for the network; a newer pinned revision is
 # fetched in the background and swapped in when it is complete (app.py).
-HF_REVISIONS: dict[str, str] = {"Oulasong/ThunderTalk-ASR-0.6B": "v2"}
+HF_REVISIONS: dict[str, str] = {"Oulasong/ThunderTalk-ASR-0.6B": "v3"}
 
 
 def _hf_repo_dir(repo_id: str) -> Path:

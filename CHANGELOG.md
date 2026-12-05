@@ -2,6 +2,18 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.23.0 (2026-12-05)
+
+- **ThunderTalk ASR 0.6B v3: more names right, same speed.** The default dictation model was trained further on how people dictate developer and AI work today: 1,955 sentences from two weeks of real dictated messages, with the recognizer's mistakes corrected (project and tool names, model names, mixed Chinese–English phrasing), read by macOS and IndexTTS voices and by voice clones, plus 600 long English multi-sentence clips so long dictation stays intact. On sentences never used in training:
+  - Names written correctly: 81.8 % → **83.0 %** over 1,264 test clips (token errors 2.65 % → 2.38 %); on the new developer/AI dictation set 82.3 % → **84.1 %** (1,242 names). The older name sets stay level (87.4 → 87.1 %, 90.5 → 91.0 %, 62.7 → 62.7 %).
+  - Everyday speech, on a standard test now five times larger than before (344 human-transcribed clips instead of 44, 143 of them English): short Chinese 5.84 % → **5.57 %**, short English 4.42 % → **4.32 %**, short mixed Chinese–English 11.78 % → **11.40 %** token errors. Long recordings (1–4 min) are slightly worse: Chinese 4.63 → 4.82 %, mixed 10.83 → 11.05 %, English 6.45 → 7.40 % (one repeated phrase in one of the two English recordings).
+  - Speed unchanged: the same 68 clips decoded by v2 and v3 in turn, three rounds, median real-time factor 0.0345 vs 0.0348 (within the 2 % run-to-run spread). Same size, 1.2 GB, 8-bit decoder.
+  - On 20 real dictations, 13 come out word for word the same as v2, with more full stops and question marks (29 vs 27, 14 vs 13) and no name lost.
+  - A first round on the same data wrote more names (85.5 %) but once dropped a whole sentence from a long English recording; it was not shipped. v3 is the round that added the long English clips and passed every check.
+- **The new model arrives by itself.** This version pins revision `v3` of [ThunderTalk ASR 0.6B](https://huggingface.co/Oulasong/ThunderTalk-ASR-0.6B). After the update the app downloads it in the background (1.2 GB) and switches when it is complete; dictation keeps working on v2 meanwhile.
+- **Numbers read one by one stay digits** (#21): "A B C one two three" is written ABC123, not "ABC 6".
+- **"and" between two numbers is kept** (#22): "between nine and five" is "between 9 and 5", and "a fifty fifty chance" keeps its article ("a 5050 chance", not "51 50").
+
 ## v1.22.4 (2026-12-02)
 
 - **Kokoro reads numbers in English sentences in English.** Its front end applied the Chinese number rules to every sentence, so "finished in 1889" came out as "yi ba ba jiu" ("Iba baseo" when read back), "$2.50" as "dollar-denominated" and "RTX 4090" as "RTX 4070". English text now has its numbers written out first by the normaliser LongCat already uses, with two new rules (ids and phone numbers of seven or more digits are read digit by digit; "$2.50" is "two dollars fifty") and a fallback that spells out any number the normaliser leaves or fails on ("order #2026"). Text with Chinese in it is read as before. Six English test sentences full of numbers, spoken and read back: every number was wrong in 1.22.3 and right in 1.22.4. LongCat's English gets the same two rules and fallback.
