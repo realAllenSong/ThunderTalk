@@ -455,6 +455,7 @@ def segment_speech(x: np.ndarray, sr: int = SR, target: float = 15.0, max_len: f
             i = j
         else:
             i += 1
+    gaps = [g for a, b in gaps for g in _real_pauses(rms, a, b, need)]
     cuts_s = [((a + b) / 2) * 0.02 for a, b in gaps]
 
     spans: list[tuple[float, float]] = []
@@ -488,6 +489,38 @@ def segment_speech(x: np.ndarray, sr: int = SR, target: float = 15.0, max_len: f
         seg = x[int(a * sr): int(b * sr)]
         if keep_all or _has_speech(seg, sr):
             out.append((a, b))
+    return out
+
+
+_LONG_PAUSE_FRAMES = 50          # 1 s: a longer "pause" is checked for quiet speech inside
+_QUIET_FLOOR = 1e-4              # about -80 dBFS: below this a frame is silence at any level
+
+
+def _real_pauses(rms: np.ndarray, a: int, b: int, need: int) -> list[tuple[int, int]]:
+    """The real pauses inside the below-threshold stretch rms[a:b].
+
+    The global threshold has a floor (0.004) and follows the loud passages, so a speaker far
+    quieter than the rest (a distant voice in a meeting, clips recorded at very different
+    levels) falls under it, and that sentence plus the pauses around it reads as one long
+    pause whose midpoint is mid-sentence. Inside a long stretch, judge silence against the
+    stretch's own floor; a stretch of steady noise stays one pause."""
+    if b - a < _LONG_PAUSE_FRAMES:
+        return [(a, b)]
+    seg = rms[a:b]
+    thr = max(4.0 * float(np.percentile(seg, 10)), _QUIET_FLOOR)
+    if float(np.percentile(seg, 90)) < 3.0 * thr:
+        return [(a, b)]                       # no voice inside: noise or silence throughout
+    out, i, silent = [], 0, seg < thr
+    while i < len(seg):
+        if silent[i]:
+            j = i
+            while j < len(seg) and silent[j]:
+                j += 1
+            if j - i >= need:
+                out.append((a + i, a + j))
+            i = j
+        else:
+            i += 1
     return out
 
 

@@ -90,6 +90,28 @@ def test_quiet_recording_is_handled_by_adaptive_threshold():
     assert len(transcribe.segment_speech(x)) >= 2
 
 
+def test_a_far_quieter_speaker_is_not_taken_for_a_pause():
+    """A sentence ~50 dB below the rest (a far speaker; level-mismatched clips with digital
+    silence between them) sits under the global silence threshold. It and the pauses around
+    it used to merge into one long "pause", cut at its midpoint: mid-sentence, so each side's
+    decoder completed half of it (eval clip long-fleurs-en-en-16)."""
+    quiet = _burst(9.0, amp=0.001)           # RMS ≤ 7e-4, as in the eval clip; global threshold 0.004
+    zero = lambda s: np.zeros(int(s * SR), np.float32)
+    x = np.concatenate([_burst(16.0), zero(0.5), _burst(8.0), zero(0.5), quiet, zero(0.5),
+                        _burst(12.0), zero(0.5), _burst(10.0)])
+    q0, q1 = 25.0, 34.0
+    spans = transcribe.segment_speech(x, target=22.3, max_len=29.7, keep_all=True)
+    cuts = [b for _, b in spans[:-1]]
+    assert all(not (q0 + 0.05 < c < q1 - 0.05) for c in cuts), cuts
+    assert all(b - a <= 29.7 + 1e-6 for a, b in spans), spans
+
+
+def test_a_real_long_pause_stays_one_pause():
+    x = np.concatenate([_burst(20.0), _silence(4.0, noise=0.0008), _burst(20.0)])
+    spans = transcribe.segment_speech(x, target=15.0, max_len=30.0, keep_all=True)
+    assert len(spans) == 2 and spans[0][1] == pytest.approx(22.0, abs=0.05), spans
+
+
 # ── transcript model + exports ───────────────────────────────────────────
 
 def _single():
