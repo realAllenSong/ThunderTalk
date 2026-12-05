@@ -723,6 +723,8 @@ def main() -> None:
         if not (info and info.backend == "mlx" and (info.download_url or "").startswith("hf://")):
             return
         repo = info.download_url[len("hf://"):]
+        import threading                       # weights 1.23.0's update left behind (cheap, never blocks dictation)
+        threading.Thread(target=models.sweep_leaked_weights, args=(repo,), name="model-sweep", daemon=True).start()
         if models._local_mlx_dir(mid) is not None or not models.hf_update_pending(repo):
             return
         pipe._model_updater = ModelUpdater()

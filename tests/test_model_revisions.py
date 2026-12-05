@@ -132,3 +132,43 @@ def test_the_engine_loads_the_cached_snapshot_without_asking_the_hub(cache, monk
     eng._load_mlx_qwen3("hf://" + REPO)
     assert seen == [str(snap)]
     assert eng._model_id == "ThunderTalk-ASR-0.6B"      # the catalog still recognises it by repository
+
+
+def test_update_also_frees_the_old_weights_in_the_shared_blob_store(cache):
+    """huggingface_hub 2.x keeps Xet downloads in <cache>/blobs/<xx>/<hash> and links the repo
+    blob to it; 1.23.0 removed only the link and left the old 1.2 GB behind after an update."""
+    from huggingface_hub.utils import _shared_blobs
+    old = _snapshot(cache, "aaa", ref="main", weights=b"old-weights")
+    blob = cache / "blobs" / "aaa-model.safetensors"
+    xet = "ab" + "0" * 62
+    assert _shared_blobs.publish_blob_to_shared_store(
+        blob_path=str(blob), xet_hash=xet, cache_dir=cache.parent, expected_size=len(b"old-weights"))
+    store = _shared_blobs.shared_blob_path(cache.parent, xet)
+    assert store.is_file() and blob.is_symlink()
+    new = _snapshot(cache, "bbb", ref="v2", weights=b"new-weights")
+    models._prune_snapshots(REPO, new)
+    assert not old.exists() and not blob.exists()
+    assert not store.exists()                          # the payload itself is gone, not only the link
+    assert (new / "model.safetensors").read_bytes() == b"new-weights"
+    assert (new / "config.json").read_bytes() == b"{}"  # shared with the kept revision: stays
+
+
+def test_weights_left_by_the_1_23_0_update_are_freed_and_other_repos_are_left_alone(cache):
+    from huggingface_hub.utils import _shared_blobs
+    _snapshot(cache, "aaa", ref="v2", weights=b"old-weights")
+    blob = cache / "blobs" / "aaa-model.safetensors"
+    mine = "cd" + "1" * 62
+    assert _shared_blobs.publish_blob_to_shared_store(
+        blob_path=str(blob), xet_hash=mine, cache_dir=cache.parent, expected_size=len(b"old-weights"))
+    other_repo = cache.parent / "models--someone--else"
+    (other_repo / "blobs").mkdir(parents=True)
+    other_blob = other_repo / "blobs" / "etag"
+    other_blob.write_bytes(b"theirs")
+    theirs = "ef" + "2" * 62
+    assert _shared_blobs.publish_blob_to_shared_store(
+        blob_path=str(other_blob), xet_hash=theirs, cache_dir=cache.parent, expected_size=len(b"theirs"))
+    blob.unlink()                                      # what 1.23.0's prune did
+    other_blob.unlink()                                # someone deleted the other model's folder by hand
+    assert models.sweep_leaked_weights(REPO) == len(b"old-weights")
+    assert not _shared_blobs.shared_blob_path(cache.parent, mine).exists()
+    assert _shared_blobs.shared_blob_path(cache.parent, theirs).exists()   # not ours: untouched

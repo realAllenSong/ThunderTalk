@@ -534,22 +534,78 @@ def hf_update(repo_id: str, progress_cb=None, cancel: "threading.Event | None" =
     return True
 
 
+def sweep_leaked_weights(repo_id: str) -> int:
+    """Free shared-store weights of ``repo_id`` that no snapshot links to any more.
+
+    1.23.0's updater removed the repo's link to the old weights but not the
+    weights themselves (see _prune_snapshots), so a Mac that updated with it
+    keeps an orphaned 1.2 GB copy. Only entries whose manifest names nothing
+    but this repo are touched, and huggingface_hub re-checks each one before
+    deleting. Returns the bytes freed."""
+    freed = 0
+    try:
+        from huggingface_hub.utils import _shared_blobs
+        repo = _hf_repo_dir(repo_id)
+        prefix = repo.name + "/"
+        for entry in _shared_blobs.unreferenced_shared_blobs(repo.parent):
+            manifest = entry.with_name(entry.name + ".refs")
+            refs = manifest.read_text(encoding="utf-8").split() if manifest.is_file() else []
+            if refs and all(r.startswith(prefix) for r in refs):
+                freed += _shared_blobs.sweep_shared_blob(entry, cache_dir=repo.parent)
+    except Exception:
+        pass
+    return freed
+
+
 def _prune_snapshots(repo_id: str, keep: Path) -> None:
-    """Remove every snapshot of ``repo_id`` but ``keep``, and the blobs only they used."""
+    """Remove every snapshot of ``repo_id`` but ``keep``, and the weights only they used.
+
+    huggingface_hub 2.x keeps Xet downloads once per cache in a shared store
+    (``<cache>/blobs/<xx>/<hash>``) and makes the repo's own ``blobs/<etag>`` a
+    symlink into it. Unlinking only the repo blob, as this did before 1.23.1,
+    left the old 1.2 GB of weights in the store after every model update. The
+    hub's own cache API removes revisions together with their shared blobs; the
+    manual pass below catches what it skips (e.g. a snapshot it can't parse)
+    and sweeps the store entries those blobs pointed to."""
     import shutil
     repo = _hf_repo_dir(repo_id)
+    keep = keep.resolve()
+    old = [d for d in (repo / "snapshots").iterdir() if d.is_dir() and d.resolve() != keep] \
+        if (repo / "snapshots").is_dir() else []
+    if not old:
+        return
+    try:
+        from huggingface_hub import scan_cache_dir
+        info = scan_cache_dir(repo.parent)
+        names = {d.name for d in old}
+        hashes = [rev.commit_hash for r in info.repos if Path(r.repo_path).resolve() == repo.resolve()
+                  for rev in r.revisions if rev.commit_hash in names]
+        if hashes:
+            info.delete_revisions(*hashes).execute()
+    except Exception:
+        pass                                          # the manual pass below still runs
     kept = {f.resolve() for f in keep.rglob("*") if f.is_symlink() or f.is_file()}
-    for snap in (repo / "snapshots").iterdir():
-        if snap.is_dir() and snap != keep:
-            shutil.rmtree(snap, ignore_errors=True)
+    for snap in old:
+        shutil.rmtree(snap, ignore_errors=True)
+    store_entries = []
     blobs = repo / "blobs"
     if blobs.is_dir():
         for blob in blobs.iterdir():
-            if blob.is_file() and blob.resolve() not in kept:
+            target = blob.resolve()
+            if (blob.is_file() or blob.is_symlink()) and target not in kept:
+                if blob.is_symlink() and target != blob:
+                    store_entries.append(target)
                 try:
                     blob.unlink()
                 except OSError:
                     pass
+    if store_entries:
+        try:
+            from huggingface_hub.utils import _shared_blobs
+            for entry in store_entries:
+                _shared_blobs.sweep_shared_blob(entry, cache_dir=repo.parent)
+        except Exception:
+            pass
 
 
 def _content_length(url: str) -> int:
