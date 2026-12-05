@@ -2,6 +2,10 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.23.1 (2026-12-05)
+
+- **A model update no longer leaves the old model on disk.** huggingface_hub 2.x, which the app bundles, keeps downloaded weights once per cache in a shared store and gives each model folder a link to them. When the app updated its recognition model in the background it deleted the old model's link but not the weights behind it, so the 1.2 GB of v2 stayed in `~/.cache/huggingface` after the v3 update in 1.23.0. Old revisions are now removed with huggingface_hub's own cache API, which deletes the stored weights too, and a check on launch frees the copy a 1.23.0 update left behind (only entries that belong to ThunderTalk's model and that no model links to). Measured on a fresh cache, downloading v2 and then updating to v3: 2.2 GB before, 1.1 GB now, with only the v3 weights left.
+
 ## v1.23.0 (2026-12-05)
 
 - **ThunderTalk ASR 0.6B v3: more names right, same speed.** The default dictation model was trained further on how people dictate developer and AI work today: 1,955 sentences from two weeks of real dictated messages, with the recognizer's mistakes corrected (project and tool names, model names, mixed Chinese–English phrasing), read by macOS and IndexTTS voices and by voice clones, plus 600 long English multi-sentence clips so long dictation stays intact. On sentences never used in training:
