@@ -514,7 +514,7 @@ def _save_clipboard():
 
 def _restore_clipboard(saved):
     if _SYSTEM == "Darwin":
-        from AppKit import NSPasteboard, NSPasteboardItem, NSPasteboardContentsCurrentHostOnly
+        from AppKit import NSPasteboard, NSPasteboardItem
         from Foundation import NSData
         board = NSPasteboard.generalPasteboard()
         items = []
@@ -523,8 +523,9 @@ def _restore_clipboard(saved):
             for kind, data in entry:
                 item.setData_forType_(NSData.dataWithBytes_length_(data, len(data)), kind)
             items.append(item)
-        board.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
-        _prepare_private_pasteboard(board)
+        # The user's own clipboard goes back as it was: no host-only, no expiry. (On macOS
+        # without the history selector the fallback expiry would empty it 5 minutes later.)
+        board.clearContents()
         if items:
             if not board.writeObjects_(items):
                 raise RuntimeError("Could not restore clipboard items")

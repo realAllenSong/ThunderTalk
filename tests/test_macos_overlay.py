@@ -87,8 +87,8 @@ def test_cocoa_panel_policy_survives_hide_show(qapp, _isolated_audio_log):
         assert not native.canBecomeKeyWindow() and not native.isKeyWindow()
         bar.hide_overlay()
     bar.close()
-    assert '"event": "hud_native"' in _isolated_audio_log.getvalue()
-    assert '"event": "hud_native_failed"' not in _isolated_audio_log.getvalue()
+    # Quiet when it works: one diagnostic line, and only when it fails.
+    assert '"event": "hud_native' not in _isolated_audio_log.getvalue()
 
 
 def test_other_app_fullscreen_policy_clears_mutually_exclusive_roles():
@@ -110,3 +110,29 @@ def test_other_app_fullscreen_policy_clears_mutually_exclusive_roles():
     assert window.behavior == 16 | 1 | 256 | (1 << 18)
     assert window.level() == 8
     assert window.style == 8 | 128
+
+
+def test_bar_follows_the_dictated_window_to_another_display_while_recording(qapp, monkeypatch):
+    from PySide6.QtCore import QPoint, QRect
+    from thundertalk.ui import overlay
+    monkeypatch.setattr(overlay, "configure_overlay", lambda widget: None)
+    here = qapp.primaryScreen()
+    other = SimpleNamespace(availableGeometry=lambda: QRect(5000, 0, 1600, 900))
+    target = [here]
+    bar = overlay.VoiceOverlay()
+    bar.set_screen_finder(lambda: target[0])
+    moves = []
+    monkeypatch.setattr(bar, "move", lambda *a: moves.append(a[0] if len(a) == 1 else QPoint(*a)))
+    bar.show_recording()
+    moves.clear()
+    bar._follow_display()
+    assert moves == []                                   # same display: stays put
+    target[0] = other
+    bar._drag_from = QPoint(1, 1)
+    bar._follow_display()
+    assert moves == []                                   # never under the user's hand
+    bar._drag_from = None
+    bar._follow_display()
+    assert moves == [bar.bar_origin(QRect(5000, 0, 1600, 900))]
+    bar.hide_overlay()
+    bar.close()

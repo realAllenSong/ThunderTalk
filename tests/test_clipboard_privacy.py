@@ -114,3 +114,22 @@ def test_mac_private_write_publishes_policy_before_text(monkeypatch):
     assert events[2][0] == "publish"
     assert set(events[2][1]) >= {str(kit.NSPasteboardTypeString),
                                "org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"}
+
+
+def test_restoring_the_users_clipboard_adds_no_expiry_or_host_only(monkeypatch):
+    """On macOS without the history selector the privacy fallback is a 5-minute expiry. Applied
+    to the restored clipboard it would empty what the user had copied; it is for the temporary
+    text only."""
+    kit = pytest.importorskip("AppKit")
+    events = []
+    class Board:
+        def clearContents(self): events.append("clear")
+        def prepareForNewContentsWithOptions_(self, options): events.append("host-only")
+        def respondsToSelector_(self, selector): return True
+        def _setExpirationDate_(self, date): events.append("expiry")
+        def _setShouldExcludeFromHistory_(self, value): events.append("exclude")
+        def writeObjects_(self, items): events.append("write"); return True
+    monkeypatch.setattr(kit, "NSPasteboard", SimpleNamespace(generalPasteboard=Board))
+    monkeypatch.setattr(output, "_SYSTEM", "Darwin")
+    output._restore_clipboard([[("public.utf8-plain-text", b"what the user copied")]])
+    assert events == ["clear", "write"]

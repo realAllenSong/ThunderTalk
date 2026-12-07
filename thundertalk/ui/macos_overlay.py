@@ -25,11 +25,6 @@ def configure_overlay(widget) -> None:
             log.warning("HUD native window unavailable")
             return
         configure_window(window, AppKit)
-        audio_diagnostic(
-            "hud_native", behavior=int(window.collectionBehavior()), style=int(window.styleMask()),
-            level=int(window.level()), app_policy=int(AppKit.NSApplication.sharedApplication().activationPolicy()),
-            active_space=bool(window.isOnActiveSpace()), visible=bool(window.isVisible()),
-            key=bool(window.isKeyWindow()), number=int(window.windowNumber()))
     except Exception as exc:
         audio_diagnostic("hud_native_failed", error=type(exc).__name__)
         # A visual courtesy must never interrupt recording or text insertion.
@@ -57,10 +52,12 @@ def configure_window(window, kit) -> None:
         behavior |= join_apps
     # Qt.Tool creates an NSPanel. Do not replace Qt's native object or delegate.
     if window.isKindOfClass_(kit.NSPanel):
-        window.setStyleMask_(window.styleMask() | kit.NSWindowStyleMaskNonactivatingPanel)
+        if not window.styleMask() & kit.NSWindowStyleMaskNonactivatingPanel:
+            window.setStyleMask_(window.styleMask() | kit.NSWindowStyleMaskNonactivatingPanel)
         window.setBecomesKeyOnlyIfNeeded_(True)
         window.setHidesOnDeactivate_(False)
-    window.setCollectionBehavior_(behavior)
-    log.debug("HUD native class=%s behavior=%#x->%#x style=%#x level=%s can_key=%s",
-              window.className(), before, int(window.collectionBehavior()),
-              int(window.styleMask()), window.level(), window.canBecomeKeyWindow())
+    if behavior != before:                    # called three times per show: act and log once
+        window.setCollectionBehavior_(behavior)
+        log.debug("HUD native class=%s behavior=%#x->%#x style=%#x level=%s can_key=%s",
+                  window.className(), before, int(window.collectionBehavior()),
+                  int(window.styleMask()), window.level(), window.canBecomeKeyWindow())
