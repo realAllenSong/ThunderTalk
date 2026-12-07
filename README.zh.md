@@ -37,13 +37,13 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 界面刻意保持安静：暖色纸面背景、近黑的墨色、唯一一种橙色强调色，动效只用在有信息量的地方（实时音量条、加载圈、真实的下载进度）。
 
-## v1.22 新功能
+## v1.23 新功能
 
-- **谁在什么时候说了什么。**任何识别模型都能标说话人（NVIDIA Nemotron-3-Diarization，110 MB，5 分钟访谈 0.9 秒），工作室 ▸ 转写默认开启；逐字时间（`--word-times`、`thundertalk align`）让字幕按词切分。
-- **多人对话**（32 GB 及以上内存的 Mac）：按「名字：台词」写，最多五人，每人一个音色，一次生成（MOSS-TTSD）。工作室 ▸ 朗读 ▸ 多人对话、`thundertalk dialogue`、MCP `speak_dialogue`。
-- **纯音乐改用 Stable Audio 3**（Small 0.8 秒生成 30 秒）；**IndexTTS 不再需要 PyTorch**，一次下载 2.4 GB（原来 4.0 GB 再加 PyTorch）；**LongCat 会读数字了**（英文错误率 6.1% → 2.2%）。
+- **ThunderTalk ASR 0.6B v3：名词识别更准，速度不变。**默认口述模型在现在的开发和 AI 工作口述上继续训练。名词写对的比例：1,264 条测试片段从 81.8% → 83.0%。app 在后台下载（1.2 GB），下完再切换。
+- **长录音不再被从句子中间切开**（v1.23.2）：有一个声音比其他部分小得多时也一样。英文长录音的词错误率 7.40% → 4.74%。
+- **模型更新后不再把旧模型留在硬盘上**（v1.23.1）：从 v2 更新到 v3 后，占用从 2.2 GB 降到 1.1 GB。
 
-上一版（v1.21）：给无声视频配音效、用文字生成音效、12 个社交平台音色和变声效果。
+上一版（v1.22）：任何识别模型都能标说话人、多人对话、纯音乐改用 Stable Audio 3、IndexTTS 不再需要 PyTorch。
 
 每个版本的完整内容和测量数据：[更新日志](CHANGELOG.zh.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases)。
 
@@ -463,7 +463,7 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$APP" --selftest translate
 ## 技术栈
 
 - **UI：** [PySide6](https://doc.qt.io/qtforpython-6/)（Qt 6），颜色、字体和间距集中定义在一个主题模块里
-- **语音识别：** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（ONNX）、[mlx-qwen3-asr](https://github.com/nicoboss/mlx-qwen3-asr) 与 [mlx-audio](https://github.com/Blaizzy/mlx-audio)（MLX）
+- **语音识别：** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（ONNX）、[mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) 与 [mlx-audio](https://github.com/Blaizzy/mlx-audio)（MLX）
 - **文字转语音：** VoxCPM2 和 LongCat-AudioDiT（mlx-audio）、IndexTTS-2.5（内置的 MLX 移植版）、Kokoro（sherpa-onnx），全部在进程内运行
 - **翻译：** 通过 PyTorch 与 Transformers 运行的 SeamlessM4T v2
 - **音频：** 采集用 [sounddevice](https://python-sounddevice.readthedocs.io/)，文件解码用 macOS 自带的 `afconvert`
@@ -509,7 +509,7 @@ ThunderTalk 对个人、学校、非营利组织，以及员工少于 250 人且
 ## 致谢
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)：跨平台 ASR 推理
-- [mlx-qwen3-asr](https://github.com/nicoboss/mlx-qwen3-asr)：MLX 原生的 Qwen3 ASR
+- [mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr)：MLX 原生的 Qwen3 ASR
 - [mlx-audio](https://github.com/Blaizzy/mlx-audio)：MOSS-Transcribe-Diarize 与 VoxCPM2 的 MLX 推理
 - [SenseVoice](https://github.com/FunAudioLLM/SenseVoice)：轻量级 ASR 模型
 - [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)：业界领先的 ASR 模型

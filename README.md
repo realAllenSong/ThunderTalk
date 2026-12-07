@@ -37,13 +37,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.22
+## What's new in v1.23
 
-- **Who said what, and when.** Speaker labels work with any recognizer (NVIDIA Nemotron-3-Diarization, 110 MB; a 5-minute interview in 0.9 s) and are on by default in Studio ▸ Transcribe; word-level timing (`--word-times`, `thundertalk align`) cuts subtitles on words.
-- **Multi-speaker dialogue** on Macs with 32 GB or more: write `Name: line`, up to five speakers, a voice each, spoken in one pass (MOSS-TTSD). Studio ▸ Speak ▸ Dialogue, `thundertalk dialogue`, MCP `speak_dialogue`.
-- **Instrumentals on Stable Audio 3** (a 30 s bed in 0.8 s with Small); **IndexTTS without PyTorch** in one 2.4 GB download instead of 4.0 GB plus PyTorch; **LongCat reads numbers** (English errors 6.1 % → 2.2 %).
+- **ThunderTalk ASR 0.6B v3: more names right, same speed.** The default dictation model was trained further on how people dictate developer and AI work. Names written correctly: 81.8 % → 83.0 % over 1,264 test clips. The app downloads it in the background (1.2 GB) and switches when it is complete.
+- **Long recordings are no longer cut mid-sentence** when one voice is much quieter than the rest (v1.23.2). Long English recordings: 7.40 % → 4.74 % token errors.
+- **A model update no longer leaves the old model on disk** (v1.23.1): 2.2 GB → 1.1 GB after updating from v2 to v3.
 
-Last release (v1.21): sound for silent video, sound effects from a description, 12 social-media voices and voice effects.
+Last release (v1.22): speaker labels with any recognizer, multi-speaker dialogue, instrumentals on Stable Audio 3, IndexTTS without PyTorch.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
@@ -490,7 +490,7 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Tech stack
 
 - **UI:** [PySide6](https://doc.qt.io/qtforpython-6/) (Qt 6), with the colours, type and spacing defined in one theme module
-- **Speech recognition:** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX), [mlx-qwen3-asr](https://github.com/nicoboss/mlx-qwen3-asr) and [mlx-audio](https://github.com/Blaizzy/mlx-audio) (MLX)
+- **Speech recognition:** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX), [mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) and [mlx-audio](https://github.com/Blaizzy/mlx-audio) (MLX)
 - **Text to speech:** VoxCPM2 and LongCat-AudioDiT through mlx-audio, IndexTTS-2.5 through a vendored MLX port, Kokoro through sherpa-onnx; all in-process
 - **Translation:** SeamlessM4T v2 through PyTorch and Transformers
 - **Audio:** [sounddevice](https://python-sounddevice.readthedocs.io/) for capture; macOS `afconvert` for decoding files
@@ -536,7 +536,7 @@ A star or a pull request is always appreciated.
 ## Acknowledgments
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for cross-platform ASR inference
-- [mlx-qwen3-asr](https://github.com/nicoboss/mlx-qwen3-asr) for MLX-native Qwen3 ASR
+- [mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) for MLX-native Qwen3 ASR
 - [mlx-audio](https://github.com/Blaizzy/mlx-audio) for MLX inference of MOSS-Transcribe-Diarize and VoxCPM2
 - [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) for a lightweight ASR model
 - [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) for state-of-the-art ASR
