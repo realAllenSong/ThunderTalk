@@ -1,3 +1,12 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "PhilipsDeng",
+      "id": 61276283,
+      "comment_id": 7493752808,
+      "created_at": "2026-12-07T19:35:46Z",
+      "repoId": 1209064359,
+      "pullRequestNo": 23
+    }
+  ]
 }
