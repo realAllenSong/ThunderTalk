@@ -426,6 +426,9 @@ class VoiceOverlay(QWidget):
                 self.move(self.bar_origin(s.availableGeometry()))
             configure_overlay(self)
             self.show()
+            # QWidget.showEvent runs before the platform maps the window.
+            # Reapply after show() as well, once Qt has finished native setup.
+            configure_overlay(self)
             log.debug("HUD shown state=%s screen=%s geometry=%s active=%s",
                       self._state, s.name() if s else None, self.geometry(), self.isActiveWindow())
         self.update()

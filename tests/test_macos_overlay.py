@@ -53,11 +53,11 @@ def test_hud_reapplies_policy_on_each_show_without_accepting_focus(qapp, monkeyp
         assert bar.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         bar.hide_overlay()
         assert not bar.isVisible()
-    assert len(calls) == 4  # before show and after Qt has applied native flags
+    assert len(calls) == 6  # before show, showEvent, and after native mapping
     bar.close()
 
 
-def test_cocoa_panel_policy_survives_hide_show(qapp):
+def test_cocoa_panel_policy_survives_hide_show(qapp, _isolated_audio_log):
     import sys
     import pytest
     if sys.platform != "darwin" or qapp.platformName() != "cocoa":
@@ -78,7 +78,35 @@ def test_cocoa_panel_policy_survives_hide_show(qapp):
         assert not behavior & AppKit.NSWindowCollectionBehaviorMoveToActiveSpace
         assert not behavior & AppKit.NSWindowCollectionBehaviorFullScreenPrimary
         assert native.styleMask() & AppKit.NSWindowStyleMaskNonactivatingPanel
+        join_apps = getattr(AppKit, "NSWindowCollectionBehaviorCanJoinAllApplications", 0)
+        if join_apps:
+            assert behavior & join_apps
+            assert not behavior & AppKit.NSWindowCollectionBehaviorPrimary
+            assert not behavior & AppKit.NSWindowCollectionBehaviorAuxiliary
         assert native.level() == level
         assert not native.canBecomeKeyWindow() and not native.isKeyWindow()
         bar.hide_overlay()
     bar.close()
+    assert '"event": "hud_native"' in _isolated_audio_log.getvalue()
+    assert '"event": "hud_native_failed"' not in _isolated_audio_log.getvalue()
+
+
+def test_other_app_fullscreen_policy_clears_mutually_exclusive_roles():
+    kit = SimpleNamespace(
+        NSWindowCollectionBehaviorCanJoinAllSpaces=1,
+        NSWindowCollectionBehaviorMoveToActiveSpace=2,
+        NSWindowCollectionBehaviorFullScreenPrimary=128,
+        NSWindowCollectionBehaviorFullScreenAuxiliary=256,
+        NSWindowCollectionBehaviorFullScreenNone=512,
+        NSWindowCollectionBehaviorPrimary=1 << 16,
+        NSWindowCollectionBehaviorAuxiliary=1 << 17,
+        NSWindowCollectionBehaviorCanJoinAllApplications=1 << 18,
+        NSWindowStyleMaskNonactivatingPanel=128, NSPanel=object,
+    )
+    window = Window()
+    window.behavior |= kit.NSWindowCollectionBehaviorPrimary | kit.NSWindowCollectionBehaviorAuxiliary
+    configure_window(window, kit)
+    configure_window(window, kit)
+    assert window.behavior == 16 | 1 | 256 | (1 << 18)
+    assert window.level() == 8
+    assert window.style == 8 | 128
