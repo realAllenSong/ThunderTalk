@@ -1,0 +1,84 @@
+"""Space policy without needing a WindowServer or changing the user's Space."""
+from types import SimpleNamespace
+
+from thundertalk.ui.macos_overlay import configure_window
+
+
+class Window:
+    def __init__(self):
+        self.behavior = 2 | 128 | 512 | 16
+        self.style = 8
+        self.level_value = 8
+
+    def collectionBehavior(self): return self.behavior
+    def setCollectionBehavior_(self, value): self.behavior = value
+    def styleMask(self): return self.style
+    def setStyleMask_(self, value): self.style = value
+    def isKindOfClass_(self, cls): return True
+    def setBecomesKeyOnlyIfNeeded_(self, value): self.key_if_needed = value
+    def setHidesOnDeactivate_(self, value): self.hides = value
+    def className(self): return "QNSPanel"
+    def level(self): return self.level_value
+    def canBecomeKeyWindow(self): return False
+
+
+def test_space_policy_preserves_level_and_unrelated_bits_and_is_idempotent():
+    kit = SimpleNamespace(
+        NSWindowCollectionBehaviorCanJoinAllSpaces=1,
+        NSWindowCollectionBehaviorMoveToActiveSpace=2,
+        NSWindowCollectionBehaviorFullScreenPrimary=128,
+        NSWindowCollectionBehaviorFullScreenAuxiliary=256,
+        NSWindowCollectionBehaviorFullScreenNone=512,
+        NSWindowStyleMaskNonactivatingPanel=128, NSPanel=object,
+    )
+    window = Window()
+    configure_window(window, kit)
+    configure_window(window, kit)
+    assert window.behavior == 16 | 1 | 256
+    assert window.style == 8 | 128
+    assert window.level() == 8
+    assert window.key_if_needed and not window.hides
+
+
+def test_hud_reapplies_policy_on_each_show_without_accepting_focus(qapp, monkeypatch):
+    from PySide6.QtCore import Qt
+    from thundertalk.ui import overlay
+    calls = []
+    monkeypatch.setattr(overlay, "configure_overlay", lambda widget: calls.append(widget))
+    bar = overlay.VoiceOverlay()
+    for _ in range(2):
+        bar.show_recording()
+        assert bar.isVisible()
+        assert bar.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+        assert bar.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        bar.hide_overlay()
+        assert not bar.isVisible()
+    assert len(calls) == 4  # before show and after Qt has applied native flags
+    bar.close()
+
+
+def test_cocoa_panel_policy_survives_hide_show(qapp):
+    import sys
+    import pytest
+    if sys.platform != "darwin" or qapp.platformName() != "cocoa":
+        pytest.skip("requires macOS WindowServer: QT_QPA_PLATFORM=cocoa")
+    import AppKit
+    import objc
+    from thundertalk.ui.overlay import VoiceOverlay
+    bar = VoiceOverlay()
+    native = objc.objc_object(c_void_p=int(bar.winId())).window()
+    level = native.level()
+    for _ in range(2):
+        bar.show_recording()
+        qapp.processEvents()
+        behavior = native.collectionBehavior()
+        assert native.isKindOfClass_(AppKit.NSPanel)
+        assert behavior & AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+        assert behavior & AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+        assert not behavior & AppKit.NSWindowCollectionBehaviorMoveToActiveSpace
+        assert not behavior & AppKit.NSWindowCollectionBehaviorFullScreenPrimary
+        assert native.styleMask() & AppKit.NSWindowStyleMaskNonactivatingPanel
+        assert native.level() == level
+        assert not native.canBecomeKeyWindow() and not native.isKeyWindow()
+        bar.hide_overlay()
+    bar.close()

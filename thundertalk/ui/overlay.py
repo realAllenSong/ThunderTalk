@@ -11,6 +11,7 @@ word/character diff over the full text, in readable pages; replacement happens i
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from collections import deque
@@ -24,6 +25,9 @@ from thundertalk.core.proofread_diff import display_text, proofread_pages
 from thundertalk.ui import theme
 from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
+from thundertalk.ui.macos_overlay import configure_overlay
+
+log = logging.getLogger(__name__)
 
 # The widget is a little larger than the bar so a faint edge shadow fits.
 _MX, _MY = 12, 10
@@ -302,6 +306,7 @@ class VoiceOverlay(QWidget):
         self._hovered = False
         self._set_preview_lines([])
         self.hide()
+        log.debug("HUD hidden")
 
     # ── internals ───────────────────────────────────────────────────────
 
@@ -419,8 +424,16 @@ class VoiceOverlay(QWidget):
             s = s or self.screen()
             if s:
                 self.move(self.bar_origin(s.availableGeometry()))
+            configure_overlay(self)
             self.show()
+            log.debug("HUD shown state=%s screen=%s geometry=%s active=%s",
+                      self._state, s.name() if s else None, self.geometry(), self.isActiveWindow())
         self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # Qt can reapply its native flags while showing/recreating a window.
+        configure_overlay(self)
 
     def _tick(self) -> None:
         if self._state == self._DIFF:

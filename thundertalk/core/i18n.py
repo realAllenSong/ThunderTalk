@@ -386,8 +386,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Save to Clipboard", "zh": "保存到剪贴板",
     },
     "settings.clipboard.desc": {
-        "en": "Copy transcribed text to clipboard automatically.",
-        "zh": "转录完成后自动将文本复制到剪贴板。",
+        "en": "Keep transcribed text on the clipboard after pasting. When off, restore the previous clipboard; on macOS, also request exclusion from clipboard history.",
+        "zh": "粘贴后将转录文字保留在剪贴板。关闭后恢复原内容；在 macOS 上还会请求不记录到剪贴板历史。",
     },
     "settings.fast_finish.label": {"en": "Fast finish", "zh": "快速出字"},
     "settings.fast_finish.desc": {

@@ -414,7 +414,7 @@ def guarded(monkeypatch):
     monkeypatch.setattr(output.activity, "generation", 1)
     monkeypatch.setattr(output, "_frontmost_pid", lambda: 42)
     monkeypatch.setattr(output, "_get_frontmost_app", lambda: "Mail")
-    monkeypatch.setattr(output, "_clipboard_write_verified", lambda text: True)
+    monkeypatch.setattr(output, "_clipboard_write_verified", lambda text, **kwargs: True)
     monkeypatch.setattr(output.time, "sleep", lambda n: None)
     calls = []
     monkeypatch.setattr(output, "_send_cmd_key", lambda key: calls.append(key))
@@ -507,7 +507,7 @@ def test_paste_failure_restores_clipboard(monkeypatch):
     monkeypatch.setattr(output, "_save_clipboard", lambda: "old clipboard")
     restored = []
     monkeypatch.setattr(output, "_restore_clipboard", restored.append)
-    monkeypatch.setattr(output, "_clipboard_write_verified", lambda text: True)
+    monkeypatch.setattr(output, "_clipboard_write_verified", lambda text, **kwargs: True)
     monkeypatch.setattr(output.time, "sleep", lambda n: None)
     monkeypatch.setattr(output, "_send_cmd_v_darwin", lambda: (_ for _ in ()).throw(RuntimeError("paste error")))
     with pytest.raises(RuntimeError):

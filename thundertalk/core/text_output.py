@@ -13,6 +13,7 @@ Reliability improvements:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 import os
 import platform
 import subprocess
@@ -40,6 +41,7 @@ _previous_app_pid: int | None = None
 _lock = threading.Lock()
 _paste_lock = threading.Lock()
 _SYSTEM = platform.system()
+log = logging.getLogger(__name__)
 
 _MAX_CLIPBOARD_RETRIES = 3
 _CLIPBOARD_RETRY_DELAY = 0.015
@@ -139,11 +141,54 @@ def replace_pasted_text(new_text: str, keep_clipboard: bool = False, ticket=None
     threading.Thread(target=_undo_and_paste, daemon=True).start()
 
 
-def _clipboard_write_verified(text: str) -> bool:
+def _prepare_private_pasteboard(board) -> None:
+    """Exclude temporary writes from Spotlight history, before publishing text.
+
+    AppKit has no public no-history API. Like Chromium, feature-detect the
+    private selector; older macOS can exclude expiring pasteboard contents.
+    Community markers alone do not guarantee exclusion from Spotlight.
+    Reference: chromium/src/ui/base/clipboard/clipboard_mac.mm (PrivacyTypes).
+    """
+    import objc
+    if board.respondsToSelector_(b"_setShouldExcludeFromHistory:"):
+        objc.registerMetaDataForSelector(
+            b"NSPasteboard", b"_setShouldExcludeFromHistory:",
+            {"arguments": {2: {"type": objc._C_NSBOOL}}})
+        board._setShouldExcludeFromHistory_(True)
+        log.debug("Clipboard history exclusion: native")
+    elif board.respondsToSelector_(b"_setExpirationDate:"):
+        from Foundation import NSDate
+        board._setExpirationDate_(NSDate.dateWithTimeIntervalSinceNow_(300))
+        log.debug("Clipboard history exclusion: expiration fallback")
+    else:
+        log.warning("Native clipboard history exclusion unavailable; using transient markers only")
+
+
+def _write_clipboard(text: str, transient: bool = False) -> None:
+    if _SYSTEM != "Darwin" or not transient:
+        pyperclip.copy(text)
+        return
+    from AppKit import (NSPasteboard, NSPasteboardItem, NSPasteboardTypeString,
+                        NSPasteboardContentsCurrentHostOnly)
+    item = NSPasteboardItem.alloc().init()
+    if not item.setString_forType_(text, NSPasteboardTypeString):
+        raise RuntimeError("Could not prepare clipboard text")
+    for kind in ("org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"):
+        if not item.setString_forType_("", kind):
+            raise RuntimeError("Could not prepare clipboard history marker")
+    board = NSPasteboard.generalPasteboard()
+    # Do not publish unmarked text, even briefly: historians poll asynchronously.
+    board.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
+    _prepare_private_pasteboard(board)
+    if not board.writeObjects_([item]):
+        raise RuntimeError("Could not write temporary clipboard text")
+
+
+def _clipboard_write_verified(text: str, transient: bool = False) -> bool:
     """Write to clipboard and verify. Returns True if verified."""
     for attempt in range(_MAX_CLIPBOARD_RETRIES):
         try:
-            pyperclip.copy(text)
+            _write_clipboard(text, transient)
             time.sleep(_CLIPBOARD_WRITE_SETTLE)
             readback = pyperclip.paste()
             if readback == text:
@@ -228,6 +273,7 @@ def _do_paste(text: str, keep_clipboard: bool = False) -> None:
             try:
                 original_clipboard = _save_clipboard()
             except Exception:
+                log.warning("Could not save original clipboard", exc_info=True)
                 original_clipboard = None
 
         try:
@@ -245,8 +291,10 @@ def _do_paste(text: str, keep_clipboard: bool = False) -> None:
                 except Exception:
                     pass
 
-            if not _clipboard_write_verified(text):
-                pyperclip.copy(text)
+            verified = (_clipboard_write_verified(text, transient=True) if keep_clipboard
+                        else _clipboard_write_verified(text))
+            if not verified:
+                _write_clipboard(text, transient=keep_clipboard)
                 print("[Paste] Clipboard verification failed — wrote anyway")
 
             time.sleep(_POST_CLIPBOARD_SETTLE)
@@ -277,7 +325,7 @@ def _do_paste(text: str, keep_clipboard: bool = False) -> None:
                     _restore_clipboard(original_clipboard)
                     print("[Paste] Restored original clipboard")
                 except Exception:
-                    pass
+                    log.warning("Could not restore original clipboard", exc_info=True)
 
 
 # Guard delayed AI output with actual user activity, not an elapsed-time guess.
@@ -434,7 +482,9 @@ def apply_if_unchanged(ticket: PasteTicket, text: str, keep_clipboard=False, can
         original = _save_clipboard() if keep_clipboard else None
         try:
             # Prepare clipboard before final guard to minimize the key-event race.
-            if not _clipboard_write_verified(text):
+            verified = (_clipboard_write_verified(text, transient=True) if keep_clipboard
+                        else _clipboard_write_verified(text))
+            if not verified:
                 return False
             if (cancel is not None and cancel.is_set()) or not ticket.unchanged():
                 return False
@@ -464,7 +514,7 @@ def _save_clipboard():
 
 def _restore_clipboard(saved):
     if _SYSTEM == "Darwin":
-        from AppKit import NSPasteboard, NSPasteboardItem
+        from AppKit import NSPasteboard, NSPasteboardItem, NSPasteboardContentsCurrentHostOnly
         from Foundation import NSData
         board = NSPasteboard.generalPasteboard()
         items = []
@@ -473,8 +523,10 @@ def _restore_clipboard(saved):
             for kind, data in entry:
                 item.setData_forType_(NSData.dataWithBytes_length_(data, len(data)), kind)
             items.append(item)
-        board.clearContents()
+        board.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
+        _prepare_private_pasteboard(board)
         if items:
-            board.writeObjects_(items)
+            if not board.writeObjects_(items):
+                raise RuntimeError("Could not restore clipboard items")
     else:
         pyperclip.copy(saved)
