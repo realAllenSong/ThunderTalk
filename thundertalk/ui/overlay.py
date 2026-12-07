@@ -24,6 +24,8 @@ from thundertalk.core.proofread_diff import display_text, proofread_pages
 from thundertalk.ui import theme
 from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
+from thundertalk.ui.macos_overlay import configure_overlay
+
 
 # The widget is a little larger than the bar so a faint edge shadow fits.
 _MX, _MY = 12, 10
@@ -106,6 +108,7 @@ class VoiceOverlay(QWidget):
         self._levels: deque[float] = deque([0.0] * _BARS, maxlen=_BARS)
         self._rec_t0 = 0.0
         self._tick_n = 0
+        self._followed = 0.0
         self._hotkey = ""
         self._preview = ""
         self._pv_lines: list[str] = []
@@ -419,13 +422,39 @@ class VoiceOverlay(QWidget):
             s = s or self.screen()
             if s:
                 self.move(self.bar_origin(s.availableGeometry()))
+            configure_overlay(self)
             self.show()
+            # QWidget.showEvent runs before the platform maps the window.
+            # Reapply after show() as well, once Qt has finished native setup.
+            configure_overlay(self)
+            self._followed = time.monotonic()
         self.update()
+
+    def _follow_display(self) -> None:
+        """While recording, move to the display the dictated-into window is on now (it may have
+        gone to another display or Space since the bar appeared). Never during a drag."""
+        self._followed = time.monotonic()
+        if self._find_screen is None or self._drag_from is not None:
+            return
+        try:
+            s = self._find_screen()
+        except Exception:
+            return
+        from PySide6.QtGui import QGuiApplication
+        if s is not None and s != QGuiApplication.screenAt(self.geometry().center()):
+            self.move(self.bar_origin(s.availableGeometry()))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # Qt can reapply its native flags while showing/recreating a window.
+        configure_overlay(self)
 
     def _tick(self) -> None:
         if self._state == self._DIFF:
             self.advance_cleanup_animation(time.monotonic() - self._diff_started)
         self._tick_n += 1
+        if self._state == self._RECORDING and time.monotonic() - self._followed >= 1.0:
+            self._follow_display()
         if self._state == self._RECORDING and self._audio_rms < 0.002:
             self._smooth *= 0.9
         self.update()
