@@ -2,6 +2,13 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.23.3 (2026-12-07)
+
+- **The dictation bar stays with you.** It was pinned to the desktop Space it appeared on: start dictating, then put the app into full screen or switch Space, and the bar stayed behind (recording and pasting carried on unseen). The bar now joins every Space, including other apps' full-screen Spaces, without taking keyboard focus, and while you record it moves to the display the window you are dictating into is on (checked once a second; never while you drag it). Reported and fixed by @PhilipsDeng in #23.
+- **With "Save to Clipboard" off, dictated text asks not to be recorded.** Text is pasted by placing it on the clipboard for a fraction of a second and restoring what was there. That moment was enough for clipboard-history tools to keep it and for Universal Clipboard to send it to your other Apple devices. The temporary text is now written for this Mac only (`NSPasteboardContentsCurrentHostOnly`), carries the transient and concealed markers that clipboard managers honour (nspasteboard.org), and asks macOS to leave it out of clipboard history where the system offers that (a 5-minute expiry on systems that do not). Your own clipboard is restored exactly as it was, with none of these marks; checked on macOS 15.6 that the expiry does not carry over to it. With the setting on, nothing changes. Also by @PhilipsDeng (#23).
+
+Not checked here: exclusion from the system clipboard history (needs a newer macOS than the 15.6 test Mac) and Universal Clipboard across two devices; both rest on the public API and the author's report.
+
 ## v1.23.2 (2026-12-05)
 
 - **A much quieter voice is no longer cut in the middle of its sentence.** Long dictations and Studio files are decoded in pieces cut at pauses. The pause detector judged silence against one threshold for the whole recording (at least 0.004 RMS, following the loud passages), so a voice ~50 dB quieter than the rest (a distant speaker, or recordings joined at very different levels) read as silence: that sentence and the pauses around it became one long "pause", and the cut went in its middle. Each side then finished the half sentence it heard, which is the phrase repeated in one long English test recording in 1.23.0 ("…made up of the brain and spinal cord. It is made up of the brain, the spinal cord…"). Now a "pause" longer than 1 s is checked against its own noise floor, and only the real pauses inside it are cut points; a pause of steady room noise stays one pause.
