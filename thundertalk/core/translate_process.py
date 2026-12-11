@@ -124,8 +124,10 @@ class TranslationProcess:
         if not self.is_loaded and not foreground_active():
             from thundertalk.core.priority import background_headroom
             background_headroom(6000)  # fp16 weights plus short-chunk activations
-        self.prepare(source)
-        self._call("load_model", source)
+        from thundertalk.core.models import busy, ids_for_source
+        with busy(ids_for_source(source) or {"seamless-m4t-v2-large"}):
+            self.prepare(source)
+            self._call("load_model", source)
         self._loaded = True
 
     def _ensure(self):

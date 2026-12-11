@@ -460,7 +460,8 @@ class AsrEngine:
 
     def load_model(self, model_dir: str, family: str, backend: str = "onnx",
                    memory_mode: str = "high") -> None:
-        with self._locked(gpu=backend.startswith("mlx")):
+        from thundertalk.core.models import busy, ids_for_source
+        with busy(ids_for_source(model_dir)), self._locked(gpu=backend.startswith("mlx")):
             try:
                 self._load_model(model_dir, family, backend, memory_mode)
             except BaseException:

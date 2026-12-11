@@ -91,8 +91,10 @@ def load_model(owner=None):
             path = resolve_model_path()
             print(f"[Diarize] Loading MOSS-Transcribe-Diarize from {path}…")
             t0 = time.monotonic()
-            model = _load(path)
-            evaluate_model(model)
+            from thundertalk.core.models import busy
+            with busy({MODEL_ID}):
+                model = _load(path)
+                evaluate_model(model)
             _MODEL = model
             print(f"[Diarize] Model loaded in {time.monotonic() - t0:.1f}s")
         if owner is not None:

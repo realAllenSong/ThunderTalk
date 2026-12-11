@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from thundertalk.core.i18n import t
 from thundertalk.core.models import (
     BUILTIN_MODELS,
+    busy_reason,
     DownloadCancelled,
     ModelInfo,
     delete_model,
@@ -911,7 +912,9 @@ class ModelsPage(QWidget):
             return t("models.delete.in_use")
         if model_id == self._studio_model():
             return t("models.delete.studio")
-        if (row is not None and row._loading) or model_id in loaded_model_ids():
+        if busy_reason(model_id) == "updating":
+            return t("models.delete.updating")
+        if (row is not None and row._loading) or busy_reason(model_id) or model_id in loaded_model_ids():
             return t("models.delete.busy")
         return ""
 

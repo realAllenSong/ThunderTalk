@@ -17,6 +17,7 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -526,12 +527,13 @@ def hf_update(repo_id: str, progress_cb=None, cancel: "threading.Event | None" =
     complete, so an update does not leave a second copy of the weights behind."""
     if not hf_update_pending(repo_id):
         return False
-    _hf_snapshot(repo_id, None, _MLX_ALLOW, None, progress_cb, cancel, revision=HF_REVISIONS[repo_id])
-    snap = hf_pinned_snapshot(repo_id)
-    if snap is None:
-        return False
-    _prune_snapshots(repo_id, snap)
-    return True
+    with busy(ids_for_source("hf://" + repo_id), "updating"):
+        _hf_snapshot(repo_id, None, _MLX_ALLOW, None, progress_cb, cancel, revision=HF_REVISIONS[repo_id])
+        snap = hf_pinned_snapshot(repo_id)
+        if snap is None:
+            return False
+        _prune_snapshots(repo_id, snap)
+        return True
 
 
 def sweep_leaked_weights(repo_id: str) -> int:
@@ -554,6 +556,27 @@ def sweep_leaked_weights(repo_id: str) -> int:
     return freed
 
 
+def _delete_revisions_within(repo: Path, hashes: list[str]) -> bool:
+    """Run the hub's cache API on ``hashes`` of ``repo`` only. ``delete_revisions``
+    looks commit hashes up across the whole cache, so a fork or mirror holding the
+    same commit would go too: the plan runs only when every path in it lies inside
+    ``repo``. False when it didn't run (the caller's manual pass does the work)."""
+    if not hashes:
+        return False
+    try:
+        from huggingface_hub import scan_cache_dir
+        strategy = scan_cache_dir(repo.parent).delete_revisions(*hashes)
+        root = repo.resolve()
+        paths = [*strategy.repos, *strategy.snapshots, *strategy.refs, *strategy.blobs,
+                 *getattr(strategy, "files", ())]
+        if not all(Path(p).resolve() == root or root in Path(p).resolve().parents for p in paths):
+            return False
+        strategy.execute()
+        return True
+    except Exception:
+        return False
+
+
 def _prune_snapshots(repo_id: str, keep: Path) -> None:
     """Remove every snapshot of ``repo_id`` but ``keep``, and the weights only they used.
 
@@ -571,16 +594,7 @@ def _prune_snapshots(repo_id: str, keep: Path) -> None:
         if (repo / "snapshots").is_dir() else []
     if not old:
         return
-    try:
-        from huggingface_hub import scan_cache_dir
-        info = scan_cache_dir(repo.parent)
-        names = {d.name for d in old}
-        hashes = [rev.commit_hash for r in info.repos if Path(r.repo_path).resolve() == repo.resolve()
-                  for rev in r.revisions if rev.commit_hash in names]
-        if hashes:
-            info.delete_revisions(*hashes).execute()
-    except Exception:
-        pass                                          # the manual pass below still runs
+    _delete_revisions_within(repo, [d.name for d in old])    # the manual pass below still runs
     kept = {f.resolve() for f in keep.rglob("*") if f.is_symlink() or f.is_file()}
     for snap in old:
         shutil.rmtree(snap, ignore_errors=True)
@@ -613,6 +627,54 @@ class ModelInUse(Exception):
     """delete_model() refused: the app is using this model (or its files) right now."""
 
 
+_BUSY: dict[str, dict[str, int]] = {}      # model id -> {"loading" | "updating": count}
+_BUSY_LOCK = threading.RLock()     # delete_model holds it: no load or update can start mid-delete
+
+
+def ids_for_source(source) -> set[str]:
+    """Catalog ids a load path / ``hf://`` repo / HF snapshot folder belongs to."""
+    s = str(source or "")
+    if not s:
+        return set()
+    repos = {"hf://" + part[len("models--"):].replace("--", "/")
+             for part in Path(s).parts if part.startswith("models--")}
+    return {m.id for m in BUILTIN_MODELS
+            if s == m.id or Path(s).name == m.id or (m.download_url and (s == m.download_url or m.download_url in repos))}
+
+
+@contextmanager
+def busy(ids, why: str = "loading"):
+    """Mark ``ids`` as being loaded or updated, so they can't be deleted meanwhile."""
+    ids = set(ids)
+    with _BUSY_LOCK:
+        for i in ids:
+            reasons = _BUSY.setdefault(i, {})
+            reasons[why] = reasons.get(why, 0) + 1
+    try:
+        yield
+    finally:
+        with _BUSY_LOCK:
+            for i in ids:
+                reasons = _BUSY.get(i, {})
+                reasons[why] = reasons.get(why, 1) - 1
+                if reasons.get(why) == 0:
+                    reasons.pop(why)
+                if not reasons:
+                    _BUSY.pop(i, None)
+
+
+def busy_reason(model_id: str) -> str:
+    """"updating", "loading" or "" for a model nothing is loading or updating."""
+    with _BUSY_LOCK:
+        reasons = _BUSY.get(model_id, {})
+        return "updating" if "updating" in reasons else ("loading" if reasons else "")
+
+
+def busy_model_ids() -> set[str]:
+    with _BUSY_LOCK:
+        return set(_BUSY)
+
+
 def _storage(info: ModelInfo) -> tuple[Optional[Path], Optional[str]]:
     """Where a model's files are: its folder under ~/.thundertalk/models, and
     the Hugging Face cache repo it loads from (MLX models), when present."""
@@ -635,7 +697,7 @@ def loaded_model_ids() -> set[str]:
         try:
             if not getattr(owner, "is_loaded", False):
                 continue
-            if type(owner).__name__ == "TranslationEngine":
+            if type(owner).__name__ in ("TranslationEngine", "TranslationProcess"):
                 ids.update(m.id for m in BUILTIN_MODELS if m.backend == "seamless-torch")
             else:
                 from thundertalk.core.transcribe import active_model_id
@@ -651,7 +713,7 @@ def _hf_repo_bytes(repo_id: str) -> int:
     """Bytes removing ``repo_id`` from the HF cache frees: the repo's own files
     plus the shared-store weights that nothing outside this repo links to."""
     repo = _hf_repo_dir(repo_id)
-    if not repo.is_dir():
+    if not repo.parent.is_dir():
         return 0
     cache = Path(os.path.abspath(repo.parent))
     repo = cache / repo.name
@@ -660,7 +722,7 @@ def _hf_repo_bytes(repo_id: str) -> int:
     except Exception:
         _shared_blobs = None
     total, links, store = 0, set(), set()
-    for f in repo.rglob("*"):
+    for f in (repo.rglob("*") if repo.is_dir() else ()):
         if f.is_symlink():
             target = _shared_blobs.shared_blob_target(f, cache) if _shared_blobs else None
             if target is not None:
@@ -709,16 +771,9 @@ def _delete_hf_repo(repo_id: str) -> None:
     afterwards only takes entries whose manifest names this repo alone."""
     import shutil
     repo = _hf_repo_dir(repo_id)
-    if repo.is_dir():
-        try:
-            from huggingface_hub import scan_cache_dir
-            info = scan_cache_dir(repo.parent)
-            hashes = [rev.commit_hash for r in info.repos if Path(r.repo_path).resolve() == repo.resolve()
-                      for rev in r.revisions]
-            if hashes:
-                info.delete_revisions(*hashes).execute()
-        except Exception:
-            pass                                      # the manual pass below still runs
+    snaps = repo / "snapshots"
+    if snaps.is_dir():
+        _delete_revisions_within(repo, [d.name for d in snaps.iterdir() if d.is_dir()])
     if repo.is_dir():
         # What the cache API skipped (no complete snapshot, a repo it can't parse).
         store = []
@@ -743,22 +798,24 @@ def delete_model(model_id: str, in_use=()) -> int:
     info = find(model_id)
     if info is None or info.built_in or is_cloud(model_id):
         raise ValueError(f"not a downloadable model: {model_id}")
-    busy = set(in_use) | loaded_model_ids()
-    folder, repo = _storage(info)
-    for other in busy:
-        o = find(other)
-        if other == model_id or (o is not None and repo and not o.built_in and _storage(o)[1] == repo):
-            raise ModelInUse(model_id)
-    freed = model_disk_bytes(model_id)
-    if folder is not None:
-        if folder.is_symlink():
-            folder.unlink()
-        else:
-            import shutil
-            shutil.rmtree(folder)
-    if repo:
-        _delete_hf_repo(repo)
-    return freed
+    with _BUSY_LOCK:
+        taken = set(in_use) | loaded_model_ids() | busy_model_ids()
+        folder, repo = _storage(info)
+        for other in taken:
+            o = find(other)
+            if other == model_id or (o is not None and repo and not o.built_in and _storage(o)[1] == repo):
+                raise ModelInUse(model_id)
+        before = model_disk_bytes(model_id)
+        if folder is not None:
+            if folder.is_symlink():
+                folder.unlink()
+            else:
+                import shutil
+                shutil.rmtree(folder)
+        if repo:
+            _delete_hf_repo(repo)
+    # What is really gone: re-measured, so weights a sweep had to keep don't count.
+    return max(0, before - model_disk_bytes(model_id))
 
 
 def _content_length(url: str) -> int:

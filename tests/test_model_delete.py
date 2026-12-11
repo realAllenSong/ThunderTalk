@@ -196,3 +196,136 @@ def test_the_manual_pass_frees_the_weights_when_the_cache_api_fails(cache, monke
     models.delete_model(QWEN)
     assert not repo.exists() and not mine.exists()
     assert theirs.is_file()
+
+
+# ── review fixes ─────────────────────────────────────────────────────────
+
+@pytest.fixture
+def fork_scanned_first(monkeypatch):
+    """delete_revisions() hands a commit hash to the first repo it finds holding it, and
+    the repos are a frozenset: put the fork first so the old bug shows every run."""
+    import dataclasses
+
+    import huggingface_hub
+    real = huggingface_hub.scan_cache_dir
+
+    def scan(*a, **k):
+        info = real(*a, **k)
+        return dataclasses.replace(info, repos=sorted(info.repos, key=lambda r: "fork" not in r.repo_id))
+
+    monkeypatch.setattr(huggingface_hub, "scan_cache_dir", scan)
+
+def test_a_fork_with_the_same_commit_hash_is_left_alone(cache, fork_scanned_first):
+    """delete_revisions() looks hashes up across the whole cache: a fork sharing the commit
+    went too. The plan now runs only when every path in it is inside this repo."""
+    repo, mine = _hf_model(cache, QWEN_REPO, "samecommit", b"qwen", "ab" + "5" * 62)
+    fork, theirs = _hf_model(cache, "someone/qwen-fork", "samecommit", b"fork", "cd" + "6" * 62)
+    models.delete_model(QWEN)
+    assert not repo.exists() and not mine.exists()
+    assert (fork / "snapshots" / "samecommit" / "model.safetensors").read_bytes() == b"fork"
+    assert (fork / "refs" / "main").read_text() == "samecommit"
+    assert theirs.is_file()
+
+
+def test_pruning_old_revisions_leaves_a_fork_with_the_same_commit_alone(cache, fork_scanned_first):
+    repo, old_weights = _hf_model(cache, QWEN_REPO, "oldcommit", b"old", "ab" + "7" * 62)
+    fork, theirs = _hf_model(cache, "someone/qwen-fork", "oldcommit", b"fork", "cd" + "8" * 62)
+    keep = repo / "snapshots" / "newcommit"
+    keep.mkdir()
+    new_blob = repo / "blobs" / "new-weights"
+    new_blob.write_bytes(b"new")
+    (keep / "model.safetensors").symlink_to(new_blob)
+    (keep / "config.json").symlink_to(repo / "blobs" / "config-etag")
+    models._prune_snapshots(QWEN_REPO, keep)
+    assert not (repo / "snapshots" / "oldcommit").exists() and not old_weights.exists()
+    assert (keep / "model.safetensors").read_bytes() == b"new"
+    assert (fork / "snapshots" / "oldcommit" / "model.safetensors").read_bytes() == b"fork"
+    assert theirs.is_file()
+
+
+def test_a_model_being_loaded_cannot_be_deleted(isolated_home, monkeypatch):
+    """The Compose lyric check's temporary engine registers with the memory policy only
+    after loading; the load itself now marks the model busy."""
+    from thundertalk.core import asr
+    folder = isolated_home / ".thundertalk" / "models" / SENSEVOICE
+    folder.mkdir(parents=True)
+    (folder / "model.int8.onnx").write_bytes(b"x")
+    seen = {}
+
+    def fake_load(self, model_dir, family, backend="onnx", memory_mode="high"):
+        seen["reason"] = models.busy_reason(SENSEVOICE)
+        with pytest.raises(models.ModelInUse):
+            models.delete_model(SENSEVOICE)
+
+    monkeypatch.setattr(asr.AsrEngine, "_load_model", fake_load)
+    asr.AsrEngine().load_model(str(folder), "SenseVoice", "onnx")
+    assert seen["reason"] == "loading"
+    assert folder.is_dir()
+    assert models.busy_reason(SENSEVOICE) == ""                 # released after the load
+    assert models.ids_for_source("hf://" + QWEN_REPO) == {QWEN}
+    assert models.ids_for_source("/c/hub/models--Qwen--Qwen3-ASR-0.6B/snapshots/aaa") == {QWEN}
+
+
+def test_page_disables_delete_while_a_model_loads(page):
+    with models.busy({SENSEVOICE}):
+        page._refresh_all_rows()
+        btn = page._find_row(SENSEVOICE)._del_btn
+        assert not btn.isHidden() and not btn.isEnabled()
+        assert btn.toolTip() == page._delete_block(SENSEVOICE) != ""
+    page._refresh_all_rows()
+    assert page._find_row(SENSEVOICE)._del_btn.isEnabled()
+
+
+def test_a_model_being_updated_cannot_be_deleted(cache, monkeypatch):
+    repo_id = "Oulasong/ThunderTalk-ASR-0.6B"
+    monkeypatch.setitem(models.HF_REVISIONS, repo_id, "v2")
+    repo, _ = _hf_model(cache, repo_id, "aaa", b"old", "ab" + "9" * 62)
+    seen = {}
+
+    def fake_download(rid, local_dir, allow, ignore, progress_cb, cancel, revision=None):
+        seen["reason"] = models.busy_reason(models.TUNED_QWEN_ID)
+        with pytest.raises(models.ModelInUse):
+            models.delete_model(models.TUNED_QWEN_ID)
+        snap = repo / "snapshots" / "bbb"
+        snap.mkdir()
+        blob = repo / "blobs" / "new"
+        blob.write_bytes(b"new")
+        (snap / "model.safetensors").symlink_to(blob)
+        (snap / "config.json").symlink_to(repo / "blobs" / "config-etag")
+        (repo / "refs" / "v2").write_text("bbb")
+
+    monkeypatch.setattr(models, "_hf_snapshot", fake_download)
+    assert models.hf_update(repo_id) is True
+    assert seen["reason"] == "updating"
+    assert models.busy_reason(models.TUNED_QWEN_ID) == ""
+    assert models.delete_model(models.TUNED_QWEN_ID) > 0       # deletable once the update is done
+
+
+def test_page_says_an_update_is_running(page):
+    with models.busy({SENSEVOICE}, "updating"):
+        assert page._delete_block(SENSEVOICE) == "A newer version of this model is downloading. " \
+                                                 "Try again when it finishes."
+
+
+def test_the_bytes_reported_are_what_was_really_freed(cache, monkeypatch):
+    """Weights a sweep had to keep are not reported as freed."""
+    from huggingface_hub.utils import _shared_blobs
+    repo, mine = _hf_model(cache, QWEN_REPO, "aaa", b"w" * 500, "ab" + "a" * 62)
+    estimate = models.model_disk_bytes(QWEN)
+    monkeypatch.setattr(_shared_blobs, "sweep_shared_blob", lambda *a, **k: 0)   # the store won't let go
+    freed = models.delete_model(QWEN)
+    assert mine.is_file()
+    assert freed == estimate - 500 == len(b"{}") + len(b"aaa")
+    assert freed <= estimate
+
+
+def test_page_toast_uses_the_freed_bytes_not_the_estimate(page, monkeypatch):
+    from thundertalk.ui.pages import models_page
+    from thundertalk.ui.styled_dialog import StyledDialog
+    monkeypatch.setattr(StyledDialog, "confirm", classmethod(lambda cls, *a, **k: True))
+    monkeypatch.setattr(models_page, "model_disk_bytes", lambda _mid: 5_000_000)
+    monkeypatch.setattr(models_page, "delete_model", lambda mid, in_use=(): 2_000_000)
+    messages = []
+    page.model_deleted.connect(lambda _mid, msg: messages.append(msg))
+    page._on_delete_requested(SENSEVOICE)
+    assert messages == ["SenseVoice-Small deleted · 2 MB freed"]

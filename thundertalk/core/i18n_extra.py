@@ -173,6 +173,10 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "这个模型正在运行，等它结束后再删除。",
     },
     "models.delete.downloading": {"en": "Still downloading.", "zh": "仍在下载中。"},
+    "models.delete.updating": {
+        "en": "A newer version of this model is downloading. Try again when it finishes.",
+        "zh": "这个模型的新版本正在下载，等它完成后再删除。",
+    },
 
     "model.blurb.qwen3-asr-06b-mlx": {
         "en": "30 languages and 22 Chinese dialects.",
