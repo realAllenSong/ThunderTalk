@@ -37,13 +37,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.23
+## What's new in v1.24
 
-- **ThunderTalk ASR 0.6B v3: more names right, same speed.** The default dictation model was trained further on how people dictate developer and AI work. Names written correctly: 81.8 % → 83.0 % over 1,264 test clips. The app downloads it in the background (1.2 GB) and switches when it is complete.
-- **Long recordings are no longer cut mid-sentence** when one voice is much quieter than the rest (v1.23.2). Long English recordings: 7.40 % → 4.74 % token errors.
-- **A model update no longer leaves the old model on disk** (v1.23.1): 2.2 GB → 1.1 GB after updating from v2 to v3.
+- **Delete a downloaded model from the Models page.** It shows the space the model really takes and frees it, including its weights in Hugging Face's shared store; the model in use can't be deleted.
+- **Cancel works in every stage of a download**, unpacking included, and leaves nothing half-installed. Unpacking is as fast as before (803 MB archive: 31.5 s vs 32.0 s with plain `tar`).
+- **Resume a cancelled download** ("340 MB of 1.8 GB downloaded"), and a half-downloaded model no longer counts as installed.
 
-Last release (v1.22): speaker labels with any recognizer, multi-speaker dialogue, instrumentals on Stable Audio 3, IndexTTS without PyTorch.
+Last release (v1.23): ThunderTalk ASR 0.6B v3 (names written correctly 81.8 % → 83.0 %, same speed), long recordings no longer cut mid-sentence, model updates free the old model.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
