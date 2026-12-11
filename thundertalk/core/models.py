@@ -58,6 +58,8 @@ class ModelInfo:
     # For hf:// snapshots stored under models/<id>: only fetch files matching
     # these globs (keeps us from pulling duplicate checkpoint formats).
     hf_allow: tuple = ()
+    # Size of the unpacked folder of an archive download (measured), for extract progress; 0 = unknown.
+    unpacked_mb: int = 0
 
     @property
     def runs_on_cpu(self) -> bool:
@@ -98,6 +100,7 @@ BUILTIN_MODELS: list[ModelInfo] = [
     ),
     ModelInfo(
         id="qwen3-asr-06b-int8",
+        unpacked_mb=1000,
         max_clip_seconds=20.0, max_hotword_bytes=64,
         params="0.6B",
         languages=list(QWEN_LANGUAGES),
@@ -135,6 +138,7 @@ BUILTIN_MODELS: list[ModelInfo] = [
     # ── NVIDIA Parakeet-TDT 0.6B v3 (multilingual) ─────────────────────
     ModelInfo(
         id="parakeet-tdt-06b-v3-int8",
+        unpacked_mb=671,
         params="0.6B",
         languages=list(PARAKEET_LANGUAGES),
         speed="unmeasured",
@@ -211,7 +215,7 @@ BUILTIN_MODELS: list[ModelInfo] = [
     ),
     ModelInfo(
         max_clip_seconds=20.0, max_hotword_bytes=64,
-        id="funasr-nano-int8", family="Fun-ASR-Nano", name="Fun-ASR-Nano-2512",
+        id="funasr-nano-int8", unpacked_mb=1019, family="Fun-ASR-Nano", name="Fun-ASR-Nano-2512",
         variant="ONNX int8", backend="onnx", size_mb=842,
         params="0.8B", languages=['zh', 'en', 'ja'], language_count=3,
         accuracy_stars=0, hotword_support=True,
@@ -1074,38 +1078,68 @@ def _run_cancellable(cmd: list[str], cancel) -> None:
             proc.stderr.close()
 
 
-_EXTRACT_CHUNK = 4 << 20
+_TAR = "/usr/bin/tar" if os.path.exists("/usr/bin/tar") else "tar"   # macOS: bsdtar (libarchive)
 
 
-def _extract_archive(archive: Path, dest: Path, progress_cb, cancel, lo: int = 88, hi: int = 99) -> None:
-    """Unpack a .tar.bz2 / .tar.gz into ``dest`` member by member, checking ``cancel``
-    between members and every 4 MB inside one (a single 900 MB .onnx takes most of the
-    time). Members are vetted by tarfile's "data" filter: nothing lands outside ``dest``."""
-    import tarfile
-    total = max(1, archive.stat().st_size)
-    with archive.open("rb") as raw, tarfile.open(fileobj=raw, mode="r:*") as tf:
-        for member in tf:
-            _check_cancel(cancel)
-            member = tarfile.data_filter(member, str(dest))
-            out = dest / member.name
-            if member.isfile():
-                out.parent.mkdir(parents=True, exist_ok=True)
-                src = tf.extractfile(member)
-                with src, open(out, "wb") as f:
-                    while chunk := src.read(_EXTRACT_CHUNK):
-                        _check_cancel(cancel)
-                        f.write(chunk)
-                if member.mode is not None:
-                    os.chmod(out, member.mode)
-            elif member.isdir():
-                out.mkdir(parents=True, exist_ok=True)
-            else:
-                tf.extract(member, dest, filter="data")    # links, vetted the same way
-            if progress_cb:
-                progress_cb(int(lo + (hi - lo) * min(1.0, raw.tell() / total)), "Extracting…")
+def _dir_bytes(folder: Path) -> int:
+    """Apparent size of the files under ``folder``: a scandir walk, no file is opened."""
+    total, stack = 0, [str(folder)]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    elif e.is_file(follow_symlinks=False):
+                        total += e.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
 
 
-def _install_archive(archive: Path, target: Path, progress_cb, cancel) -> None:
+def _extract_archive(archive: Path, dest: Path, progress_cb, cancel, lo: int = 88, hi: int = 99,
+                     unpacked_bytes: int = 0) -> None:
+    """Unpack a .tar.bz2 / .tar.gz into ``dest`` with the system tar (twice as fast as
+    Python's tarfile on an 800 MB archive), polling ``cancel`` every 0.1 s. bsdtar
+    refuses members containing '..', strips a leading '/' and won't extract through a
+    symlink unless -P is given, which is never passed. On cancel tar is stopped (killed
+    if it ignores that for 2 s); the caller removes ``dest``. Progress runs ``lo``→``hi``
+    from the bytes in ``dest`` against ``unpacked_bytes``, or stays at ``lo`` without it."""
+    import tempfile
+    flag = "-xzf" if archive.name.endswith(".gz") else "-xjf"
+    with tempfile.TemporaryFile() as err:              # a file, not a pipe: tar's warnings can't fill it and stall
+        proc = subprocess.Popen([_TAR, flag, str(archive), "-C", str(dest)],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err)
+        try:
+            last = 0.0
+            while proc.poll() is None:
+                if cancel is not None and cancel.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                    raise DownloadCancelled()
+                now = time.monotonic()
+                if progress_cb and unpacked_bytes and now - last >= 0.5:
+                    last = now
+                    progress_cb(int(lo + (hi - lo) * min(1.0, _dir_bytes(dest) / unpacked_bytes)), "Extracting…")
+                time.sleep(0.1)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if proc.returncode != 0:
+            err.seek(0)
+            raise RuntimeError(err.read().decode("utf-8", "replace").strip()[-400:]
+                               or f"tar exit {proc.returncode}")
+    _check_cancel(cancel)
+    if progress_cb:
+        progress_cb(hi, "Extracting…")
+
+
+def _install_archive(archive: Path, target: Path, progress_cb, cancel, unpacked_bytes: int = 0) -> None:
     """Extract ``archive`` into a hidden staging folder next to ``target``, then move
     it into place. On cancel or failure the staging folder goes; nothing half-extracted
     is ever at ``target``, so is_downloaded() can't see it."""
@@ -1115,7 +1149,7 @@ def _install_archive(archive: Path, target: Path, progress_cb, cancel) -> None:
         progress_cb(88, "Extracting…")
     stage = Path(tempfile.mkdtemp(prefix=f".extract-{target.name}-", dir=target.parent))
     try:
-        _extract_archive(archive, stage, progress_cb, cancel)
+        _extract_archive(archive, stage, progress_cb, cancel, unpacked_bytes=unpacked_bytes)
         _check_cancel(cancel)
         entries = [e for e in stage.iterdir() if not e.name.startswith("._")]
         # sherpa-onnx archives hold one top folder; take it, otherwise the files themselves.
@@ -1214,7 +1248,7 @@ def download_model(
         _curl_download(url, tmp, progress_cb, cancel, 5, 82)
 
         try:
-            _install_archive(tmp, target, progress_cb, cancel)
+            _install_archive(tmp, target, progress_cb, cancel, unpacked_bytes=info.unpacked_mb * 1_000_000)
         finally:
             tmp.unlink(missing_ok=True)
 

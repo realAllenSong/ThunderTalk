@@ -24,20 +24,6 @@ def _archive(path, big: int = 9 << 20):
     return path
 
 
-class _CancelAfter:
-    """An Event that becomes set after ``n`` looks: lands the click at an exact point."""
-
-    def __init__(self, n: int):
-        self.n, self.looks = n, 0
-
-    def is_set(self) -> bool:
-        self.looks += 1
-        return self.looks > self.n
-
-    def set(self):
-        self.n = 0
-
-
 @pytest.fixture
 def home(isolated_home, monkeypatch, tmp_path):
     archive = _archive(tmp_path / "fake.tar.bz2")
@@ -70,13 +56,14 @@ def test_a_normal_download_still_completes(home):
     pcts = [p for p, m in seen if m == "Extracting…"]
     assert pcts and pcts == sorted(pcts) and 88 <= pcts[0] and pcts[-1] < 100
     assert seen[-1] == (100, "Done")
+    assert models.find(MID).unpacked_mb == 0 and set(pcts) <= {88, 99}   # unknown size: a steady 88 %
 
 
-def test_cancel_between_archive_members(home):
+def test_cancel_during_extraction(home):
     stop = threading.Event()
 
     def progress(pct, msg):
-        if msg == "Extracting…" and pct > 88:          # the first member is out
+        if msg == "Extracting…":                       # the user sees "Extracting…" and clicks
             stop.set()
 
     with pytest.raises(models.DownloadCancelled):
@@ -86,14 +73,47 @@ def test_cancel_between_archive_members(home):
     assert (home / OTHER / "model.onnx").read_bytes() == b"theirs"
 
 
-def test_cancel_inside_one_large_member(home, monkeypatch):
-    """A single 900 MB .onnx is most of the extraction: cancel is checked every chunk of it."""
-    monkeypatch.setattr(models, "_EXTRACT_CHUNK", 1 << 20)
-    cancel = _CancelAfter(4)                           # download start, first member, then 2 chunks
+def _slow_tar(tmp_path, monkeypatch, body: str):
+    """A stand-in for /usr/bin/tar: writes into its -C folder as told, slowly."""
+    script = tmp_path / "slow-tar"
+    script.write_text("#!/bin/sh\n" + 'dest="$4"\n' + body)
+    script.chmod(0o755)
+    monkeypatch.setattr(models, "_TAR", str(script))
+
+
+def test_cancel_stops_tar_midway_and_removes_the_partial_folder(home, tmp_path, monkeypatch):
+    _slow_tar(tmp_path, monkeypatch, 'mkdir -p "$dest/top"; head -c 1000000 /dev/zero > "$dest/top/model.int8.onnx"\n'
+                                     'exec sleep 30\n')
+    stop = threading.Event()
+    threading.Timer(0.4, stop.set).start()
+    t0 = time.monotonic()
     with pytest.raises(models.DownloadCancelled):
-        models.download_model(models.find(MID), cancel=cancel)
-    assert cancel.looks < 9                            # stopped mid-member, long before its 9 chunks
+        models.download_model(models.find(MID), cancel=stop)
+    assert time.monotonic() - t0 < 2                   # polled every 0.1 s
     assert not models.is_downloaded(MID) and _left_behind(home) == []
+
+
+def test_a_tar_that_ignores_terminate_is_killed(home, tmp_path, monkeypatch):
+    _slow_tar(tmp_path, monkeypatch, "trap '' TERM\nwhile :; do sleep 0.05; done\n")
+    stop = threading.Event()
+    threading.Timer(0.3, stop.set).start()
+    t0 = time.monotonic()
+    with pytest.raises(models.DownloadCancelled):
+        models.download_model(models.find(MID), cancel=stop)
+    assert 2 <= time.monotonic() - t0 < 5              # 2 s grace, then kill
+    assert _left_behind(home) == []
+
+
+def test_extract_progress_follows_the_unpacked_size(home, tmp_path, monkeypatch):
+    _slow_tar(tmp_path, monkeypatch, 'mkdir -p "$dest/top"\n'
+                                     'for i in 1 2 3 4; do head -c 250000 /dev/zero > "$dest/top/part$i.onnx"; sleep 0.6; done\n')
+    monkeypatch.setattr(models.find(MID), "unpacked_mb", 1)
+    seen = []
+    models.download_model(models.find(MID), progress_cb=lambda p, m: seen.append((p, m)))
+    pcts = [p for p, m in seen if m == "Extracting…"]
+    assert pcts == sorted(pcts) and pcts[0] == 88 and pcts[-1] == 99
+    assert len({p for p in pcts if 88 < p < 99}) >= 2   # it moved in between
+    assert models.is_downloaded(MID)
 
 
 def test_cancel_during_the_move_into_place_rolls_it_back(home, monkeypatch):
@@ -120,16 +140,29 @@ def test_a_leftover_folder_of_this_model_is_replaced_not_merged(home):
     assert models.is_downloaded(MID) and not (home / MID / "stale.txt").exists()
 
 
-def test_unsafe_archive_members_are_refused(home, tmp_path, monkeypatch):
+def test_unsafe_archive_members_write_nothing_outside_the_staging_folder(home, tmp_path, monkeypatch):
+    """bsdtar refuses '..' members and won't write through a symlink (no -P is passed)."""
     bad = tmp_path / "bad.tar.bz2"
+    outside = tmp_path / "outside"
+    outside.mkdir()
     with tarfile.open(bad, "w:bz2") as tf:
-        info = tarfile.TarInfo("../escape.onnx")
+        for name in ("../x.onnx", "../../x.onnx", "top/../../y.onnx", "top/ok.onnx"):
+            info = tarfile.TarInfo(name)
+            info.size = 1
+            tf.addfile(info, io.BytesIO(b"x"))
+        link = tarfile.TarInfo("top/link")
+        link.type, link.linkname = tarfile.SYMTYPE, str(outside)
+        tf.addfile(link)
+        info = tarfile.TarInfo("top/link/z.onnx")
         info.size = 1
         tf.addfile(info, io.BytesIO(b"x"))
     monkeypatch.setattr(models, "_curl_download", lambda url, dest, *a, **k: shutil.copyfile(bad, dest))
-    with pytest.raises(tarfile.FilterError):
+    before = {p for p in tmp_path.rglob("*")}
+    with pytest.raises(RuntimeError, match=r"\.\."):
         models.download_model(models.find(MID))
-    assert not (home.parent / "escape.onnx").exists() and _left_behind(home) == []
+    assert {p for p in tmp_path.rglob("*")} - before == set()   # nothing new anywhere around it
+    assert list(outside.iterdir()) == []
+    assert not models.is_downloaded(MID) and _left_behind(home) == []
 
 
 def test_cancel_during_the_torch_install_step(home, monkeypatch, tmp_path):
@@ -185,11 +218,11 @@ def test_the_card_returns_to_download_when_cancelled_while_extracting(qapp, home
     real_extract = models._extract_archive
     clicked = threading.Event()
 
-    def extract(archive, dest, progress_cb, cancel, *a):
+    def extract(archive, dest, progress_cb, cancel, *a, **kw):
         clicked.set()                                  # the user is looking at "Extracting…"
         while not cancel.is_set():
             time.sleep(0.01)
-        real_extract(archive, dest, progress_cb, cancel, *a)
+        real_extract(archive, dest, progress_cb, cancel, *a, **kw)
 
     monkeypatch.setattr(models, "_extract_archive", extract)
     cancelled = []
