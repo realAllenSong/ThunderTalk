@@ -145,6 +145,8 @@ EXTRA: dict[str, dict[str, str]] = {
     "models.extracting": {"en": "Extracting…", "zh": "正在解压…"},
     "models.downloaded": {"en": "{name} downloaded", "zh": "{name} 下载完成"},
     "models.download_failed": {"en": "Download failed: {err}", "zh": "下载失败：{err}"},
+    "models.btn.resume": {"en": "Resume", "zh": "继续下载"},
+    "models.partial": {"en": "{done} of {total} downloaded", "zh": "已下载 {done} / {total}"},
     "models.download_incomplete": {
         "en": "the download didn't finish. Check your connection and try again; what arrived is kept.",
         "zh": "下载没有完成。请检查网络后重试，已下载的部分会保留。",

@@ -710,6 +710,36 @@ def has_files(model_id: str) -> bool:
     return bool(repo) and _hf_repo_dir(repo).is_dir()
 
 
+def _file_bytes(f: Path) -> int:
+    """Bytes ``f`` holds on disk: a link into the shared store counts its target, a dangling one 0."""
+    try:
+        return f.stat().st_size if f.is_symlink() else f.lstat().st_size
+    except OSError:
+        return 0
+
+
+def partial_download_bytes(model_id: str) -> int:
+    """Bytes a cancelled download of ``model_id`` kept that its next download continues from
+    (0 when it is complete, nothing is there, or the next one starts over).
+
+    Only Hugging Face downloads resume: an MLX model from its repo's blobs in the HF cache
+    (finished files and ``*.incomplete`` ones), the others from their folder under
+    ~/.thundertalk/models (finished files and ``.cache/huggingface/download/*.incomplete``).
+    An archive download deletes its partial file on cancel, so it never resumes."""
+    info = find(model_id)
+    url = (info.download_url or "") if info else ""
+    if info is None or info.built_in or not url.startswith("hf://") or is_downloaded(model_id):
+        return 0
+    if info.backend == "mlx":
+        blobs = _hf_repo_dir(url[len("hf://"):]) / "blobs"
+        files = [f for f in blobs.iterdir() if f.is_file() or f.is_symlink()] if blobs.is_dir() else []
+    else:
+        folder = get_models_dir() / model_id
+        files = [f for f in folder.rglob("*") if (f.is_file() or f.is_symlink())
+                 and _MARKS not in f.relative_to(folder).parts] if folder.is_dir() else []
+    return sum(_file_bytes(f) for f in files)
+
+
 def hf_pinned_snapshot(repo_id: str) -> Optional[Path]:
     """The complete cached snapshot of the revision this app pins for ``repo_id``, if it is there."""
     revision = HF_REVISIONS.get(repo_id)

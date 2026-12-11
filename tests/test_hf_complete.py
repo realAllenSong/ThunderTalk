@@ -257,7 +257,7 @@ def test_the_page_offers_delete_for_a_partial_download(qapp, hub, monkeypatch):
         models.download_model(models.find(MLX))
     page = models_page.ModelsPage(Settings())
     row = page._find_row(MLX)
-    assert row._btn.text() == "Download"                # resumes, not "Use"
+    assert row._btn.text() == "Resume"                  # continues, not "Use"
     assert not row._del_btn.isHidden() and row._del_btn.isEnabled()
     page.wait_background()
     page.deleteLater()
@@ -381,3 +381,135 @@ def test_an_older_record_naming_a_dangling_readme_still_counts(hub):
     (repo / models._MARKS).mkdir()
     (repo / models._MARKS / "complete-c0ffee.json").write_text(json.dumps({"files": [*SHARDED, "README.md"]}))
     assert models.is_downloaded(MLX)
+
+
+# ── Resume after a cancelled download ────────────────────────────────────
+
+@pytest.fixture
+def page(qapp, hub, monkeypatch):
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages import models_page
+    monkeypatch.setattr(models_page, "detect_hardware", lambda: None)
+    monkeypatch.setattr(models, "is_variant_compatible", lambda info: True)
+    monkeypatch.setattr(models_page, "is_variant_compatible", lambda info: True)
+
+    def make():
+        p = models_page.ModelsPage(Settings())
+        made.append(p)
+        return p
+
+    made = []
+    yield make
+    for p in made:
+        p.wait_background()
+        p.deleteLater()
+
+
+def _cancel_midway(hub, model_id, after=3):
+    hub.stop_after = after
+    with pytest.raises(models.DownloadCancelled):
+        models.download_model(models.find(model_id))
+    hub.stop_after = None
+
+
+def test_partial_hf_download_shows_resume_with_the_bytes_kept(hub, page):
+    _cancel_midway(hub, MLX)                            # config, index and shard 1, plus shard 2's .incomplete
+    kept = sum(len(SHARDED[n]) for n in ORDER[:3]) + 10
+    assert models.partial_download_bytes(MLX) == kept
+    row = page()._find_row(MLX)
+    assert row._btn.text() == "Resume" and row._btn.isEnabled()
+    assert not row._hint.isHidden()
+    assert row._hint.text() == f"1 KB of {models.find(MLX).size_mb / 1000:.1f} GB downloaded"
+
+
+def test_partial_local_download_shows_resume_in_chinese(hub, page, monkeypatch):
+    from thundertalk.core import i18n
+    monkeypatch.setattr(i18n, "LANG", "zh")
+    _cancel_midway(hub, SEAMLESS)
+    assert models.partial_download_bytes(SEAMLESS) > 0
+    row = page()._find_row(SEAMLESS)
+    assert row._btn.text() == "继续下载"
+    assert row._hint.text().startswith("已下载 ") and row._hint.text().endswith(" / 9.3 GB")
+
+
+def test_complete_download_shows_use(hub, page):
+    models.download_model(models.find(MLX))
+    assert models.partial_download_bytes(MLX) == 0
+    row = page()._find_row(MLX)
+    assert row._btn.text() == "Use" and row._hint.isHidden()
+
+
+def test_nothing_on_disk_shows_download(hub, page):
+    assert models.partial_download_bytes(MLX) == 0
+    row = page()._find_row(MLX)
+    assert row._btn.text() == "Download" and row._hint.isHidden()
+
+
+def test_an_archive_model_never_shows_resume(hub, page, isolated_home):
+    """curl deletes a cancelled archive's partial file: the next download starts over."""
+    models_dir = isolated_home / ".thundertalk" / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "sensevoice-small-int8").mkdir()
+    (models_dir / "sensevoice-small-int8" / "stray.txt").write_text("x")
+    assert models.partial_download_bytes("sensevoice-small-int8") == 0
+    assert page()._find_row("sensevoice-small-int8")._btn.text() == "Download"
+
+
+def test_after_deleting_the_partial_files_the_button_says_download(hub, page, monkeypatch):
+    from thundertalk.ui.styled_dialog import StyledDialog
+    monkeypatch.setattr(StyledDialog, "confirm", classmethod(lambda cls, *a, **k: True))
+    _cancel_midway(hub, MLX)
+    p = page()
+    row = p._find_row(MLX)
+    assert row._btn.text() == "Resume" and not row._del_btn.isHidden()
+    p._on_delete_requested(MLX)
+    assert row._btn.text() == "Download" and row._hint.isHidden() and row._del_btn.isHidden()
+    assert not models.has_files(MLX)
+
+
+def test_clicking_resume_starts_the_same_download(hub, page, monkeypatch):
+    """Same path as Download; a 4.7 GB model was confirmed when it started, so no second prompt."""
+    from thundertalk.ui.styled_dialog import StyledDialog
+    asked = []
+    monkeypatch.setattr(StyledDialog, "confirm", classmethod(lambda cls, *a, **k: asked.append(k) or False))
+    _cancel_midway(hub, MLX)
+    p = page()
+    started = []
+    monkeypatch.setattr(p, "_on_download", started.append)       # the path Download takes
+    row = p._find_row(MLX)
+    assert row._btn.text() == "Resume"
+    row._btn.click()
+    assert started == [MLX] and asked == []
+
+
+def test_a_fresh_large_download_is_still_confirmed(hub, page, monkeypatch):
+    from thundertalk.ui.styled_dialog import StyledDialog
+    asked = []
+    monkeypatch.setattr(StyledDialog, "confirm", classmethod(lambda cls, *a, **k: asked.append(k) or False))
+    p = page()
+    started = []
+    monkeypatch.setattr(p, "_on_download", started.append)
+    p._find_row(MLX)._btn.click()
+    assert len(asked) == 1 and started == []
+
+
+def test_cancel_turns_download_into_resume_and_resume_finishes(hub, page, qapp):
+    """The real worker: a cancel keeps the files and the card offers Resume; Resume completes."""
+    import time
+    p = page()
+    row = p._find_row(MLX)
+    hub.stop_after = 3
+    p.start_download(MLX)
+    deadline = time.monotonic() + 10
+    while p.is_downloading(MLX) and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert row._btn.text() == "Resume" and not row._hint.isHidden()
+    hub.stop_after = None
+    row._btn.click()                                  # Resume: no "Large download" prompt to block on
+    deadline = time.monotonic() + 10
+    while (p.is_downloading(MLX) or row._btn.text() != "Use") and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert models.is_downloaded(MLX) and row._btn.text() == "Use" and row._hint.isHidden()

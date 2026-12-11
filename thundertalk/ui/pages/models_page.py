@@ -41,6 +41,7 @@ from thundertalk.core.models import (
     is_variant_compatible,
     loaded_model_ids,
     model_disk_bytes,
+    partial_download_bytes,
     refresh_system_models,
 )
 from thundertalk.ui import theme
@@ -485,14 +486,35 @@ class VariantRow(QWidget):
         self._del_btn = theme.make_button(t("models.delete"), "ghost", 32, font_px=12)
         self._del_btn.clicked.connect(lambda: self.delete_clicked.emit(self.info.id))
         self._del_btn.hide()
-        row.addWidget(self._del_btn)
 
         # … and the action button.
         self._btn = QPushButton()
         self._btn.setFixedHeight(32)
         self._btn.setMinimumWidth(108)
         self._btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        row.addWidget(self._btn)
+        # Under the button after a cancelled download: how much of it is already here.
+        self._hint = QLabel("")
+        self._hint.setFont(_tabular_font(11))
+        self._hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; background: transparent;")
+        self._hint.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._hint.hide()
+        # Delete and the button side by side, the hint right under both: it never widens
+        # the column (the card's text keeps its room) and the unit is centred like a button.
+        self._action = QWidget()
+        self._action.setStyleSheet("background: transparent;")
+        self._action.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        al = QVBoxLayout(self._action)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(4)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(14)
+        buttons.addStretch()
+        buttons.addWidget(self._del_btn)
+        buttons.addWidget(self._btn)
+        al.addLayout(buttons)
+        al.addWidget(self._hint, alignment=Qt.AlignmentFlag.AlignRight)
+        row.addWidget(self._action)
 
         self._update_button(active_id)
         self._btn.clicked.connect(self._on_click)
@@ -567,7 +589,9 @@ class VariantRow(QWidget):
         self._dl_unit.setVisible(on)
         self._cancel_link.setEnabled(True)
         self._btn.setVisible(not on)
+        self._action.setVisible(not on)
         if on:
+            self._hint.hide()
             self._del_btn.hide()
             self._progress.set_indeterminate(True)
             self._set_status(t("models.connecting"))
@@ -606,6 +630,7 @@ class VariantRow(QWidget):
                        mode: str = "off") -> None:
         if self._loading or self._downloading:
             return
+        self._hint.hide()
         from thundertalk.core.runtime import needed, restart_needed
         if self.info.backend == "seamless-torch":
             self._blurb.setText(_blurb(self.info))
@@ -651,7 +676,14 @@ class VariantRow(QWidget):
         elif self.info.built_in:
             self._style("secondary", t("apple.btn.setup"), True)
         elif self.info.download_url:
-            self._style("secondary", t("models.btn.download"), True)
+            kept = partial_download_bytes(self.info.id)
+            if kept:                                  # a cancelled download: the next one continues
+                self._style("secondary", t("models.btn.resume"), True)
+                total = max(self.info.size_mb * 1_000_000, kept)
+                self._hint.setText(t("models.partial").format(done=_fmt_bytes(kept), total=_fmt_bytes(total)))
+                self._hint.show()
+            else:
+                self._style("secondary", t("models.btn.download"), True)
         else:
             self._style("secondary", t("models.btn.coming_soon"), False, 11)
 
@@ -1097,7 +1129,9 @@ class ModelsPage(QWidget):
         info = next((m for m in BUILTIN_MODELS if m.id == model_id), None)
         if info is None:
             return
-        if info.size_mb >= _BIG_DOWNLOAD_MB and not is_downloaded(model_id):
+        # Resume continues a download already confirmed once: no second "Large download" prompt.
+        if info.size_mb >= _BIG_DOWNLOAD_MB and not is_downloaded(model_id) \
+                and not partial_download_bytes(model_id):
             from thundertalk.ui.styled_dialog import StyledDialog
             ok = StyledDialog.confirm(
                 self.window(),

@@ -519,9 +519,10 @@ def test_download_progress_is_one_compact_unit_in_the_buttons_place(page, qapp):
     assert (row._prog_msg.text(), row._prog_pct.text()) == ("20 / 163 MB", "12%")
     text_bottom = row._prog_msg.geometry().bottom()
     assert 5 <= bar.geometry().top() - text_bottom <= 8      # the bar sits right under its text
+    ref_btn = ref._btn.geometry().translated(ref._btn.parentWidget().mapTo(ref, ref._btn.parentWidget().rect().topLeft()))
     centre = unit.geometry().center().y()
-    assert abs(centre - ref._btn.geometry().center().y()) <= 1   # centred in the row like the button
-    assert unit.geometry().right() == ref._btn.geometry().right()
+    assert abs(centre - ref_btn.center().y()) <= 1           # centred in the row like the button
+    assert unit.geometry().right() == ref_btn.right()
     assert row._prog_msg.font().pixelSize() == 11
 
     clicks = []
