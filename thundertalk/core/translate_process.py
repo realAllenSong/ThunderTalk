@@ -128,7 +128,7 @@ class TranslationProcess:
         with busy(ids_for_source(source) or {"seamless-m4t-v2-large"}):
             self.prepare(source)
             self._call("load_model", source)
-        self._loaded = True
+            self._loaded = True              # published before the busy mark drops
 
     def _ensure(self):
         if not self.can_translate:

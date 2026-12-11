@@ -329,3 +329,171 @@ def test_page_toast_uses_the_freed_bytes_not_the_estimate(page, monkeypatch):
     page.model_deleted.connect(lambda _mid, msg: messages.append(msg))
     page._on_delete_requested(SENSEVOICE)
     assert messages == ["SenseVoice-Small deleted · 2 MB freed"]
+
+
+# ── second review ────────────────────────────────────────────────────────
+
+def test_an_updater_that_lost_the_race_to_a_delete_does_not_download_again(cache, monkeypatch):
+    """The updater saw a pending revision, then a delete ran before it marked the model busy."""
+    repo_id = "Oulasong/ThunderTalk-ASR-0.6B"
+    monkeypatch.setitem(models.HF_REVISIONS, repo_id, "v2")
+    repo, _ = _hf_model(cache, repo_id, "aaa", b"old", "ab" + "b" * 62)
+    real_pending = models.hf_update_pending
+    calls, downloads = [], []
+
+    def pending_then_deleted(rid):
+        result = real_pending(rid)
+        calls.append(result)
+        if len(calls) == 1:                                    # the unlocked first look …
+            models.delete_model(models.TUNED_QWEN_ID)          # … and the delete wins the race
+        return result
+
+    monkeypatch.setattr(models, "hf_update_pending", pending_then_deleted)
+    monkeypatch.setattr(models, "_hf_snapshot", lambda *a, **k: downloads.append(a))
+    assert models.hf_update(repo_id) is False
+    assert calls == [True, False]                              # re-checked under the lock
+    assert downloads == [] and not repo.exists()
+    assert models.busy_reason(models.TUNED_QWEN_ID) == ""
+
+
+def test_an_updater_refuses_a_model_that_is_being_deleted(cache, monkeypatch):
+    repo_id = "Oulasong/ThunderTalk-ASR-0.6B"
+    monkeypatch.setitem(models.HF_REVISIONS, repo_id, "v2")
+    _hf_model(cache, repo_id, "aaa", b"old", "ab" + "c" * 62)
+    downloads = []
+    monkeypatch.setattr(models, "_hf_snapshot", lambda *a, **k: downloads.append(a))
+    monkeypatch.setattr(models, "_DELETING", {models.TUNED_QWEN_ID})
+    assert models.hf_update(repo_id) is False and downloads == []
+
+
+def test_prune_goes_through_the_cache_api_when_repo_blobs_link_into_the_shared_store(cache, monkeypatch):
+    """Resolving the repo's blob links into <cache>/blobs/ made a valid plan look foreign; the
+    fallback then left refs/main naming a deleted snapshot and the scanner dropped the repo."""
+    from huggingface_hub import scan_cache_dir
+    from huggingface_hub.utils import _shared_blobs
+    from huggingface_hub.utils._cache_manager import DeleteCacheStrategy
+    repo, old_weights = _hf_model(cache, QWEN_REPO, "oldcommit", b"old" * 10, "ab" + "d" * 62)
+    keep = repo / "snapshots" / "newcommit"
+    keep.mkdir()
+    new_blob = repo / "blobs" / "new-weights"
+    new_blob.write_bytes(b"new")
+    assert _shared_blobs.publish_blob_to_shared_store(
+        blob_path=str(new_blob), xet_hash="cd" + "e" * 62, cache_dir=cache, expected_size=3)
+    assert new_blob.is_symlink()
+    (keep / "model.safetensors").symlink_to(new_blob)
+    (keep / "config.json").symlink_to(repo / "blobs" / "config-etag")
+    (repo / "refs" / "v2").write_text("newcommit")
+    ran = []
+    real_execute = DeleteCacheStrategy.execute
+    monkeypatch.setattr(DeleteCacheStrategy, "execute", lambda self: ran.append(self) or real_execute(self))
+    models._prune_snapshots(QWEN_REPO, keep)
+    assert len(ran) == 1                                       # the hub's API did the work
+    assert not old_weights.exists()                            # with the old shared weights
+    assert not (repo / "refs" / "main").exists()               # its ref went with its snapshot
+    info = scan_cache_dir(cache)
+    assert info.warnings == []
+    [r] = [r for r in info.repos if r.repo_id == QWEN_REPO]
+    assert [rev.commit_hash for rev in r.revisions] == ["newcommit"]
+    assert (keep / "model.safetensors").read_bytes() == b"new"
+
+
+def test_the_manual_pass_leaves_no_dangling_ref(cache, fork_scanned_first):
+    """When the API is skipped (a fork shares the commit), the old snapshot's ref goes too."""
+    from huggingface_hub import scan_cache_dir
+    repo, _ = _hf_model(cache, QWEN_REPO, "oldcommit", b"old", "ab" + "f" * 62)
+    _hf_model(cache, "someone/qwen-fork", "oldcommit", b"fork", "cd" + "0" * 61 + "1")
+    keep = repo / "snapshots" / "newcommit"
+    keep.mkdir()
+    (repo / "blobs" / "new").write_bytes(b"new")
+    (keep / "model.safetensors").symlink_to(repo / "blobs" / "new")
+    (keep / "config.json").symlink_to(repo / "blobs" / "config-etag")
+    models._prune_snapshots(QWEN_REPO, keep)
+    assert not (repo / "refs" / "main").exists()
+    assert scan_cache_dir(cache).warnings == []
+
+
+def test_a_blob_a_failed_sweep_kept_is_not_reported_as_freed(cache, monkeypatch):
+    """Its manifest still names a fork deleted by hand, so a second measurement skipped it
+    and the toast counted its bytes as freed."""
+    from huggingface_hub.utils import _shared_blobs
+    xet = "ab" + "1" * 61 + "2"
+    repo, store = _hf_model(cache, QWEN_REPO, "aaa", b"w" * 400, xet)
+    fork = cache / "models--someone--qwen-fork"
+    (fork / "blobs").mkdir(parents=True)
+    fork_blob = fork / "blobs" / "etag"
+    fork_blob.write_bytes(b"w" * 400)
+    assert _shared_blobs.publish_blob_to_shared_store(
+        blob_path=str(fork_blob), xet_hash=xet, cache_dir=cache, expected_size=400)
+    import shutil
+    shutil.rmtree(fork)                                        # the fork, deleted by hand: a stale manifest line
+    assert models.model_disk_bytes(QWEN) == 400 + len(b"{}") + len(b"aaa")
+    monkeypatch.setattr(_shared_blobs, "sweep_shared_blob", lambda *a, **k: 0)   # the sweep fails
+    freed = models.delete_model(QWEN)
+    assert store.is_file()
+    assert freed == len(b"{}") + len(b"aaa")                   # the 400 bytes still on disk don't count
+
+
+def _recording_busy(monkeypatch, check):
+    """Wrap models.busy so ``check()`` runs as the mark is about to drop."""
+    from contextlib import contextmanager
+    real = models.busy
+    seen = []
+
+    @contextmanager
+    def recording(ids, why="loading"):
+        with real(ids, why):
+            yield
+            seen.append(check())
+
+    monkeypatch.setattr(models, "busy", recording)
+    return seen
+
+
+def test_moss_is_published_before_its_busy_mark_drops(monkeypatch):
+    import sys
+    import types
+    from thundertalk.core import diarize, speech
+    monkeypatch.setattr(diarize, "_MODEL", None)
+    monkeypatch.setattr(diarize, "resolve_model_path", lambda: "/fake/moss")
+    monkeypatch.setattr(diarize, "evaluate_model", lambda m: None)
+    monkeypatch.setattr(speech, "release_gpu", lambda: None)
+    fake = types.ModuleType("mlx_audio.stt.utils")
+    fake.load_model = lambda path: object()
+    monkeypatch.setitem(sys.modules, "mlx_audio.stt.utils", fake)
+    seen = _recording_busy(monkeypatch, lambda: diarize.MODEL_ID in models.loaded_model_ids())
+    diarize.load_model()
+    assert seen == [True]                                     # no moment where neither guard holds
+    monkeypatch.setattr(diarize, "_MODEL", None)
+
+
+def test_the_translator_is_published_before_its_busy_mark_drops(monkeypatch):
+    from thundertalk.core import priority
+    from thundertalk.core.translate_process import TranslationProcess
+    monkeypatch.setattr(priority, "foreground_active", lambda: True)
+    proc = TranslationProcess()
+    monkeypatch.setattr(proc, "_call", lambda *a, **k: None)
+    monkeypatch.setattr(TranslationProcess, "pid", property(lambda self: 4242))
+    seen = _recording_busy(monkeypatch, lambda: proc.is_loaded and "seamless-m4t-v2-large" in models.loaded_model_ids())
+    proc.load_model("hf://facebook/seamless-m4t-v2-large")
+    assert seen == [True]
+    proc._loaded = False
+
+
+def test_a_studio_engine_stays_busy_until_the_memory_policy_lists_it(isolated_home, monkeypatch):
+    from thundertalk.core import asr, transcribe
+    folder = isolated_home / ".thundertalk" / "models" / SENSEVOICE
+    folder.mkdir(parents=True)
+    (folder / "model.int8.onnx").write_bytes(b"x")
+    monkeypatch.setattr(transcribe, "_has_model_headroom", lambda info: True)
+
+    def fake_load(self, model_dir, family, backend="onnx", memory_mode="high"):
+        self._model_dir, self._model_id, self._recognizer = model_dir, SENSEVOICE, object()
+
+    monkeypatch.setattr(asr.AsrEngine, "_load_model", fake_load)
+    seen = _recording_busy(monkeypatch, lambda: SENSEVOICE in models.loaded_model_ids())
+    with transcribe.selected_engine(None, SENSEVOICE) as engine:
+        assert engine is not None and SENSEVOICE in models.loaded_model_ids()
+        with pytest.raises(models.ModelInUse):
+            models.delete_model(SENSEVOICE)
+    assert seen[-1] is True                                    # the outer mark dropped only once listed
+    assert folder.is_dir()

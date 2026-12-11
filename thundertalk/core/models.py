@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -527,7 +527,15 @@ def hf_update(repo_id: str, progress_cb=None, cancel: "threading.Event | None" =
     complete, so an update does not leave a second copy of the weights behind."""
     if not hf_update_pending(repo_id):
         return False
-    with busy(ids_for_source("hf://" + repo_id), "updating"):
+    ids = ids_for_source("hf://" + repo_id)
+    with ExitStack() as stack:
+        # delete_model() holds this lock from its check to its last unlink: re-check here,
+        # so an updater that saw the old revision before a delete won it can't download the
+        # model again afterwards. Once marked busy, a delete is refused until this returns.
+        with _BUSY_LOCK:
+            if ids & _DELETING or not hf_update_pending(repo_id):
+                return False
+            stack.enter_context(busy(ids, "updating"))
         _hf_snapshot(repo_id, None, _MLX_ALLOW, None, progress_cb, cancel, revision=HF_REVISIONS[repo_id])
         snap = hf_pinned_snapshot(repo_id)
         if snap is None:
@@ -566,15 +574,33 @@ def _delete_revisions_within(repo: Path, hashes: list[str]) -> bool:
     try:
         from huggingface_hub import scan_cache_dir
         strategy = scan_cache_dir(repo.parent).delete_revisions(*hashes)
-        root = repo.resolve()
-        paths = [*strategy.repos, *strategy.snapshots, *strategy.refs, *strategy.blobs,
-                 *getattr(strategy, "files", ())]
-        if not all(Path(p).resolve() == root or root in Path(p).resolve().parents for p in paths):
+        # The scan resolves the cache folder once and lists every path under it as is.
+        # Compare those listed paths, not their symlink targets: a repo blob is often a
+        # link into the shared Xet store, and resolving it made a valid plan look foreign.
+        root = Path(os.path.abspath(Path(repo.parent).resolve() / repo.name))
+        paths = [Path(os.path.abspath(p)) for p in (*strategy.repos, *strategy.snapshots, *strategy.refs,
+                                                    *strategy.blobs, *getattr(strategy, "files", ()))]
+        if not all(p == root or root in p.parents for p in paths):
             return False
         strategy.execute()
         return True
     except Exception:
         return False
+
+
+def _drop_dangling_refs(repo: Path) -> None:
+    """Remove refs that name a snapshot no longer there: huggingface_hub's cache
+    scanner rejects the whole repo when one ref points at a missing commit."""
+    refs = repo / "refs"
+    if not refs.is_dir():
+        return
+    for ref in [f for f in refs.rglob("*") if f.is_file()]:
+        try:
+            commit = ref.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            continue
+        if not (repo / "snapshots" / commit).is_dir():
+            ref.unlink(missing_ok=True)
 
 
 def _prune_snapshots(repo_id: str, keep: Path) -> None:
@@ -598,6 +624,7 @@ def _prune_snapshots(repo_id: str, keep: Path) -> None:
     kept = {f.resolve() for f in keep.rglob("*") if f.is_symlink() or f.is_file()}
     for snap in old:
         shutil.rmtree(snap, ignore_errors=True)
+    _drop_dangling_refs(repo)
     store_entries = []
     blobs = repo / "blobs"
     if blobs.is_dir():
@@ -628,6 +655,7 @@ class ModelInUse(Exception):
 
 
 _BUSY: dict[str, dict[str, int]] = {}      # model id -> {"loading" | "updating": count}
+_DELETING: set[str] = set()               # model ids delete_model() is removing right now
 _BUSY_LOCK = threading.RLock()     # delete_model holds it: no load or update can start mid-delete
 
 
@@ -709,19 +737,20 @@ def loaded_model_ids() -> set[str]:
     return ids
 
 
-def _hf_repo_bytes(repo_id: str) -> int:
-    """Bytes removing ``repo_id`` from the HF cache frees: the repo's own files
-    plus the shared-store weights that nothing outside this repo links to."""
+def _hf_repo_files(repo_id: str) -> dict[Path, int]:
+    """Files removing ``repo_id`` from the HF cache frees, with their sizes: the
+    repo's own files plus the shared-store weights nothing outside it links to."""
     repo = _hf_repo_dir(repo_id)
     if not repo.parent.is_dir():
-        return 0
+        return {}
     cache = Path(os.path.abspath(repo.parent))
     repo = cache / repo.name
     try:
         from huggingface_hub.utils import _shared_blobs
     except Exception:
         _shared_blobs = None
-    total, links, store = 0, set(), set()
+    files: dict[Path, int] = {}
+    links, store = set(), set()
     for f in (repo.rglob("*") if repo.is_dir() else ()):
         if f.is_symlink():
             target = _shared_blobs.shared_blob_target(f, cache) if _shared_blobs else None
@@ -729,14 +758,21 @@ def _hf_repo_bytes(repo_id: str) -> int:
                 links.add(f)
                 store.add(target)
         elif f.is_file():
-            total += f.lstat().st_size
+            files[f] = f.lstat().st_size
     if _shared_blobs is None:
-        return total
+        return files
     for target in store:
-        total += _shared_blobs.expected_shared_blob_freed_size(target, blob_paths_to_delete=links, cache_dir=cache)
-    total += sum(size for entry, size in _shared_blobs.unreferenced_shared_blobs(cache).items()
-                 if entry not in store and _only_refs_of(entry, repo.name))
-    return total
+        size = _shared_blobs.expected_shared_blob_freed_size(target, blob_paths_to_delete=links, cache_dir=cache)
+        if size:
+            files[target] = size
+    for entry, size in _shared_blobs.unreferenced_shared_blobs(cache).items():
+        if entry not in store and _only_refs_of(entry, repo.name):
+            files[entry] = size
+    return files
+
+
+def _hf_repo_bytes(repo_id: str) -> int:
+    return sum(_hf_repo_files(repo_id).values())
 
 
 def _only_refs_of(entry: Path, repo_folder: str) -> bool:
@@ -749,19 +785,24 @@ def _only_refs_of(entry: Path, repo_folder: str) -> bool:
     return bool(refs) and all(r.startswith(repo_folder + "/") for r in refs)
 
 
-def _folder_bytes(folder: Path) -> int:
+def _folder_files(folder: Path) -> dict[Path, int]:
     if folder.is_symlink():
-        return 0
-    return sum(f.lstat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
+        return {}
+    return {f: f.lstat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink()}
+
+
+def _model_files(model_id: str) -> dict[Path, int]:
+    """The files deleting ``model_id`` would remove, with their sizes."""
+    info = find(model_id)
+    if info is None or info.built_in or is_cloud(model_id):
+        return {}
+    folder, repo = _storage(info)
+    return {**(_folder_files(folder) if folder else {}), **(_hf_repo_files(repo) if repo else {})}
 
 
 def model_disk_bytes(model_id: str) -> int:
     """Bytes on disk deleting ``model_id`` would free (0 when nothing is there)."""
-    info = find(model_id)
-    if info is None or info.built_in or is_cloud(model_id):
-        return 0
-    folder, repo = _storage(info)
-    return (_folder_bytes(folder) if folder else 0) + (_hf_repo_bytes(repo) if repo else 0)
+    return sum(_model_files(model_id).values())
 
 
 def _delete_hf_repo(repo_id: str) -> None:
@@ -805,17 +846,23 @@ def delete_model(model_id: str, in_use=()) -> int:
             o = find(other)
             if other == model_id or (o is not None and repo and not o.built_in and _storage(o)[1] == repo):
                 raise ModelInUse(model_id)
-        before = model_disk_bytes(model_id)
-        if folder is not None:
-            if folder.is_symlink():
-                folder.unlink()
-            else:
-                import shutil
-                shutil.rmtree(folder)
-        if repo:
-            _delete_hf_repo(repo)
-    # What is really gone: re-measured, so weights a sweep had to keep don't count.
-    return max(0, before - model_disk_bytes(model_id))
+        sharing = ({m.id for m in BUILTIN_MODELS if not m.built_in and _storage(m)[1] == repo} if repo else set())
+        deleting = {model_id} | sharing
+        counted = _model_files(model_id)
+        _DELETING.update(deleting)
+        try:
+            if folder is not None:
+                if folder.is_symlink():
+                    folder.unlink()
+                else:
+                    import shutil
+                    shutil.rmtree(folder)
+            if repo:
+                _delete_hf_repo(repo)
+        finally:
+            _DELETING.difference_update(deleting)
+    # Only what is really gone: a file still on disk (a sweep had to keep it) never counts.
+    return sum(size for path, size in counted.items() if not os.path.lexists(path))
 
 
 def _content_length(url: str) -> int:

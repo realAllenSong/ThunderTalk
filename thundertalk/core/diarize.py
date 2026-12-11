@@ -92,10 +92,10 @@ def load_model(owner=None):
             print(f"[Diarize] Loading MOSS-Transcribe-Diarize from {path}…")
             t0 = time.monotonic()
             from thundertalk.core.models import busy
-            with busy({MODEL_ID}):
+            with busy({MODEL_ID}):                 # until _MODEL is set: loaded_model_ids() sees it from then on
                 model = _load(path)
                 evaluate_model(model)
-            _MODEL = model
+                _MODEL = model
             print(f"[Diarize] Model loaded in {time.monotonic() - t0:.1f}s")
         if owner is not None:
             _PINNED.add(owner)

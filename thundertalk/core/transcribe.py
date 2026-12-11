@@ -22,7 +22,7 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass, field
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -566,7 +566,7 @@ def active_model_id(engine) -> str:
 def selected_engine(engine, model_id: str, progress=None):
     """Own an alternate engine for this job; never mutate dictation's engine."""
     from thundertalk.core.asr import AsrEngine
-    from thundertalk.core.models import find, get_model_path, is_downloaded
+    from thundertalk.core.models import busy, find, get_model_path, is_downloaded
     if model_id == active_model_id(engine) or model_id == "moss-transcribe-diarize-mlx":
         # MOSS owns its model in diarize and releases Metal between tokens.
         yield engine
@@ -576,7 +576,11 @@ def selected_engine(engine, model_id: str, progress=None):
         raise RuntimeError("no_model")
     slot = EXTRA_MODEL.acquire(blocking=False)
     temporary = None
+    # Busy from before the load until the memory policy lists the engine (loaded_model_ids()
+    # sees it from then on), so the Models page can't delete it in between.
+    loading = ExitStack()
     try:
+        loading.enter_context(busy({model_id}))
         reason = "model_busy" if not slot else "memory"
         # Check immediately before loading, under Metal for GPU models.
         with GPU_LOCK if info.backend.startswith("mlx") else nullcontext():
@@ -593,8 +597,10 @@ def selected_engine(engine, model_id: str, progress=None):
                                      memory_mode=getattr(engine, "_memory_mode", "high"))
         from thundertalk.core.memory_policy import using
         with using(temporary) if temporary is not None else nullcontext():
+            loading.close()
             yield temporary if temporary is not None else engine
     finally:
+        loading.close()
         try:
             if temporary is not None:
                 temporary.unload()
