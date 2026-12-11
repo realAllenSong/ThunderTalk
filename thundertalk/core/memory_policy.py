@@ -122,6 +122,11 @@ class MemoryPolicy:
                 entry.active -= 1
                 entry.used = self.clock()
 
+    def owners(self) -> list:
+        """Every model owner registered so far (loaded or released)."""
+        with self._lock:
+            return list(self._entries.keys())
+
     def sweep(self, pressure: int | None = None) -> list[str]:
         released = []
         timeout = self.timeout

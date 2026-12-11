@@ -546,11 +546,8 @@ def sweep_leaked_weights(repo_id: str) -> int:
     try:
         from huggingface_hub.utils import _shared_blobs
         repo = _hf_repo_dir(repo_id)
-        prefix = repo.name + "/"
         for entry in _shared_blobs.unreferenced_shared_blobs(repo.parent):
-            manifest = entry.with_name(entry.name + ".refs")
-            refs = manifest.read_text(encoding="utf-8").split() if manifest.is_file() else []
-            if refs and all(r.startswith(prefix) for r in refs):
+            if _only_refs_of(entry, repo.name):
                 freed += _shared_blobs.sweep_shared_blob(entry, cache_dir=repo.parent)
     except Exception:
         pass
@@ -606,6 +603,162 @@ def _prune_snapshots(repo_id: str, keep: Path) -> None:
                 _shared_blobs.sweep_shared_blob(entry, cache_dir=repo.parent)
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+# Deleting a downloaded model
+# ---------------------------------------------------------------------------
+
+class ModelInUse(Exception):
+    """delete_model() refused: the app is using this model (or its files) right now."""
+
+
+def _storage(info: ModelInfo) -> tuple[Optional[Path], Optional[str]]:
+    """Where a model's files are: its folder under ~/.thundertalk/models, and
+    the Hugging Face cache repo it loads from (MLX models), when present."""
+    folder = get_models_dir() / info.id
+    url = info.download_url or ""
+    repo = url[len("hf://"):] if info.backend in ("mlx", "mlx-moss") and url.startswith("hf://") else None
+    return (folder if folder.is_dir() or folder.is_symlink() else None), repo
+
+
+def loaded_model_ids() -> set[str]:
+    """Catalog ids of models held in memory right now outside dictation: the
+    temporary engines Studio and the music check load, the translator, MOSS."""
+    import sys
+    ids: set[str] = set()
+    diarize = sys.modules.get("thundertalk.core.diarize")
+    if diarize is not None and getattr(diarize, "_MODEL", None) is not None:
+        ids.add(diarize.MODEL_ID)
+    policy = sys.modules.get("thundertalk.core.memory_policy")
+    for owner in (policy.POLICY.owners() if policy is not None else []):
+        try:
+            if not getattr(owner, "is_loaded", False):
+                continue
+            if type(owner).__name__ == "TranslationEngine":
+                ids.update(m.id for m in BUILTIN_MODELS if m.backend == "seamless-torch")
+            else:
+                from thundertalk.core.transcribe import active_model_id
+                mid = active_model_id(owner)
+                if mid:
+                    ids.add(mid)
+        except Exception:
+            continue
+    return ids
+
+
+def _hf_repo_bytes(repo_id: str) -> int:
+    """Bytes removing ``repo_id`` from the HF cache frees: the repo's own files
+    plus the shared-store weights that nothing outside this repo links to."""
+    repo = _hf_repo_dir(repo_id)
+    if not repo.is_dir():
+        return 0
+    cache = Path(os.path.abspath(repo.parent))
+    repo = cache / repo.name
+    try:
+        from huggingface_hub.utils import _shared_blobs
+    except Exception:
+        _shared_blobs = None
+    total, links, store = 0, set(), set()
+    for f in repo.rglob("*"):
+        if f.is_symlink():
+            target = _shared_blobs.shared_blob_target(f, cache) if _shared_blobs else None
+            if target is not None:
+                links.add(f)
+                store.add(target)
+        elif f.is_file():
+            total += f.lstat().st_size
+    if _shared_blobs is None:
+        return total
+    for target in store:
+        total += _shared_blobs.expected_shared_blob_freed_size(target, blob_paths_to_delete=links, cache_dir=cache)
+    total += sum(size for entry, size in _shared_blobs.unreferenced_shared_blobs(cache).items()
+                 if entry not in store and _only_refs_of(entry, repo.name))
+    return total
+
+
+def _only_refs_of(entry: Path, repo_folder: str) -> bool:
+    """A shared-store entry whose manifest names nothing but ``repo_folder``."""
+    manifest = entry.with_name(entry.name + ".refs")
+    try:
+        refs = manifest.read_text(encoding="utf-8").split() if manifest.is_file() else []
+    except (OSError, UnicodeError):
+        return False
+    return bool(refs) and all(r.startswith(repo_folder + "/") for r in refs)
+
+
+def _folder_bytes(folder: Path) -> int:
+    if folder.is_symlink():
+        return 0
+    return sum(f.lstat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def model_disk_bytes(model_id: str) -> int:
+    """Bytes on disk deleting ``model_id`` would free (0 when nothing is there)."""
+    info = find(model_id)
+    if info is None or info.built_in or is_cloud(model_id):
+        return 0
+    folder, repo = _storage(info)
+    return (_folder_bytes(folder) if folder else 0) + (_hf_repo_bytes(repo) if repo else 0)
+
+
+def _delete_hf_repo(repo_id: str) -> None:
+    """Remove every revision of ``repo_id`` from the HF cache, with the shared
+    Xet weights only it used. Other repos' files are never touched: the hub's
+    cache API keeps any store entry another repo still links to, and the sweep
+    afterwards only takes entries whose manifest names this repo alone."""
+    import shutil
+    repo = _hf_repo_dir(repo_id)
+    if repo.is_dir():
+        try:
+            from huggingface_hub import scan_cache_dir
+            info = scan_cache_dir(repo.parent)
+            hashes = [rev.commit_hash for r in info.repos if Path(r.repo_path).resolve() == repo.resolve()
+                      for rev in r.revisions]
+            if hashes:
+                info.delete_revisions(*hashes).execute()
+        except Exception:
+            pass                                      # the manual pass below still runs
+    if repo.is_dir():
+        # What the cache API skipped (no complete snapshot, a repo it can't parse).
+        store = []
+        try:
+            from huggingface_hub.utils import _shared_blobs
+            store = [t for f in repo.rglob("*") if f.is_symlink()
+                     for t in [_shared_blobs.shared_blob_target(f, repo.parent)] if t is not None]
+        except Exception:
+            _shared_blobs = None
+        shutil.rmtree(repo)
+        for entry in store:
+            _shared_blobs.sweep_shared_blob(entry, cache_dir=repo.parent)
+    sweep_leaked_weights(repo_id)
+
+
+def delete_model(model_id: str, in_use=()) -> int:
+    """Delete a downloaded model's files and return the bytes freed.
+
+    ``in_use``: ids the app is using (dictation, Studio, translator). Raises
+    ModelInUse for those, for a model sharing their files, and for one loaded
+    in memory right now; ValueError for a built-in or cloud model."""
+    info = find(model_id)
+    if info is None or info.built_in or is_cloud(model_id):
+        raise ValueError(f"not a downloadable model: {model_id}")
+    busy = set(in_use) | loaded_model_ids()
+    folder, repo = _storage(info)
+    for other in busy:
+        o = find(other)
+        if other == model_id or (o is not None and repo and not o.built_in and _storage(o)[1] == repo):
+            raise ModelInUse(model_id)
+    freed = model_disk_bytes(model_id)
+    if folder is not None:
+        if folder.is_symlink():
+            folder.unlink()
+        else:
+            import shutil
+            shutil.rmtree(folder)
+    if repo:
+        _delete_hf_repo(repo)
+    return freed
 
 
 def _content_length(url: str) -> int:

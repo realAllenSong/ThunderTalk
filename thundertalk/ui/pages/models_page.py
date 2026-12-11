@@ -14,6 +14,7 @@ from typing import Optional
 from PySide6.QtCore import QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -28,6 +29,7 @@ from thundertalk.core.models import (
     BUILTIN_MODELS,
     DownloadCancelled,
     ModelInfo,
+    delete_model,
     detect_hardware,
     download_model,
     get_families,
@@ -35,6 +37,8 @@ from thundertalk.core.models import (
     get_recommended_id,
     is_downloaded,
     is_variant_compatible,
+    loaded_model_ids,
+    model_disk_bytes,
     refresh_system_models,
 )
 from thundertalk.ui import theme
@@ -58,6 +62,12 @@ _BIG_DOWNLOAD_MB = 2000
 
 def _fmt_size(mb: int) -> str:
     return f"{mb / 1000:.1f} GB" if mb >= 1000 else f"{mb} MB"
+
+
+def _fmt_bytes(n: int) -> str:
+    if n >= 1_000_000_000:
+        return f"{n / 1e9:.1f} GB"
+    return f"{max(1, round(n / 1e6))} MB" if n >= 500_000 else f"{max(1, round(n / 1e3))} KB"
 
 
 def _facts(info: ModelInfo) -> str:
@@ -87,6 +97,14 @@ class DownloadWorker(QThread):
     error = Signal(str)
     cancelled = Signal()
 
+    _running: dict[str, int] = {}    # model_id -> downloads in flight (this page, Studio, Compose)
+    _running_lock = threading.Lock()
+
+    @classmethod
+    def is_running(cls, model_id: str) -> bool:
+        with cls._running_lock:
+            return cls._running.get(model_id, 0) > 0
+
     def __init__(self, info: ModelInfo) -> None:
         super().__init__()
         self._info = info
@@ -96,17 +114,23 @@ class DownloadWorker(QThread):
         self._cancel.set()
 
     def run(self) -> None:
+        mid = self._info.id
+        with self._running_lock:
+            self._running[mid] = self._running.get(mid, 0) + 1
         try:
             download_model(
                 self._info,
                 progress_cb=lambda p, m: self.progress.emit(p, m),
                 cancel=self._cancel,
             )
-            self.done.emit(self._info.id)
+            self.done.emit(mid)
         except DownloadCancelled:
             self.cancelled.emit()
         except Exception as e:
             self.error.emit(str(e))
+        finally:
+            with self._running_lock:
+                self._running[mid] -= 1
 
 
 class _HardwareWorker(QThread):
@@ -322,6 +346,7 @@ class VariantRow(QWidget):
     activate_clicked = Signal(str, str, str, str)  # model_id, path, family, backend
     download_clicked = Signal(str)
     cancel_clicked = Signal(str)
+    delete_clicked = Signal(str)
 
     def __init__(self, info: ModelInfo, active_id: Optional[str],
                  is_recommended: bool, compatible: bool) -> None:
@@ -398,6 +423,12 @@ class VariantRow(QWidget):
         self._spinner.hide()
         row.addWidget(self._spinner)
 
+        # … a quiet Delete for a downloaded model (the page decides when) …
+        self._del_btn = theme.make_button(t("models.delete"), "ghost", 32, font_px=12)
+        self._del_btn.clicked.connect(lambda: self.delete_clicked.emit(self.info.id))
+        self._del_btn.hide()
+        row.addWidget(self._del_btn)
+
         # … and the action button.
         self._btn = QPushButton()
         self._btn.setFixedHeight(32)
@@ -412,6 +443,7 @@ class VariantRow(QWidget):
         if self._status_badge is not None:
             self._status_badge.setText(t(self._status_badge_key) if self.info.experimental else t("models.best_for_you"))
         info = self.info
+        self._del_btn.setText(t("models.delete"))
         self._vlabel.setText(f"{info.name} · {_variant(info)}")
         self._facts.setText(_facts(info))
         tags = language_tags(info.languages, complete=info.languages_complete,
@@ -445,6 +477,13 @@ class VariantRow(QWidget):
         p.end()
 
     # ── state ──
+    def set_delete_state(self, visible: bool, reason: str = "") -> None:
+        """Show Delete; disabled with ``reason`` as its tooltip when it can't be used now."""
+        visible = visible and not (self._loading or self._downloading)
+        self._del_btn.setVisible(visible)
+        self._del_btn.setEnabled(not reason)
+        self._del_btn.setToolTip(reason)
+
     def _style(self, kind: str, text: str, enabled: bool, font_px: int = 12) -> None:
         self._btn.setText(text)
         self._btn.setEnabled(enabled)
@@ -454,6 +493,7 @@ class VariantRow(QWidget):
         self._loading = loading
         self._spinner.setVisible(loading)
         if loading:
+            self._del_btn.hide()
             self._style("secondary", t("models.btn.loading"), False)
 
     def set_downloading(self, on: bool) -> None:
@@ -461,6 +501,7 @@ class VariantRow(QWidget):
         self._cancelling = False
         self._prog_box.setVisible(on)
         if on:
+            self._del_btn.hide()
             self._progress.set_indeterminate(True)
             self._prog_msg.setText(t("models.connecting"))
             self._style("ghost", t("models.cancel"), True)
@@ -576,6 +617,7 @@ class FamilyCard(theme.Card):
     activate_clicked = Signal(str, str, str, str)
     download_clicked = Signal(str)
     cancel_clicked = Signal(str)
+    delete_clicked = Signal(str)
 
     def __init__(self, family: str, variants: list[ModelInfo], active_id: Optional[str]) -> None:
         super().__init__(radius=theme.RADIUS_CARD)
@@ -604,6 +646,7 @@ class FamilyCard(theme.Card):
             row.activate_clicked.connect(self.activate_clicked)
             row.download_clicked.connect(self.download_clicked)
             row.cancel_clicked.connect(self.cancel_clicked)
+            row.delete_clicked.connect(self.delete_clicked)
             layout.addWidget(row)
             self._rows[v.id] = row
 
@@ -722,6 +765,7 @@ class ModelsPage(QWidget):
     download_started = Signal(str)                   # model_id
     download_progress = Signal(str, int, str)        # model_id, percent (-1 unknown), message
     cloud_changed = Signal()                         # a cloud key / model / voice changed
+    model_deleted = Signal(str, str)                 # model_id, "deleted · space freed" message
 
     def __init__(self, settings=None) -> None:
         super().__init__()
@@ -733,6 +777,7 @@ class ModelsPage(QWidget):
         self._family_cards: dict[str, FamilyCard] = {}
         self._workers: dict[str, DownloadWorker] = {}
         self._mode_card: Optional[TranslationModeCard] = None
+        self._studio_source = None                   # () -> id of the model Studio transcribes with
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -761,6 +806,7 @@ class ModelsPage(QWidget):
             card.activate_clicked.connect(self._on_activate)
             card.download_clicked.connect(self._on_download_requested)
             card.cancel_clicked.connect(self._on_cancel)
+            card.delete_clicked.connect(self._on_delete_requested)
             if family == "MOSS-Transcribe-Diarize" and self._settings is not None:
                 row, _ = theme.setting_row(t("models.moss.labels"), t("models.moss.labels_desc"))
                 tg = theme.ToggleSwitch(bool(self._settings.get("moss_speaker_labels")))
@@ -781,6 +827,7 @@ class ModelsPage(QWidget):
             self._layout.addWidget(self._cloud_card)
 
         self._layout.addStretch()
+        self._sync_delete_buttons()
 
         self._hw_worker = _HardwareWorker()
         self._hw_worker.detected.connect(self._on_hw_detected)
@@ -830,6 +877,106 @@ class ModelsPage(QWidget):
     def _refresh_all_rows(self) -> None:
         for card in self._family_cards.values():
             card.refresh(self._active_model, self._translator_active, self._current_mode)
+        self._sync_delete_buttons()
+
+    # ── delete ──
+    def set_studio_source(self, source) -> None:
+        """``source()``: the id of the model Studio transcribes with ("" for none)."""
+        self._studio_source = source
+
+    def _studio_model(self) -> str:
+        try:
+            return (self._studio_source() or "") if self._studio_source else ""
+        except Exception:
+            return ""
+
+    def _dictation_ids(self) -> set[str]:
+        """Models dictation and translation use: never deletable from this page."""
+        ids = {self._active_model, self._translator_active}
+        if self._settings is not None:
+            ids.add(self._settings.active_model_id)
+        if self._current_mode != "off":                 # the translator loads on demand
+            ids.update(m.id for m in BUILTIN_MODELS if m.backend == "seamless-torch")
+        return {i for i in ids if i}
+
+    def _in_use_ids(self) -> set[str]:
+        return (self._dictation_ids() | {self._studio_model()}) - {""}
+
+    def _delete_block(self, model_id: str) -> str:
+        """Why ``model_id`` can't be deleted right now ("" when it can)."""
+        row = self._find_row(model_id)
+        if model_id in self._workers or DownloadWorker.is_running(model_id):
+            return t("models.delete.downloading")
+        if model_id in self._dictation_ids():
+            return t("models.delete.in_use")
+        if model_id == self._studio_model():
+            return t("models.delete.studio")
+        if (row is not None and row._loading) or model_id in loaded_model_ids():
+            return t("models.delete.busy")
+        return ""
+
+    def _sync_delete_buttons(self) -> None:
+        shown = self._dictation_shown()
+        for card in self._family_cards.values():
+            for mid, row in card._rows.items():
+                info = row.info
+                if info.built_in or not info.download_url or not is_downloaded(mid):
+                    row.set_delete_state(False)
+                elif mid in shown:
+                    row.set_delete_state(False)          # its button already says "In use"
+                else:
+                    row.set_delete_state(True, self._delete_block(mid))
+
+    def _dictation_shown(self) -> set[str]:
+        """Rows whose main button already shows them in use (dictation or translator)."""
+        ids = {self._active_model}
+        if self._current_mode in ("direct", "review"):
+            ids.add(self._translator_active)
+        return {i for i in ids if i}
+
+    def showEvent(self, ev) -> None:
+        super().showEvent(ev)
+        self._sync_delete_buttons()                   # Studio may have picked another model meanwhile
+
+    def _on_delete_requested(self, model_id: str) -> None:
+        from thundertalk.core.models import ModelInUse, find
+        from thundertalk.ui.styled_dialog import StyledDialog
+        info = find(model_id)
+        if info is None or self._delete_block(model_id):
+            self._sync_delete_buttons()
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            size = model_disk_bytes(model_id)
+        except Exception:
+            size = info.size_mb * 1_000_000
+        finally:
+            QApplication.restoreOverrideCursor()
+        ok = StyledDialog.confirm(
+            self.window(),
+            title=t("models.delete_title").format(name=info.name),
+            body=t("models.delete_body").format(variant=_variant(info), size=_fmt_bytes(size)),
+            accept_label=t("models.delete"),
+            cancel_label=t("models.cancel"),
+            destructive=True,
+        )
+        if not ok or self._delete_block(model_id):      # something may have started using it meanwhile
+            self._sync_delete_buttons()
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            freed = delete_model(model_id, in_use=self._in_use_ids())
+        except Exception as exc:
+            print(f"[Models] Delete of {model_id} failed: {type(exc).__name__}")
+            msg = t("models.delete.busy") if isinstance(exc, ModelInUse) else str(exc)[:240]
+            self._banner.show_message(t("models.delete_failed").format(name=info.name, err=msg))
+            freed = None
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._refresh_all_rows()
+        if freed is not None:
+            print(f"[Models] Deleted {model_id}, freed {_fmt_bytes(freed)}")
+            self.model_deleted.emit(model_id, t("models.deleted").format(name=info.name, size=_fmt_bytes(freed)))
 
     def _subtitle(self) -> str:
         """One sentence of what is true: the model in use, else the general line."""
@@ -858,6 +1005,7 @@ class ModelsPage(QWidget):
             row.set_loading(loading)
             if not loading:
                 row.refresh(self._active_model, self._translator_active, self._current_mode)
+        self._sync_delete_buttons()
 
     def set_translator_status(self, state: str, message: str = "") -> None:
         if self._mode_card is not None:
@@ -916,6 +1064,7 @@ class ModelsPage(QWidget):
     def _forget_download(self, model_id: str, worker: DownloadWorker) -> None:
         if self._workers.get(model_id) is worker:
             self._workers.pop(model_id, None)
+        self._sync_delete_buttons()
 
     # Public API used by the onboarding flow and app-level automation.
     def start_download(self, model_id: str) -> None:
@@ -956,6 +1105,7 @@ class ModelsPage(QWidget):
         row = self._find_row(model_id)
         if row:
             row.download_done(self._active_model, self._translator_active, self._current_mode)
+        self._sync_delete_buttons()
         from thundertalk.core.runtime import restart_needed
         if model_id == "seamless-m4t-v2-large" and restart_needed():
             self._banner.show_message(t("runtime.restart"))

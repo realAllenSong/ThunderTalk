@@ -152,6 +152,27 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "{name} 约 {size}。下载期间请保持 ThunderTalk 运行，随时可以取消。",
     },
     "models.big_download_go": {"en": "Download", "zh": "开始下载"},
+    "models.delete_title": {"en": "Delete {name}?", "zh": "删除 {name}？"},
+    "models.delete_body": {
+        "en": "This removes the {variant} build and frees {size} on this Mac. "
+              "You can download it again from this page any time.",
+        "zh": "将删除 {variant} 版本，释放这台 Mac 上的 {size}。之后随时可以在这个页面重新下载。",
+    },
+    "models.deleted": {"en": "{name} deleted · {size} freed", "zh": "已删除 {name} · 释放了 {size}"},
+    "models.delete_failed": {"en": "Couldn't delete {name}: {err}", "zh": "无法删除 {name}：{err}"},
+    "models.delete.in_use": {
+        "en": "Dictation is using this model. Switch to another one first.",
+        "zh": "听写正在使用这个模型，请先换用其他模型。",
+    },
+    "models.delete.studio": {
+        "en": "Studio is using this model. Pick another one in Studio first.",
+        "zh": "工作室正在使用这个模型，请先在工作室里换一个。",
+    },
+    "models.delete.busy": {
+        "en": "This model is working right now. Try again when it finishes.",
+        "zh": "这个模型正在运行，等它结束后再删除。",
+    },
+    "models.delete.downloading": {"en": "Still downloading.", "zh": "仍在下载中。"},
 
     "model.blurb.qwen3-asr-06b-mlx": {
         "en": "30 languages and 22 Chinese dialects.",

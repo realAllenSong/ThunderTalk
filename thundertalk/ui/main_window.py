@@ -328,6 +328,8 @@ class MainWindow(QMainWindow):
         self._models_page.load_model_signal.connect(
             lambda mid, path, fam, be: self.load_model_signal.emit(mid, path, fam, be)
         )
+        self._models_page.set_studio_source(self._studio_page.transcribe_tab.model_in_use)
+        self._models_page.model_deleted.connect(self._on_model_deleted)
         self._home_page.navigate_requested.connect(self.navigate)
         self._hotwords_page.word_added.connect(
             lambda w: self.show_toast(t("toast.hotword_added").format(w=w), "success"))
@@ -449,6 +451,10 @@ class MainWindow(QMainWindow):
 
     def set_active_model(self, model_id: Optional[str]) -> None:
         self._models_page.set_active_model(model_id)
+
+    def _on_model_deleted(self, _model_id: str, message: str) -> None:
+        self._studio_page.transcribe_tab.refresh()          # its model list shows downloaded models
+        self.show_toast(message, "success")
 
     def show_load_error(self, msg: str) -> None:
         self._models_page.show_load_error(msg)
