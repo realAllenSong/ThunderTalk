@@ -1049,6 +1049,91 @@ def download_repo(repo_id: str, ready=None, progress_cb=None,
         progress_cb(100, "Done")
 
 
+def _check_cancel(cancel) -> None:
+    if cancel is not None and cancel.is_set():
+        raise DownloadCancelled()
+
+
+def _run_cancellable(cmd: list[str], cancel) -> None:
+    """Run ``cmd``, polling ``cancel`` (it was a blocking subprocess.run: a click on Cancel waited)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        while proc.poll() is None:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                proc.wait()
+                raise DownloadCancelled()
+            time.sleep(0.1)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr.read() or "").strip() or f"{cmd[0]} exit {proc.returncode}")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if proc.stderr:
+            proc.stderr.close()
+
+
+_EXTRACT_CHUNK = 4 << 20
+
+
+def _extract_archive(archive: Path, dest: Path, progress_cb, cancel, lo: int = 88, hi: int = 99) -> None:
+    """Unpack a .tar.bz2 / .tar.gz into ``dest`` member by member, checking ``cancel``
+    between members and every 4 MB inside one (a single 900 MB .onnx takes most of the
+    time). Members are vetted by tarfile's "data" filter: nothing lands outside ``dest``."""
+    import tarfile
+    total = max(1, archive.stat().st_size)
+    with archive.open("rb") as raw, tarfile.open(fileobj=raw, mode="r:*") as tf:
+        for member in tf:
+            _check_cancel(cancel)
+            member = tarfile.data_filter(member, str(dest))
+            out = dest / member.name
+            if member.isfile():
+                out.parent.mkdir(parents=True, exist_ok=True)
+                src = tf.extractfile(member)
+                with src, open(out, "wb") as f:
+                    while chunk := src.read(_EXTRACT_CHUNK):
+                        _check_cancel(cancel)
+                        f.write(chunk)
+                if member.mode is not None:
+                    os.chmod(out, member.mode)
+            elif member.isdir():
+                out.mkdir(parents=True, exist_ok=True)
+            else:
+                tf.extract(member, dest, filter="data")    # links, vetted the same way
+            if progress_cb:
+                progress_cb(int(lo + (hi - lo) * min(1.0, raw.tell() / total)), "Extracting…")
+
+
+def _install_archive(archive: Path, target: Path, progress_cb, cancel) -> None:
+    """Extract ``archive`` into a hidden staging folder next to ``target``, then move
+    it into place. On cancel or failure the staging folder goes; nothing half-extracted
+    is ever at ``target``, so is_downloaded() can't see it."""
+    import shutil
+    import tempfile
+    if progress_cb:
+        progress_cb(88, "Extracting…")
+    stage = Path(tempfile.mkdtemp(prefix=f".extract-{target.name}-", dir=target.parent))
+    try:
+        _extract_archive(archive, stage, progress_cb, cancel)
+        _check_cancel(cancel)
+        entries = [e for e in stage.iterdir() if not e.name.startswith("._")]
+        # sherpa-onnx archives hold one top folder; take it, otherwise the files themselves.
+        source = entries[0] if len(entries) == 1 and entries[0].is_dir() else stage
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.exists():
+            shutil.rmtree(target)                     # a leftover of this model's failed attempt
+        source.rename(target)                         # atomic: the one step that isn't interruptible …
+        try:
+            _check_cancel(cancel)                     # … so a click during it is honoured right after
+        except DownloadCancelled:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
 def download_model(
     info: ModelInfo,
     progress_cb=None,
@@ -1128,43 +1213,16 @@ def download_model(
             progress_cb(2, "Starting download…")
         _curl_download(url, tmp, progress_cb, cancel, 5, 82)
 
-        if progress_cb:
-            progress_cb(88, "Extracting…")
-
-        dirs_before = {d.name for d in models_dir.iterdir() if d.is_dir()}
-
-        flag = "xjf" if ".tar.bz2" in url else "xzf"
         try:
-            subprocess.run(
-                ["tar", flag, str(tmp), "-C", str(models_dir)],
-                check=True,
-                capture_output=True,
-            )
-        except BaseException:
-            import shutil
-            for d in models_dir.iterdir():
-                if d.is_dir() and d.name not in dirs_before:
-                    shutil.rmtree(d, ignore_errors=True)
-            raise
+            _install_archive(tmp, target, progress_cb, cancel)
         finally:
             tmp.unlink(missing_ok=True)
-
-        if not target.exists():
-            for d in models_dir.iterdir():
-                if d.is_dir() and d.name not in dirs_before and d.name != info.id:
-                    d.rename(target)
-                    break
 
     elif is_hf_git:
         if progress_cb:
             progress_cb(-1, "Cloning from HuggingFace…")
-
         try:
-            subprocess.run(
-                ["git", "clone", "--depth", "1", url, str(target)],
-                check=True,
-                capture_output=True,
-            )
+            _run_cancellable(["git", "clone", "--depth", "1", url, str(target)], cancel)
         except BaseException:
             import shutil
             shutil.rmtree(target, ignore_errors=True)
