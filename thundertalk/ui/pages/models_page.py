@@ -36,6 +36,7 @@ from thundertalk.core.models import (
     get_families,
     get_model_path,
     get_recommended_id,
+    has_files,
     is_downloaded,
     is_variant_compatible,
     loaded_model_ids,
@@ -993,8 +994,8 @@ class ModelsPage(QWidget):
         for card in self._family_cards.values():
             for mid, row in card._rows.items():
                 info = row.info
-                if info.built_in or not info.download_url or not is_downloaded(mid):
-                    row.set_delete_state(False)
+                if info.built_in or not info.download_url or not (is_downloaded(mid) or has_files(mid)):
+                    row.set_delete_state(False)          # a cancelled download's files can go too
                 elif mid in shown:
                     row.set_delete_state(False)          # its button already says "In use"
                 else:

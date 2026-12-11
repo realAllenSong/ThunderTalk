@@ -290,14 +290,19 @@ def _voxcpm2_snapshot():
     return snap if snap and (snap / "tokenizer.json").exists() else None
 
 
-@pytest.mark.skipif(_voxcpm2_snapshot() is None, reason="VoxCPM2 tokenizer files not on this machine")
+# Looked up once at import: conftest points HF_HUB_CACHE at an empty folder during each test,
+# and this parity check reads (never writes) the real tokenizer when this machine has it.
+_SNAPSHOT = _voxcpm2_snapshot()
+
+
+@pytest.mark.skipif(_SNAPSHOT is None, reason="VoxCPM2 tokenizer files not on this machine")
 def test_fast_tokenizer_matches_transformers():
     transformers = pytest.importorskip("transformers")
     if int(transformers.__version__.split(".")[0]) < 5:
         pytest.skip("parity is defined against transformers 5 (the pinned version)")
     import json
     import random
-    snap = _voxcpm2_snapshot()
+    snap = _SNAPSHOT
     ref = transformers.AutoTokenizer.from_pretrained(str(snap))
     fast = vx._FastTokenizer(snap)
     from thundertalk.core.tts_backends.presets import load_presets

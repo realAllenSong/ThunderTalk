@@ -75,6 +75,11 @@ def _no_real_keys_language_or_network(monkeypatch, tmp_path, request):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(cloud, "_keychain_available", lambda: False)
     cloud.forget_cached_keys()
+    # Downloads record their progress in the Hugging Face cache (core/models.py): a test that
+    # fakes snapshot_download must never write into the real ~/.cache/huggingface. Tests that
+    # need their own cache set HF_HUB_CACHE again on top of this.
+    from huggingface_hub import constants as hf_constants
+    monkeypatch.setattr(hf_constants, "HF_HUB_CACHE", str(tmp_path / "hf-hub-isolated"))
     monkeypatch.setattr(i18n, "LANG", "en")
 
     real_urlopen = urllib.request.urlopen

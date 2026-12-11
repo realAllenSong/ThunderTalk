@@ -11,8 +11,10 @@ on the best variant for the detected hardware.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import subprocess
 import threading
 import time
@@ -423,15 +425,15 @@ def is_downloaded(model_id: str) -> bool:
         return bool(info.download_url) and _hf_cache_has(info.download_url[len("hf://"):])
     if info and info.backend == "mlx-moss":
         d = get_models_dir() / model_id
-        if d.is_dir() and any(f.suffix == ".safetensors" for f in d.iterdir()):
+        if d.is_dir() and any(f.suffix == ".safetensors" for f in d.iterdir()) and local_snapshot_complete(d):
             return True
         # Already fetched into the HuggingFace cache (e.g. by a Studio run)
-        repo = info.download_url[len("hf://"):].replace("/", "--")
-        cache = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{repo}"
-        return cache.is_dir() and any(cache.rglob("*.safetensors"))
+        return _hf_cache_has(info.download_url[len("hf://"):], need_config=False)
     d = get_models_dir() / model_id
     if not d.is_dir():
         return False
+    if info and (info.download_url or "").startswith("hf://") and not local_snapshot_complete(d):
+        return False                                  # a cancelled snapshot keeps its finished shards
     # SeamlessM4T (and other HF snapshot models) use .safetensors weights.
     # ASR models (sherpa-onnx) use .onnx; some llama-cpp-style models use .gguf.
     return any(
@@ -481,17 +483,163 @@ def _hf_repo_dir(repo_id: str) -> Path:
         return Path.home() / ".cache" / "huggingface" / "hub" / ("models--" + repo_id.replace("/", "--"))
 
 
+# ── "downloaded" means complete ─────────────────────────────────────────
+# A Hugging Face download that was cancelled keeps its finished files so the next
+# one resumes, and a model of several shards could look present once one shard
+# had arrived. _hf_snapshot() now records every download it starts (``pending-*``)
+# and, once the whole snapshot is there, the files it holds (``complete-<commit>.json``
+# in the cache repo, ``complete.json`` in a local folder). Snapshots from older
+# versions, which have no record, pass a strict check instead, so nobody re-downloads.
+
+_MARKS = ".thundertalk-download"
+_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.safetensors$")
+
+
+def _strict_complete(root: Path, skip: tuple = ()) -> bool:
+    """Everything a snapshot holds is really there: no dangling link, no empty file,
+    every shard a ``*.safetensors.index.json`` names, every shard of a numbered set."""
+    files = []
+    for f in root.rglob("*"):
+        rel = f.relative_to(root)
+        if rel.parts and rel.parts[0] in skip:
+            continue
+        if f.is_symlink() or f.is_file():
+            files.append(rel)
+    if not files:
+        return False
+    for rel in files:
+        f = root / rel
+        try:
+            if f.stat().st_size == 0:                  # follows the link: dangling raises
+                return False
+        except OSError:
+            return False
+    names = {rel.as_posix() for rel in files}
+    for rel in files:
+        if rel.name.endswith(".safetensors.index.json"):
+            try:
+                shards = set(json.loads((root / rel).read_text(encoding="utf-8")).get("weight_map", {}).values())
+            except (OSError, ValueError, AttributeError):
+                return False
+            folder = rel.parent.as_posix()
+            if any((f"{folder}/{s}" if folder != "." else s) not in names for s in shards):
+                return False
+    sets: dict[tuple, set[int]] = {}
+    for rel in files:
+        m = _SHARD.match(rel.name)
+        if m:
+            sets.setdefault((rel.parent.as_posix(), m.group(1), int(m.group(3))), set()).add(int(m.group(2)))
+    for (_folder, _prefix, total), present in sets.items():
+        # Most repos count shards from 1 ("-00001-of-00002"), a few from 0 ("-00000-of-00001").
+        if present != set(range(1, total + 1)) and present != set(range(total)):
+            return False
+    return True
+
+
+def _finished(base: Path, snap: Path, local: bool) -> bool:
+    """Has ``snap`` (a cache snapshot of the repo at ``base``, or the local folder
+    ``base`` itself) been downloaded completely?"""
+    marks = base / _MARKS
+    complete = marks / ("complete.json" if local else f"complete-{snap.name}.json")
+    if complete.is_file():
+        try:
+            files = json.loads(complete.read_text(encoding="utf-8"))["files"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        for name in files:
+            try:
+                if (snap / name).stat().st_size == 0:
+                    return False
+            except OSError:
+                return False
+        return True
+    if marks.is_dir() and any(marks.glob("pending-*")):
+        return False                                  # a download of it started and didn't finish
+    return _strict_complete(snap, skip=(".cache", _MARKS) if local else ())
+
+
+def _record_files(root: Path, skip: tuple) -> list[str]:
+    return sorted(f.relative_to(root).as_posix() for f in root.rglob("*")
+                  if (f.is_symlink() or f.is_file()) and not (set(f.relative_to(root).parts[:1]) & set(skip)))
+
+
+def _begin_download(base: Path, local: bool) -> Path:
+    """Before a download starts: adopt complete snapshots from older versions (so the
+    pending mark below doesn't hide them), then mark this download pending."""
+    import uuid
+    marks = base / _MARKS
+    marks.mkdir(parents=True, exist_ok=True)
+    if local:
+        (marks / "complete.json").unlink(missing_ok=True)
+    else:
+        snaps = base / "snapshots"
+        for snap in (snaps.iterdir() if snaps.is_dir() else ()):
+            mark = marks / f"complete-{snap.name}.json"
+            if snap.is_dir() and not mark.is_file() and not any(marks.glob("pending-*")) \
+                    and _strict_complete(snap):
+                mark.write_text(json.dumps({"files": _record_files(snap, ()), "adopted": True}))
+    pending = marks / f"pending-{uuid.uuid4().hex[:12]}"
+    pending.write_text(str(os.getpid()))
+    return pending
+
+
+def _finish_download(base: Path, snap: Path, local: bool, pending: Path) -> None:
+    """The whole snapshot arrived: record what it holds, then drop the pending mark."""
+    marks = base / _MARKS
+    try:
+        if snap is None or not snap.is_dir():
+            return                                    # nothing to record: the strict check decides
+        name = "complete.json" if local else f"complete-{snap.name}.json"
+        files = _record_files(snap, (".cache", _MARKS) if local else ())
+        tmp = marks / (name + ".tmp")
+        tmp.write_text(json.dumps({"files": files}))
+        os.replace(tmp, marks / name)
+    finally:
+        pending.unlink(missing_ok=True)               # unwritable: the strict check decides instead
+
+
+def _forget_marks(repo: Path, commits) -> None:
+    for c in commits:
+        (repo / _MARKS / f"complete-{c}.json").unlink(missing_ok=True)
+
+
+def local_snapshot_complete(folder: Path) -> bool:
+    """A model folder filled by snapshot_download(local_dir=...) is complete."""
+    return folder.is_dir() and _finished(folder, folder, local=True)
+
+
+def _snapshot_finished(snap: Path) -> bool:
+    return snap.is_dir() and _finished(snap.parent.parent, snap, local=False)
+
+
 def _snapshot_complete(snap: Path) -> bool:
     # Snapshot entries are symlinks into blobs/. glob() happily returns
     # dangling links, but .exists() follows them — so a half-written
     # weight file is (correctly) treated as "not downloaded".
-    return (snap / "config.json").exists() and any(f.exists() for f in snap.glob("*.safetensors"))
+    return ((snap / "config.json").exists() and any(f.exists() for f in snap.glob("*.safetensors"))
+            and _snapshot_finished(snap))
 
 
-def _hf_cache_has(repo_id: str) -> bool:
+def _hf_cache_has(repo_id: str, need_config: bool = True) -> bool:
     """True when a complete snapshot (config + weights) is in the HF cache."""
     root = _hf_repo_dir(repo_id) / "snapshots"
-    return root.is_dir() and any(_snapshot_complete(snap) for snap in root.iterdir())
+    if not root.is_dir():
+        return False
+    if need_config:
+        return any(_snapshot_complete(snap) for snap in root.iterdir())
+    return any(_snapshot_finished(snap) and any(f.exists() for f in snap.rglob("*.safetensors"))
+               for snap in root.iterdir())
+
+
+def has_files(model_id: str) -> bool:
+    """Anything of ``model_id`` on disk, complete or a partial download (so it can be deleted)."""
+    info = find(model_id)
+    if info is None or info.built_in or is_cloud(model_id):
+        return False
+    folder, repo = _storage(info)
+    if folder is not None and (folder.is_symlink() or any(folder.iterdir())):
+        return True
+    return bool(repo) and _hf_repo_dir(repo).is_dir()
 
 
 def hf_pinned_snapshot(repo_id: str) -> Optional[Path]:
@@ -628,6 +776,7 @@ def _prune_snapshots(repo_id: str, keep: Path) -> None:
     kept = {f.resolve() for f in keep.rglob("*") if f.is_symlink() or f.is_file()}
     for snap in old:
         shutil.rmtree(snap, ignore_errors=True)
+    _forget_marks(repo, [d.name for d in old])
     _drop_dangling_refs(repo)
     store_entries = []
     blobs = repo / "blobs"
@@ -942,8 +1091,9 @@ def hf_snapshot_dir(repo_id: str) -> Optional[Path]:
                 / ("models--" + repo_id.replace("/", "--")) / "snapshots")
     if not root.is_dir():
         return None
-    snaps = [d for d in root.iterdir() if d.is_dir()]
-    return max(snaps, key=lambda d: d.stat().st_mtime) if snaps else None
+    snaps = sorted((d for d in root.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)
+    # The newest complete one: an update still downloading must not be what gets loaded.
+    return next((d for d in snaps if _snapshot_finished(d)), snaps[0] if snaps else None)
 
 
 def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, revision: Optional[str] = None) -> None:
@@ -1017,8 +1167,13 @@ def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, re
     from huggingface_hub import constants as hf_constants
     prev_xet = getattr(hf_constants, "HF_HUB_DISABLE_XET", False)
     hf_constants.HF_HUB_DISABLE_XET = True
+    local = local_dir is not None
+    base = Path(local_dir) if local else _hf_repo_dir(repo_id)
     try:
-        snapshot_download(tqdm_class=_Progress, **kwargs)
+        pending = _begin_download(base, local)
+        result = snapshot_download(tqdm_class=_Progress, **kwargs)
+        snap = Path(local_dir) if local else (Path(result) if result else None)
+        _finish_download(base, snap, local, pending)
     except DownloadCancelled:
         raise
     except Exception as exc:  # HF wraps worker exceptions; unwrap cancel
@@ -1034,9 +1189,9 @@ _MLX_ALLOW = ["*.json", "*.safetensors", "*.txt", "*.model"]
 
 
 def hf_snapshot_has(repo_id: str, files) -> bool:
-    """True when a cached snapshot of ``repo_id`` has every file in ``files``."""
+    """True when a complete cached snapshot of ``repo_id`` has every file in ``files``."""
     snap = hf_snapshot_dir(repo_id)
-    return bool(snap) and all((snap / f).exists() for f in files)
+    return bool(snap) and _snapshot_finished(snap) and all((snap / f).exists() for f in files)
 
 
 def download_repo(repo_id: str, ready=None, progress_cb=None,
