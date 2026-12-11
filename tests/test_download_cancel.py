@@ -43,7 +43,8 @@ def home(isolated_home, monkeypatch, tmp_path):
 
 
 def _left_behind(models_dir):
-    return sorted(p.name for p in models_dir.iterdir() if p.name != OTHER)
+    """Everything but the other model and the swap locks (empty files flock needs to keep)."""
+    return sorted(p.name for p in models_dir.iterdir() if p.name not in (OTHER, ".locks"))
 
 
 def test_a_normal_download_still_completes(home):
@@ -307,3 +308,92 @@ def test_cancel_during_the_swap_puts_the_previous_folder_back(home, monkeypatch)
         models.download_model(models.find(MID), cancel=stop)
     assert (home / MID / "notes.txt").read_text() == "what was there before"
     assert not models.is_downloaded(MID) and _left_behind(home) == [MID]
+
+
+# ── cross-review, last round: the CLI publishing just after the check ───
+
+def test_a_copy_published_just_after_the_check_is_put_back_not_moved_aside(home, monkeypatch):
+    """The installed check said no, then a process that doesn't take the lock (an older
+    ThunderTalk) published: the app moved the finished copy aside. It must go straight back."""
+    real = models._archive_complete
+    looks = []
+
+    def complete(folder):
+        looks.append(folder.name)
+        if folder == home / MID and looks.count(MID) == 1:   # right after the first look …
+            folder.mkdir()
+            (folder / "model.int8.onnx").write_bytes(b"from the cli")   # … the other process publishes
+            return False
+        return real(folder)
+
+    monkeypatch.setattr(models, "_archive_complete", complete)
+    models.download_model(models.find(MID))
+    assert (home / MID / "model.int8.onnx").read_bytes() == b"from the cli"
+    assert _left_behind(home) == [MID]                       # nothing left moved aside
+
+
+def test_a_force_quit_after_moving_a_complete_copy_aside_is_repaired(home):
+    """Force-quit between "move aside" and "move ours in": no <id>, a complete .replaced-<id>-*.
+    The next look restores it instead of hiding the model."""
+    aside = home / f".replaced-{MID}-0123abcd"
+    aside.mkdir()
+    (aside / "model.int8.onnx").write_bytes(b"installed")
+    assert models.is_downloaded(MID)
+    assert (home / MID / "model.int8.onnx").read_bytes() == b"installed"
+    assert _left_behind(home) == [MID]
+
+
+def test_an_incomplete_moved_aside_leftover_is_not_restored(home):
+    aside = home / f".replaced-{MID}-0123abcd"
+    aside.mkdir()
+    (aside / "notes.txt").write_text("a failed attempt")
+    assert not models.is_downloaded(MID) and not (home / MID).exists()
+
+
+def test_no_repair_while_another_process_is_in_its_swap(home):
+    """It holds the lock and will move its own copy in: is_downloaded must not race it."""
+    aside = home / f".replaced-{MID}-0123abcd"
+    aside.mkdir()
+    (aside / "model.int8.onnx").write_bytes(b"installed")
+    import multiprocessing
+    ctx = multiprocessing.get_context("spawn")
+    ready, done = ctx.Event(), ctx.Event()
+    holder = ctx.Process(target=_hold_install_lock, args=(str(home / MID), ready, done))
+    holder.start()
+    try:
+        assert ready.wait(20)
+        assert not models.is_downloaded(MID) and not (home / MID).exists()
+    finally:
+        done.set()
+        holder.join(20)
+    assert models.is_downloaded(MID)                         # lock released: repaired
+
+
+def _hold_install_lock(target, ready, done):
+    from pathlib import Path
+
+    from thundertalk.core import models as m
+    with m._install_lock(Path(target)):
+        ready.set()
+        done.wait(20)
+
+
+def test_the_swap_waits_for_another_process_holding_the_lock(home):
+    """The app and the CLI take the same per-model lock around check and renames."""
+    import multiprocessing
+    ctx = multiprocessing.get_context("spawn")
+    ready, done = ctx.Event(), ctx.Event()
+    holder = ctx.Process(target=_hold_install_lock, args=(str(home / MID), ready, done))
+    holder.start()
+    finished = threading.Event()
+    try:
+        assert ready.wait(20)
+        worker = threading.Thread(target=lambda: (models.download_model(models.find(MID)), finished.set()))
+        worker.start()
+        time.sleep(0.8)
+        assert not finished.is_set() and not (home / MID).exists()   # waiting at the swap
+    finally:
+        done.set()
+        holder.join(20)
+    worker.join(20)
+    assert finished.is_set() and models.is_downloaded(MID)

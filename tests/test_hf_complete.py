@@ -21,10 +21,11 @@ SHARDED = {
     "tokenizer_config.json": b"{}",
     "preprocessor_config.json": b"{}",
     "sentencepiece.bpe.model": b"spm",
+    "generation_config.json": b'{"text_decoder_lang_to_code_id": {"eng": 3}}',
 }
 ORDER = ["config.json", "model.safetensors.index.json", "model-00001-of-00002.safetensors",
          "model-00002-of-00002.safetensors", "vocab.json", "merges.txt", "tokenizer_config.json",
-         "preprocessor_config.json", "sentencepiece.bpe.model"]
+         "preprocessor_config.json", "sentencepiece.bpe.model", "generation_config.json"]
 
 
 @pytest.fixture
@@ -340,3 +341,43 @@ def test_a_voice_engine_repo_counts_the_files_it_names_outside_the_mlx_patterns(
     (snap / "w2v-bert" / "config.json").symlink_to(models._hf_repo_dir(repo) / "blobs" / "w2v")
     assert models.hf_snapshot_has(repo, list(files))
     assert not models.hf_snapshot_has(repo, [*files, "missing.yaml"])
+
+
+# ── cross-review, last round ─────────────────────────────────────────────
+
+def test_seamless_without_generation_config_is_not_installed(hub, isolated_home, monkeypatch):
+    """[models.py:509] All shards but no generation_config.json: generate() has no
+    target-language map, so every translation would fail."""
+    import huggingface_hub
+    folder = isolated_home / ".thundertalk" / "models" / SEAMLESS
+    folder.mkdir(parents=True)
+    for name, data in SHARDED.items():
+        if name != "generation_config.json":
+            (folder / name).write_bytes(data)
+    assert not models.is_downloaded(SEAMLESS)                  # a legacy folder like this
+    monkeypatch.setattr(huggingface_hub, "snapshot_download",
+                        lambda **kw: [] if kw.get("dry_run") else kw["local_dir"])   # offline retry
+    with pytest.raises(models.DownloadIncomplete):
+        models.download_model(models.find(SEAMLESS))
+    assert not (folder / models._MARKS / "complete.json").exists() and not models.is_downloaded(SEAMLESS)
+
+
+def test_a_dangling_readme_is_not_recorded_so_the_snapshot_stays_usable(hub):
+    """[models.py:634] The strict check ignored a dangling README but the record listed it,
+    so after a retry the same usable snapshot looked missing again."""
+    repo, snap = _legacy_snapshot(hub.cache, MLX_REPO, SHARDED, commit="c0ffee")
+    (snap / "README.md").symlink_to(repo / "blobs" / "never-downloaded")
+    models._hf_snapshot(MLX_REPO, None, models._MLX_ALLOW, None, None, None)      # the retry
+    record = json.loads((repo / models._MARKS / "complete-c0ffee.json").read_text())
+    assert "README.md" not in record["files"]
+    assert sorted(record["files"]) == sorted(SHARDED)
+    assert models.is_downloaded(MLX)
+    assert models.hf_local_snapshot(MLX_REPO) == snap
+
+
+def test_an_older_record_naming_a_dangling_readme_still_counts(hub):
+    repo, snap = _legacy_snapshot(hub.cache, MLX_REPO, SHARDED, commit="c0ffee")
+    (snap / "README.md").symlink_to(repo / "blobs" / "never-downloaded")
+    (repo / models._MARKS).mkdir()
+    (repo / models._MARKS / "complete-c0ffee.json").write_text(json.dumps({"files": [*SHARDED, "README.md"]}))
+    assert models.is_downloaded(MLX)

@@ -430,8 +430,8 @@ def is_downloaded(model_id: str) -> bool:
         # Already fetched into the HuggingFace cache (e.g. by a Studio run)
         return _hf_cache_has(info.download_url[len("hf://"):])
     d = get_models_dir() / model_id
-    if not d.is_dir():
-        return False
+    if not d.is_dir() and not (info and _is_archive(info) and _restore_moved_aside(d)):
+        return False                                  # (a copy a force-quit left moved aside comes back)
     if info and (info.download_url or "").startswith("hf://") and not local_snapshot_complete(d, model_id):
         return False                                  # a cancelled snapshot keeps its finished shards
     # SeamlessM4T (and other HF snapshot models) use .safetensors weights.
@@ -440,6 +440,10 @@ def is_downloaded(model_id: str) -> bool:
         f.suffix in (".onnx", ".gguf", ".safetensors")
         for f in d.iterdir() if f.is_file()
     )
+
+
+def _is_archive(info: ModelInfo) -> bool:
+    return ".tar.bz2" in (info.download_url or "") or ".tar.gz" in (info.download_url or "")
 
 
 def get_model_path(model_id: str) -> Optional[str]:
@@ -505,9 +509,12 @@ _REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
     # MOSS: AutoTokenizer + WhisperFeatureExtractor
     "mlx-moss": (("config.json",), ("*.safetensors",), ("tokenizer.json", "vocab.json"),
                  ("tokenizer_config.json",), ("preprocessor_config.json",)),
-    # SeamlessM4T: AutoProcessor (sentencepiece tokenizer + feature extractor) + model
-    "seamless-torch": (("config.json",), ("*.safetensors",), ("sentencepiece.bpe.model", "tokenizer.json"),
-                       ("tokenizer_config.json",), ("preprocessor_config.json",)),
+    # SeamlessM4T: AutoProcessor (sentencepiece tokenizer + feature extractor) and the model,
+    # whose generate() reads the target-language map (text_decoder_lang_to_code_id) from
+    # generation_config.json: without it every translation fails.
+    "seamless-torch": (("config.json",), ("generation_config.json",), ("*.safetensors",),
+                       ("sentencepiece.bpe.model", "tokenizer.json"), ("tokenizer_config.json",),
+                       ("preprocessor_config.json",)),
 }
 _BASE_REQUIRED = (("config.json",), ("*.safetensors",))     # any other repo loaded as a model
 
@@ -527,25 +534,32 @@ def _matches(name: str, patterns) -> bool:
     return any(fnmatch(name, p) for p in patterns)
 
 
+def _counts(name: str, allow, ignore, required) -> bool:
+    """Is ``name`` a file the completeness check looks at? What a loader needs always is;
+    otherwise only what our download fetches (``allow``, minus ``ignore``)."""
+    if _matches(name, [p for group in required for p in group]):
+        return True
+    return not ((allow is not None and not _matches(name, allow)) or (ignore and _matches(name, ignore)))
+
+
+def _checked_files(root: Path, allow, ignore, required, skip: tuple) -> list[Path]:
+    files = []
+    for f in root.rglob("*"):
+        rel = f.relative_to(root)
+        if rel.parts and rel.parts[0] in skip:
+            continue
+        if (f.is_symlink() or f.is_file()) and _counts(rel.as_posix(), allow, ignore, required):
+            files.append(rel)
+    return files
+
+
 def _strict_complete(root: Path, allow=None, ignore=None, required=(), skip: tuple = ()) -> bool:
     """Every file we download for ``allow`` (all when None, minus ``ignore``) that the
     snapshot holds is really there: no dangling link, no empty file, every shard a
     ``*.safetensors.index.json`` names, every shard of a numbered set; and each group
     in ``required`` has a file. Files we never download (a README another tool left,
     dangling or not) are not looked at."""
-    needed = [p for group in required for p in group]   # what a loader needs is always something we fetch
-    files = []
-    for f in root.rglob("*"):
-        rel = f.relative_to(root)
-        if rel.parts and rel.parts[0] in skip:
-            continue
-        if not (f.is_symlink() or f.is_file()):
-            continue
-        name = rel.as_posix()
-        if not _matches(name, needed) and \
-                ((allow is not None and not _matches(name, allow)) or (ignore and _matches(name, ignore))):
-            continue
-        files.append(rel)
+    files = _checked_files(root, allow, ignore, required, skip)
     if not files:
         return False
     for rel in files:
@@ -590,6 +604,9 @@ def _finished(base: Path, snap: Path, local: bool, allow=None, ignore=None, requ
         except (OSError, ValueError, KeyError, TypeError):
             files = None
         if files is not None:
+            # Only what the strict check looks at: a record written before that rule may name a
+            # README another tool left, and a dangling one must not make the snapshot look missing.
+            files = [n for n in files if _counts(n, allow, ignore, required)]
             for name in files:
                 try:
                     if (snap / name).stat().st_size == 0:
@@ -602,9 +619,9 @@ def _finished(base: Path, snap: Path, local: bool, allow=None, ignore=None, requ
     return _strict_complete(snap, allow, ignore, required, skip)
 
 
-def _record_files(root: Path, skip: tuple) -> list[str]:
-    return sorted(f.relative_to(root).as_posix() for f in root.rglob("*")
-                  if (f.is_symlink() or f.is_file()) and not (set(f.relative_to(root).parts[:1]) & set(skip)))
+def _record_files(root: Path, allow, ignore, required, skip: tuple) -> list[str]:
+    """What a completion record lists: exactly the files the strict check looks at."""
+    return sorted(rel.as_posix() for rel in _checked_files(root, allow, ignore, required, skip))
 
 
 def _begin_download(base: Path, local: bool) -> None:
@@ -631,7 +648,7 @@ def _finish_download(base: Path, snap: Optional[Path], local: bool, allow, ignor
         marks.mkdir(parents=True, exist_ok=True)
         name = "complete.json" if local else f"complete-{snap.name}.json"
         tmp = marks / (name + ".tmp")
-        tmp.write_text(json.dumps({"files": _record_files(snap, skip)}))
+        tmp.write_text(json.dumps({"files": _record_files(snap, allow, ignore, required, skip)}))
         os.replace(tmp, marks / name)
     except OSError:
         pass                                          # unwritable: the strict check decides on each look
@@ -1347,20 +1364,73 @@ def _extract_archive(archive: Path, dest: Path, progress_cb, cancel, lo: int = 8
         progress_cb(hi, "Extracting…")
 
 
+def _archive_complete(folder: Path) -> bool:
+    """An unpacked archive model is there (what is_downloaded checks for these models)."""
+    try:
+        return folder.is_dir() and any(f.suffix in (".onnx", ".gguf", ".safetensors")
+                                       for f in folder.iterdir() if f.is_file())
+    except OSError:
+        return False
+
+
+@contextmanager
+def _install_lock(target: Path, blocking: bool = True):
+    """Serialise the swap into ``target`` across processes (the app and the CLI). Yields
+    False when ``blocking`` is off and another process holds it."""
+    try:
+        import fcntl
+    except ImportError:                               # no flock (Windows): the renames still refuse a clobber
+        yield True
+        return
+    locks = target.parent / ".locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    with open(locks / f"{target.name}.install", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _restore_moved_aside(target: Path, complete=_archive_complete) -> bool:
+    """A force-quit between moving ``target`` aside and moving the new copy in leaves no
+    ``target``, only ``.replaced-<name>-*``. Put back an aside copy that is complete. Never
+    while another process is in its swap (it holds the lock and will finish it)."""
+    if target.exists() or target.is_symlink():
+        return False
+    asides = [a for a in target.parent.glob(f".replaced-{target.name}-*") if a.is_dir()]
+    if not asides:
+        return False
+    with _install_lock(target, blocking=False) as got:
+        if not got or target.exists() or target.is_symlink():
+            return False
+        for aside in sorted(asides, key=lambda a: a.stat().st_mtime, reverse=True):
+            if complete(aside):
+                os.rename(aside, target)
+                return True
+    return False
+
+
 def _install_archive(archive: Path, target: Path, progress_cb, cancel, unpacked_bytes: int = 0,
-                     installed=None) -> None:
+                     complete=None) -> None:
     """Extract ``archive`` into a hidden staging folder next to ``target``, then move
     it into place. On cancel or failure the staging folder goes; nothing half-extracted
     is ever at ``target``, so is_downloaded() can't see it.
 
-    ``installed(target)`` says whether ``target`` is a complete install. One that became
-    complete meanwhile (the CLI fetched the same model) is kept and ours dropped; only an
-    incomplete leftover is replaced, and it is moved aside rather than deleted until ours
-    is in place, so a cancel or failure while swapping puts back what was there."""
+    The swap runs under a per-model lock the CLI takes too, so the "already installed?"
+    check and the renames can't interleave with another install. A complete ``target``
+    (the CLI fetched the same model meanwhile) is kept and ours dropped; only an incomplete
+    leftover is replaced, moved aside rather than deleted until ours is in place, so a
+    cancel or failure while swapping puts back what was there. A force-quit mid-swap is
+    repaired by is_downloaded() (_restore_moved_aside)."""
     import shutil
     import tempfile
     import uuid
-    installed = installed or (lambda _p: False)
+    complete = complete or _archive_complete
     if progress_cb:
         progress_cb(88, "Extracting…")
     stage = Path(tempfile.mkdtemp(prefix=f".extract-{target.name}-", dir=target.parent))
@@ -1371,34 +1441,51 @@ def _install_archive(archive: Path, target: Path, progress_cb, cancel, unpacked_
         entries = [e for e in stage.iterdir() if not e.name.startswith("._")]
         # sherpa-onnx archives hold one top folder; take it, otherwise the files themselves.
         source = entries[0] if len(entries) == 1 and entries[0].is_dir() else stage
-        if installed(target):
-            return                                    # someone else finished it: theirs stays
-        if target.exists() or target.is_symlink():
-            aside = target.parent / f".replaced-{target.name}-{uuid.uuid4().hex[:8]}"
-            os.rename(target, aside)                  # a leftover of a failed attempt, out of the way
-        try:
-            # Atomic, and it refuses a non-empty folder: a complete copy that appeared
-            # since the check above is never overwritten.
-            os.rename(source, target)
-        except OSError:
-            if aside is not None and not (target.exists() or target.is_symlink()):
-                os.rename(aside, target)
-                aside = None
-            if installed(target):
-                return
-            raise
-        if cancel is not None and cancel.is_set():    # clicked while the folder moved: undo it
-            trash = target.parent / f".rollback-{target.name}-{uuid.uuid4().hex[:8]}"
-            os.rename(target, trash)
-            if aside is not None:
-                os.rename(aside, target)
-                aside = None
-            shutil.rmtree(trash, ignore_errors=True)
-            raise DownloadCancelled()
+        with _install_lock(target):
+            _restore_moved_aside_locked(target, complete)
+            if complete(target):
+                return                                # someone else finished it: theirs stays
+            if target.exists() or target.is_symlink():
+                aside = target.parent / f".replaced-{target.name}-{uuid.uuid4().hex[:8]}"
+                os.rename(target, aside)              # a leftover of a failed attempt, out of the way
+                if complete(aside):                   # it became complete just now (a process without
+                    os.rename(aside, target)          # the lock, e.g. an older ThunderTalk): put it back
+                    aside = None
+                    return
+            try:
+                # Atomic, and it refuses a non-empty folder: a complete copy that appeared
+                # since the check above is never overwritten.
+                os.rename(source, target)
+            except OSError:
+                if aside is not None and not (target.exists() or target.is_symlink()):
+                    os.rename(aside, target)
+                    aside = None
+                if complete(target):
+                    return
+                raise
+            if cancel is not None and cancel.is_set():  # clicked while the folder moved: undo it
+                trash = target.parent / f".rollback-{target.name}-{uuid.uuid4().hex[:8]}"
+                os.rename(target, trash)
+                if aside is not None:
+                    os.rename(aside, target)
+                    aside = None
+                shutil.rmtree(trash, ignore_errors=True)
+                raise DownloadCancelled()
     finally:
         shutil.rmtree(stage, ignore_errors=True)
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)  # ours is in place: the leftover can go
+
+
+def _restore_moved_aside_locked(target: Path, complete) -> None:
+    """Inside the swap lock: an earlier, force-quit swap's complete copy comes back first."""
+    if target.exists() or target.is_symlink():
+        return
+    for aside in sorted((a for a in target.parent.glob(f".replaced-{target.name}-*") if a.is_dir()),
+                        key=lambda a: a.stat().st_mtime, reverse=True):
+        if complete(aside):
+            os.rename(aside, target)
+            return
 
 
 def download_model(
@@ -1484,8 +1571,7 @@ def download_model(
         _curl_download(url, tmp, progress_cb, cancel, 5, 82)
 
         try:
-            _install_archive(tmp, target, progress_cb, cancel, unpacked_bytes=info.unpacked_mb * 1_000_000,
-                             installed=lambda _t: is_downloaded(info.id))
+            _install_archive(tmp, target, progress_cb, cancel, unpacked_bytes=info.unpacked_mb * 1_000_000)
         finally:
             tmp.unlink(missing_ok=True)
 
