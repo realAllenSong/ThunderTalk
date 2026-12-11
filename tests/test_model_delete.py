@@ -30,6 +30,8 @@ def _hf_model(cache, repo_id: str, commit: str, weights: bytes, xet: str):
     config = repo / "blobs" / "config-etag"
     config.write_bytes(b"{}")
     (snap / "config.json").symlink_to(config)
+    for name in ("vocab.json", "merges.txt", "tokenizer_config.json"):   # what the loader also opens
+        (snap / name).symlink_to(config)
     blob = repo / "blobs" / "weights-etag"
     blob.write_bytes(weights)
     assert _shared_blobs.publish_blob_to_shared_store(
@@ -291,7 +293,8 @@ def test_a_model_being_updated_cannot_be_deleted(cache, monkeypatch):
         blob = repo / "blobs" / "new"
         blob.write_bytes(b"new")
         (snap / "model.safetensors").symlink_to(blob)
-        (snap / "config.json").symlink_to(repo / "blobs" / "config-etag")
+        for name in ("config.json", "vocab.json", "merges.txt", "tokenizer_config.json"):
+            (snap / name).symlink_to(repo / "blobs" / "config-etag")
         (repo / "refs" / "v2").write_text("bbb")
 
     monkeypatch.setattr(models, "_hf_snapshot", fake_download)

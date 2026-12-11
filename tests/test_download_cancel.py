@@ -94,13 +94,23 @@ def test_cancel_stops_tar_midway_and_removes_the_partial_folder(home, tmp_path, 
 
 
 def test_a_tar_that_ignores_terminate_is_killed(home, tmp_path, monkeypatch):
-    _slow_tar(tmp_path, monkeypatch, "trap '' TERM\nwhile :; do sleep 0.05; done\n")
+    _slow_tar(tmp_path, monkeypatch, "trap '' TERM\n: > \"$dest/.ignoring-term\"\nwhile :; do sleep 0.05; done\n")
     stop = threading.Event()
-    threading.Timer(0.3, stop.set).start()
-    t0 = time.monotonic()
+    clicked = []
+
+    def click_once_tar_ignores_term():
+        # Not a fixed delay: on a loaded Mac sh may not have set its trap yet, and the
+        # first terminate would then simply work.
+        deadline = time.monotonic() + 20
+        while not list(home.glob(".extract-*/.ignoring-term")) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        clicked.append(time.monotonic())
+        stop.set()
+
+    threading.Thread(target=click_once_tar_ignores_term, daemon=True).start()
     with pytest.raises(models.DownloadCancelled):
         models.download_model(models.find(MID), cancel=stop)
-    assert 2 <= time.monotonic() - t0 < 5              # 2 s grace, then kill
+    assert 2 <= time.monotonic() - clicked[0] < 5      # 2 s grace after the click, then kill
     assert _left_behind(home) == []
 
 
@@ -118,16 +128,16 @@ def test_extract_progress_follows_the_unpacked_size(home, tmp_path, monkeypatch)
 
 def test_cancel_during_the_move_into_place_rolls_it_back(home, monkeypatch):
     """The rename can't be interrupted: it finishes, then the click is honoured and undone."""
-    from pathlib import Path
+    import os
     stop = threading.Event()
-    real_rename = Path.rename
+    real_rename = os.rename
 
-    def rename(self, target):
-        out = real_rename(self, target)
-        stop.set()                                     # the click lands while the folder moves
-        return out
+    def rename(src, dst):
+        real_rename(src, dst)
+        if os.path.basename(dst) == MID:
+            stop.set()                                 # the click lands while the folder moves
 
-    monkeypatch.setattr(Path, "rename", rename)
+    monkeypatch.setattr(models.os, "rename", rename)
     with pytest.raises(models.DownloadCancelled):
         models.download_model(models.find(MID), cancel=stop)
     assert not models.is_downloaded(MID) and _left_behind(home) == []
@@ -240,3 +250,60 @@ def test_the_card_returns_to_download_when_cancelled_while_extracting(qapp, home
     assert not models.is_downloaded(MID) and _left_behind(home) == []
     page.wait_background()
     page.deleteLater()
+
+
+# ── cross-review: the CLI installing the same model meanwhile ───────────
+
+def test_a_copy_the_cli_finished_while_the_app_was_staging_is_kept(home, monkeypatch):
+    """[Medium] The app must not delete or replace a model folder that became complete
+    through another process after its staging began."""
+    real = models._extract_archive
+
+    def extract(archive, dest, *a, **kw):
+        real(archive, dest, *a, **kw)
+        cli = home / MID                               # the CLI's own staging finished and moved in
+        cli.mkdir()
+        (cli / "model.int8.onnx").write_bytes(b"from the cli")
+
+    monkeypatch.setattr(models, "_extract_archive", extract)
+    models.download_model(models.find(MID))
+    assert (home / MID / "model.int8.onnx").read_bytes() == b"from the cli"
+    assert models.is_downloaded(MID) and _left_behind(home) == [MID]
+
+
+def test_the_cli_winning_the_race_at_the_rename_is_kept(home, monkeypatch):
+    """The check passed, then the CLI moved its copy in just before the app's rename."""
+    import os
+    real_rename = os.rename
+
+    def rename(src, dst):
+        if os.path.basename(dst) == MID and not (home / MID).exists():
+            (home / MID).mkdir()
+            (home / MID / "model.int8.onnx").write_bytes(b"from the cli")
+        real_rename(src, dst)
+
+    monkeypatch.setattr(models.os, "rename", rename)
+    models.download_model(models.find(MID))
+    assert (home / MID / "model.int8.onnx").read_bytes() == b"from the cli"
+    assert _left_behind(home) == [MID]
+
+
+def test_cancel_during_the_swap_puts_the_previous_folder_back(home, monkeypatch):
+    """A leftover (incomplete) folder is moved aside, not deleted, until the new one is in place:
+    a cancel during the swap restores it, and nothing else is left behind."""
+    import os
+    (home / MID).mkdir()
+    (home / MID / "notes.txt").write_text("what was there before")
+    stop = threading.Event()
+    real_rename = os.rename
+
+    def rename(src, dst):
+        real_rename(src, dst)
+        if os.path.basename(dst) == MID and ".replaced-" not in os.path.basename(src):
+            stop.set()                                 # the click lands as the new folder moves in
+
+    monkeypatch.setattr(models.os, "rename", rename)
+    with pytest.raises(models.DownloadCancelled):
+        models.download_model(models.find(MID), cancel=stop)
+    assert (home / MID / "notes.txt").read_text() == "what was there before"
+    assert not models.is_downloaded(MID) and _left_behind(home) == [MID]

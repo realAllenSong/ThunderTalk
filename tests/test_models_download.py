@@ -98,6 +98,8 @@ def _fake_hf_snapshot(root: Path, repo: str, *, config: bool, weights: bool) -> 
     blob.write_bytes(b"w")
     if config:
         (snap / "config.json").write_text("{}")
+        for name in ("vocab.json", "merges.txt", "tokenizer_config.json"):   # the loader opens these too
+            (snap / name).write_text("{}")
     if weights:
         (snap / "model.safetensors").symlink_to(blob)
 

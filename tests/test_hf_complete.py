@@ -15,10 +15,16 @@ SHARDED = {
         "w1": "model-00001-of-00002.safetensors", "w2": "model-00002-of-00002.safetensors"}}).encode(),
     "model-00001-of-00002.safetensors": b"1" * 300,
     "model-00002-of-00002.safetensors": b"2" * 300,
-    "tokenizer.json": b"{}",
+    # What the loaders open besides config and weights (Qwen: BPE files; SeamlessM4T: sentencepiece).
+    "vocab.json": b'{"a": 0}',
+    "merges.txt": b"a b",
+    "tokenizer_config.json": b"{}",
+    "preprocessor_config.json": b"{}",
+    "sentencepiece.bpe.model": b"spm",
 }
 ORDER = ["config.json", "model.safetensors.index.json", "model-00001-of-00002.safetensors",
-         "model-00002-of-00002.safetensors", "tokenizer.json"]
+         "model-00002-of-00002.safetensors", "vocab.json", "merges.txt", "tokenizer_config.json",
+         "preprocessor_config.json", "sentencepiece.bpe.model"]
 
 
 @pytest.fixture
@@ -102,9 +108,8 @@ def test_cancelled_with_one_full_shard_is_not_downloaded(hub):
     assert models.has_files(MLX)                        # so it can still be deleted
 
 
-def test_cancelled_between_whole_files_is_not_downloaded(hub):
-    """Every file present is whole and the index is satisfied, but the tokenizer never came:
-    only the download record can tell."""
+def test_cancelled_before_the_tokenizer_arrived_is_not_downloaded(hub):
+    """Every file present is whole and the index is satisfied, but the tokenizer never came."""
     hub.stop_after = 4
     with pytest.raises(models.DownloadCancelled):
         models.download_model(models.find(MLX))
@@ -127,13 +132,13 @@ def test_resume_after_cancel_completes(hub):
     hub.stop_after = None
     models.download_model(models.find(MLX))             # the next Download continues
     assert hub.calls == 2
-    assert hub.written[len(first):] == ["model-00002-of-00002.safetensors", "tokenizer.json"]
+    assert hub.written[len(first):] == ORDER[3:]       # only what was missing
     assert models.is_downloaded(MLX)
 
 
 def test_a_file_lost_after_completion_makes_it_incomplete(hub):
     models.download_model(models.find(MLX))
-    blob = models._hf_repo_dir(MLX_REPO) / "blobs" / "tokenizer.json"
+    blob = models._hf_repo_dir(MLX_REPO) / "blobs" / "vocab.json"
     blob.unlink()
     assert not models.is_downloaded(MLX)
 
@@ -158,15 +163,16 @@ def test_legacy_snapshot_missing_a_numbered_shard_without_an_index_is_not_downlo
 
 def test_legacy_dangling_or_empty_files_are_not_downloaded(hub):
     repo, snap = _legacy_snapshot(hub.cache, MLX_REPO, SHARDED)
-    (repo / "blobs" / "0ld-tokenizer.json").write_bytes(b"")
+    (repo / "blobs" / "0ld-merges.txt").write_bytes(b"")
     assert not models.is_downloaded(MLX)
-    (repo / "blobs" / "0ld-tokenizer.json").unlink()
+    (repo / "blobs" / "0ld-merges.txt").unlink()
     assert not models.is_downloaded(MLX)
 
 
 def test_shards_counted_from_zero_are_complete(hub):
     """MOSS ships model-00000-of-00001.safetensors."""
-    files = {"config.json": b"{}", "model-00000-of-00001.safetensors": b"w" * 10,
+    files = {**{k: SHARDED[k] for k in ("vocab.json", "merges.txt", "tokenizer_config.json")},
+             "config.json": b"{}", "model-00000-of-00001.safetensors": b"w" * 10,
              "model.safetensors.index.json": json.dumps({"weight_map": {"w": "model-00000-of-00001.safetensors"}}).encode()}
     _legacy_snapshot(hub.cache, MLX_REPO, files)
     assert models.is_downloaded(MLX)
@@ -254,3 +260,83 @@ def test_the_page_offers_delete_for_a_partial_download(qapp, hub, monkeypatch):
     assert not row._del_btn.isHidden() and row._del_btn.isEnabled()
     page.wait_background()
     page.deleteLater()
+
+
+# ── cross-review findings ────────────────────────────────────────────────
+
+def test_a_retry_during_a_hub_outage_is_not_recorded_as_complete(hub, isolated_home, monkeypatch):
+    """[High] Offline, snapshot_download hands back the partial local folder. That must not be
+    recorded as complete, or the next retry skips the download."""
+    import huggingface_hub
+    folder = isolated_home / ".thundertalk" / "models" / SEAMLESS
+    hub.stop_after = 3                                  # shard 1 of 2 arrived, then Cancel
+    with pytest.raises(models.DownloadCancelled):
+        models.download_model(models.find(SEAMLESS))
+    monkeypatch.setattr(huggingface_hub, "snapshot_download",
+                        lambda **kw: [] if kw.get("dry_run") else kw["local_dir"])   # the Hub is down
+    with pytest.raises(models.DownloadIncomplete):
+        models.download_model(models.find(SEAMLESS))
+    assert not (folder / models._MARKS / "complete.json").exists()
+    assert not models.is_downloaded(SEAMLESS)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", hub)               # back online
+    hub.stop_after = None
+    models.download_model(models.find(SEAMLESS))
+    assert hub.calls == 2 and models.is_downloaded(SEAMLESS)
+
+
+def test_a_download_interrupted_before_its_record_is_written_still_counts(hub):
+    """[High] Force-quit after the last file landed, before the record: an old pending mark
+    (as an earlier build left it) must not hide a model that passes the strict check."""
+    _repo, snap = _legacy_snapshot(hub.cache, MLX_REPO, SHARDED, commit="c0ffee")
+    marks = _repo / models._MARKS
+    marks.mkdir()
+    (marks / "pending-0123456789ab").write_text("4242")
+    assert models.is_downloaded(MLX)
+    assert models.hf_local_snapshot(MLX_REPO) == snap   # what dictation loads at startup
+
+
+def test_a_dangling_readme_we_never_download_does_not_hide_a_legacy_snapshot(hub):
+    """[Medium] The app's download excludes README files, so a retry can't repair the link:
+    it must not count against the snapshot."""
+    repo, snap = _legacy_snapshot(hub.cache, MLX_REPO, SHARDED)
+    (snap / "README.md").symlink_to(repo / "blobs" / "never-downloaded")
+    (snap / "LICENSE").symlink_to(repo / "blobs" / "gone-too")
+    assert models.is_downloaded(MLX)
+    assert models.hf_local_snapshot(MLX_REPO) == snap
+    (repo / "blobs" / "0ld-model-00002-of-00002.safetensors").unlink()            # but a file we fetch, dangling:
+    assert not models.is_downloaded(MLX)
+
+
+@pytest.mark.parametrize("missing", ["vocab.json", "merges.txt", "tokenizer_config.json"])
+def test_a_legacy_snapshot_without_its_tokenizer_files_is_not_downloaded(hub, missing):
+    """[Medium] Config and weights alone passed; startup chose the snapshot and the tokenizer failed."""
+    files = {k: v for k, v in SHARDED.items() if k != missing}
+    _legacy_snapshot(hub.cache, MLX_REPO, files)
+    assert not models.is_downloaded(MLX)
+    assert models.hf_local_snapshot(MLX_REPO) is None
+    assert not models._hf_cache_has(MLX_REPO)
+
+
+def test_a_local_folder_needs_what_its_loader_opens(hub, isolated_home):
+    folder = isolated_home / ".thundertalk" / "models" / SEAMLESS
+    folder.mkdir(parents=True)
+    for name, data in SHARDED.items():
+        if name != "preprocessor_config.json":          # AutoProcessor needs it
+            (folder / name).write_bytes(data)
+    assert not models.is_downloaded(SEAMLESS)
+    (folder / "preprocessor_config.json").write_bytes(b"{}")
+    assert models.is_downloaded(SEAMLESS)
+
+
+def test_a_voice_engine_repo_counts_the_files_it_names_outside_the_mlx_patterns(hub):
+    """IndexTTS needs config.yaml and a .tiktoken file: required, so never filtered out."""
+    files = {"config.yaml": b"a: 1", "gpt.safetensors": b"w" * 5, "vocab.tiktoken": b"t",
+             "w2v-bert/config.json": b"{}"}
+    repo = "someone/voice"
+    _legacy_snapshot(hub.cache, repo, {k: v for k, v in files.items() if "/" not in k})
+    snap = models._hf_repo_dir(repo) / "snapshots" / "0ld"
+    (snap / "w2v-bert").mkdir()
+    (models._hf_repo_dir(repo) / "blobs" / "w2v").write_bytes(b"{}")
+    (snap / "w2v-bert" / "config.json").symlink_to(models._hf_repo_dir(repo) / "blobs" / "w2v")
+    assert models.hf_snapshot_has(repo, list(files))
+    assert not models.hf_snapshot_has(repo, [*files, "missing.yaml"])

@@ -7,6 +7,7 @@ import pytest
 from thundertalk.core import models
 
 REPO = "Oulasong/ThunderTalk-ASR-0.6B"
+TOKENIZER = ("vocab.json", "merges.txt", "tokenizer_config.json")
 
 
 @pytest.fixture
@@ -26,6 +27,8 @@ def _snapshot(repo, commit: str, ref: str | None = None, weights: bytes = b"w", 
         blob = repo / "blobs" / f"{commit}-{name}" if name != "config.json" else repo / "blobs" / "config"
         blob.write_bytes(data)
         (snap / name).symlink_to(blob)
+    for name in TOKENIZER:                            # what the loader also opens; shares the config blob
+        (snap / name).symlink_to(repo / "blobs" / "config")
     if ref:
         (repo / "refs").mkdir(exist_ok=True)
         (repo / "refs" / ref).write_text(commit)

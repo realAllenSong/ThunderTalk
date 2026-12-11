@@ -145,6 +145,10 @@ EXTRA: dict[str, dict[str, str]] = {
     "models.extracting": {"en": "Extracting…", "zh": "正在解压…"},
     "models.downloaded": {"en": "{name} downloaded", "zh": "{name} 下载完成"},
     "models.download_failed": {"en": "Download failed: {err}", "zh": "下载失败：{err}"},
+    "models.download_incomplete": {
+        "en": "the download didn't finish. Check your connection and try again; what arrived is kept.",
+        "zh": "下载没有完成。请检查网络后重试，已下载的部分会保留。",
+    },
     "models.dismiss": {"en": "Dismiss", "zh": "关闭"},
     "models.big_download_title": {"en": "Large download", "zh": "较大的下载"},
     "models.big_download_body": {

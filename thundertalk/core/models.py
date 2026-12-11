@@ -425,14 +425,14 @@ def is_downloaded(model_id: str) -> bool:
         return bool(info.download_url) and _hf_cache_has(info.download_url[len("hf://"):])
     if info and info.backend == "mlx-moss":
         d = get_models_dir() / model_id
-        if d.is_dir() and any(f.suffix == ".safetensors" for f in d.iterdir()) and local_snapshot_complete(d):
+        if d.is_dir() and local_snapshot_complete(d, model_id):
             return True
         # Already fetched into the HuggingFace cache (e.g. by a Studio run)
-        return _hf_cache_has(info.download_url[len("hf://"):], need_config=False)
+        return _hf_cache_has(info.download_url[len("hf://"):])
     d = get_models_dir() / model_id
     if not d.is_dir():
         return False
-    if info and (info.download_url or "").startswith("hf://") and not local_snapshot_complete(d):
+    if info and (info.download_url or "").startswith("hf://") and not local_snapshot_complete(d, model_id):
         return False                                  # a cancelled snapshot keeps its finished shards
     # SeamlessM4T (and other HF snapshot models) use .safetensors weights.
     # ASR models (sherpa-onnx) use .onnx; some llama-cpp-style models use .gguf.
@@ -486,35 +486,78 @@ def _hf_repo_dir(repo_id: str) -> Path:
 # ── "downloaded" means complete ─────────────────────────────────────────
 # A Hugging Face download that was cancelled keeps its finished files so the next
 # one resumes, and a model of several shards could look present once one shard
-# had arrived. _hf_snapshot() now records every download it starts (``pending-*``)
-# and, once the whole snapshot is there, the files it holds (``complete-<commit>.json``
-# in the cache repo, ``complete.json`` in a local folder). Snapshots from older
-# versions, which have no record, pass a strict check instead, so nobody re-downloads.
+# had arrived. A snapshot now counts only when the files its loader needs are there
+# and nothing we download is missing, dangling or empty (the strict check). After a
+# download whose result passes that check, _hf_snapshot() records the files it holds
+# (``complete-<commit>.json`` in the cache repo, ``complete.json`` in a local folder)
+# so a file lost later is noticed. No other mark exists: an interrupted download can't
+# leave anything that hides a model which is really there.
 
 _MARKS = ".thundertalk-download"
 _SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.safetensors$")
 
+# What each loader opens (any one name of a tuple will do). Checked by the strict check
+# and by a recorded download alike: config and weights alone looked complete to
+# startup, and then the tokenizer failed to load.
+_REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
+    # mlx_qwen3_asr: config, weights, a byte-level BPE (vocab + merges) and its special tokens
+    "mlx": (("config.json",), ("*.safetensors",), ("vocab.json",), ("merges.txt",), ("tokenizer_config.json",)),
+    # MOSS: AutoTokenizer + WhisperFeatureExtractor
+    "mlx-moss": (("config.json",), ("*.safetensors",), ("tokenizer.json", "vocab.json"),
+                 ("tokenizer_config.json",), ("preprocessor_config.json",)),
+    # SeamlessM4T: AutoProcessor (sentencepiece tokenizer + feature extractor) + model
+    "seamless-torch": (("config.json",), ("*.safetensors",), ("sentencepiece.bpe.model", "tokenizer.json"),
+                       ("tokenizer_config.json",), ("preprocessor_config.json",)),
+}
+_BASE_REQUIRED = (("config.json",), ("*.safetensors",))     # any other repo loaded as a model
 
-def _strict_complete(root: Path, skip: tuple = ()) -> bool:
-    """Everything a snapshot holds is really there: no dangling link, no empty file,
-    every shard a ``*.safetensors.index.json`` names, every shard of a numbered set."""
+
+def _needs(repo_id: str) -> tuple[Optional[list], tuple]:
+    """What we download of ``repo_id`` (allow patterns, None = everything) and what its
+    loader needs, from the catalog; voice-engine repos name their own files."""
+    info = next((m for m in BUILTIN_MODELS if m.download_url == "hf://" + repo_id), None)
+    if info is None:
+        return list(_MLX_ALLOW), ()
+    allow = list(info.hf_allow) or (list(_MLX_ALLOW) if info.backend == "mlx" else None)
+    return allow, _REQUIRED.get(info.backend, _BASE_REQUIRED)
+
+
+def _matches(name: str, patterns) -> bool:
+    from fnmatch import fnmatch
+    return any(fnmatch(name, p) for p in patterns)
+
+
+def _strict_complete(root: Path, allow=None, ignore=None, required=(), skip: tuple = ()) -> bool:
+    """Every file we download for ``allow`` (all when None, minus ``ignore``) that the
+    snapshot holds is really there: no dangling link, no empty file, every shard a
+    ``*.safetensors.index.json`` names, every shard of a numbered set; and each group
+    in ``required`` has a file. Files we never download (a README another tool left,
+    dangling or not) are not looked at."""
+    needed = [p for group in required for p in group]   # what a loader needs is always something we fetch
     files = []
     for f in root.rglob("*"):
         rel = f.relative_to(root)
         if rel.parts and rel.parts[0] in skip:
             continue
-        if f.is_symlink() or f.is_file():
-            files.append(rel)
+        if not (f.is_symlink() or f.is_file()):
+            continue
+        name = rel.as_posix()
+        if not _matches(name, needed) and \
+                ((allow is not None and not _matches(name, allow)) or (ignore and _matches(name, ignore))):
+            continue
+        files.append(rel)
     if not files:
         return False
     for rel in files:
-        f = root / rel
         try:
-            if f.stat().st_size == 0:                  # follows the link: dangling raises
+            if (root / rel).stat().st_size == 0:     # follows the link: dangling raises
                 return False
         except OSError:
             return False
     names = {rel.as_posix() for rel in files}
+    for group in required:
+        if not any(_matches(n, group) for n in names):
+            return False
     for rel in files:
         if rel.name.endswith(".safetensors.index.json"):
             try:
@@ -536,26 +579,27 @@ def _strict_complete(root: Path, skip: tuple = ()) -> bool:
     return True
 
 
-def _finished(base: Path, snap: Path, local: bool) -> bool:
+def _finished(base: Path, snap: Path, local: bool, allow=None, ignore=None, required=()) -> bool:
     """Has ``snap`` (a cache snapshot of the repo at ``base``, or the local folder
     ``base`` itself) been downloaded completely?"""
-    marks = base / _MARKS
-    complete = marks / ("complete.json" if local else f"complete-{snap.name}.json")
-    if complete.is_file():
+    skip = (".cache", _MARKS) if local else ()
+    record = base / _MARKS / ("complete.json" if local else f"complete-{snap.name}.json")
+    if record.is_file():
         try:
-            files = json.loads(complete.read_text(encoding="utf-8"))["files"]
+            files = json.loads(record.read_text(encoding="utf-8"))["files"]
         except (OSError, ValueError, KeyError, TypeError):
-            return False
-        for name in files:
-            try:
-                if (snap / name).stat().st_size == 0:
-                    return False
-            except OSError:
-                return False
-        return True
-    if marks.is_dir() and any(marks.glob("pending-*")):
-        return False                                  # a download of it started and didn't finish
-    return _strict_complete(snap, skip=(".cache", _MARKS) if local else ())
+            files = None
+        if files is not None:
+            for name in files:
+                try:
+                    if (snap / name).stat().st_size == 0:
+                        return False
+                except OSError:
+                    return False                     # recorded, then lost
+            return all(any(_matches(n, g) for n in files) for g in required) \
+                or _strict_complete(snap, allow, ignore, required, skip)
+    # No record (an older version, a crash before it was written): look at the files.
+    return _strict_complete(snap, allow, ignore, required, skip)
 
 
 def _record_files(root: Path, skip: tuple) -> list[str]:
@@ -563,39 +607,34 @@ def _record_files(root: Path, skip: tuple) -> list[str]:
                   if (f.is_symlink() or f.is_file()) and not (set(f.relative_to(root).parts[:1]) & set(skip)))
 
 
-def _begin_download(base: Path, local: bool) -> Path:
-    """Before a download starts: adopt complete snapshots from older versions (so the
-    pending mark below doesn't hide them), then mark this download pending."""
-    import uuid
-    marks = base / _MARKS
-    marks.mkdir(parents=True, exist_ok=True)
+def _begin_download(base: Path, local: bool) -> None:
+    """A local folder is being filled again: its old record no longer describes it."""
     if local:
-        (marks / "complete.json").unlink(missing_ok=True)
-    else:
-        snaps = base / "snapshots"
-        for snap in (snaps.iterdir() if snaps.is_dir() else ()):
-            mark = marks / f"complete-{snap.name}.json"
-            if snap.is_dir() and not mark.is_file() and not any(marks.glob("pending-*")) \
-                    and _strict_complete(snap):
-                mark.write_text(json.dumps({"files": _record_files(snap, ()), "adopted": True}))
-    pending = marks / f"pending-{uuid.uuid4().hex[:12]}"
-    pending.write_text(str(os.getpid()))
-    return pending
+        (base / _MARKS / "complete.json").unlink(missing_ok=True)
 
 
-def _finish_download(base: Path, snap: Path, local: bool, pending: Path) -> None:
-    """The whole snapshot arrived: record what it holds, then drop the pending mark."""
+class DownloadIncomplete(RuntimeError):
+    """snapshot_download returned, but what is on disk isn't the whole model (e.g. the Hub
+    was unreachable and it handed back the partial local copy)."""
+
+
+def _finish_download(base: Path, snap: Optional[Path], local: bool, allow, ignore, required) -> None:
+    """Record the files of a snapshot that passed the strict check; refuse one that didn't."""
+    skip = (".cache", _MARKS) if local else ()
+    if snap is None or not snap.is_dir():
+        return                                        # nothing to record: the strict check decides
+    if not _strict_complete(snap, allow, ignore, required, skip):
+        from thundertalk.core.i18n import t
+        raise DownloadIncomplete(t("models.download_incomplete"))
     marks = base / _MARKS
     try:
-        if snap is None or not snap.is_dir():
-            return                                    # nothing to record: the strict check decides
+        marks.mkdir(parents=True, exist_ok=True)
         name = "complete.json" if local else f"complete-{snap.name}.json"
-        files = _record_files(snap, (".cache", _MARKS) if local else ())
         tmp = marks / (name + ".tmp")
-        tmp.write_text(json.dumps({"files": files}))
+        tmp.write_text(json.dumps({"files": _record_files(snap, skip)}))
         os.replace(tmp, marks / name)
-    finally:
-        pending.unlink(missing_ok=True)               # unwritable: the strict check decides instead
+    except OSError:
+        pass                                          # unwritable: the strict check decides on each look
 
 
 def _forget_marks(repo: Path, commits) -> None:
@@ -603,32 +642,44 @@ def _forget_marks(repo: Path, commits) -> None:
         (repo / _MARKS / f"complete-{c}.json").unlink(missing_ok=True)
 
 
-def local_snapshot_complete(folder: Path) -> bool:
+_LOCAL_IGNORE = ["*.bin", "*.h5", "*.msgpack", "*.ot", "*.gguf"]   # what download_model skips without hf_allow
+
+
+def _local_needs(model_id: str) -> tuple:
+    info = find(model_id)
+    if info is None:
+        return None, None, ()
+    allow = list(info.hf_allow) or None
+    return allow, (None if allow else _LOCAL_IGNORE), _REQUIRED.get(info.backend, _BASE_REQUIRED)
+
+
+def local_snapshot_complete(folder: Path, model_id: Optional[str] = None) -> bool:
     """A model folder filled by snapshot_download(local_dir=...) is complete."""
-    return folder.is_dir() and _finished(folder, folder, local=True)
+    allow, ignore, required = _local_needs(model_id or folder.name)
+    return folder.is_dir() and _finished(folder, folder, True, allow, ignore, required)
 
 
-def _snapshot_finished(snap: Path) -> bool:
-    return snap.is_dir() and _finished(snap.parent.parent, snap, local=False)
+def _snapshot_finished(snap: Path, required=None) -> bool:
+    if not snap.is_dir():
+        return False
+    repo = snap.parent.parent
+    repo_id = repo.name[len("models--"):].replace("--", "/") if repo.name.startswith("models--") else ""
+    allow, needed = _needs(repo_id)
+    return _finished(repo, snap, False, allow, None, needed if required is None else required)
 
 
 def _snapshot_complete(snap: Path) -> bool:
-    # Snapshot entries are symlinks into blobs/. glob() happily returns
-    # dangling links, but .exists() follows them — so a half-written
-    # weight file is (correctly) treated as "not downloaded".
-    return ((snap / "config.json").exists() and any(f.exists() for f in snap.glob("*.safetensors"))
-            and _snapshot_finished(snap))
+    """A cached snapshot that loads as a model: complete, with config and weights."""
+    repo = snap.parent.parent
+    repo_id = repo.name[len("models--"):].replace("--", "/") if repo.name.startswith("models--") else ""
+    _allow, needed = _needs(repo_id)
+    return _snapshot_finished(snap, needed or _BASE_REQUIRED)
 
 
-def _hf_cache_has(repo_id: str, need_config: bool = True) -> bool:
-    """True when a complete snapshot (config + weights) is in the HF cache."""
+def _hf_cache_has(repo_id: str) -> bool:
+    """True when a complete snapshot of ``repo_id`` (one its loader can open) is in the HF cache."""
     root = _hf_repo_dir(repo_id) / "snapshots"
-    if not root.is_dir():
-        return False
-    if need_config:
-        return any(_snapshot_complete(snap) for snap in root.iterdir())
-    return any(_snapshot_finished(snap) and any(f.exists() for f in snap.rglob("*.safetensors"))
-               for snap in root.iterdir())
+    return root.is_dir() and any(_snapshot_complete(snap) for snap in root.iterdir())
 
 
 def has_files(model_id: str) -> bool:
@@ -1169,11 +1220,13 @@ def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, re
     hf_constants.HF_HUB_DISABLE_XET = True
     local = local_dir is not None
     base = Path(local_dir) if local else _hf_repo_dir(repo_id)
+    info = next((m for m in BUILTIN_MODELS if m.download_url == "hf://" + repo_id), None)
+    required = _REQUIRED.get(info.backend, _BASE_REQUIRED) if info else ()
     try:
-        pending = _begin_download(base, local)
+        _begin_download(base, local)
         result = snapshot_download(tqdm_class=_Progress, **kwargs)
         snap = Path(local_dir) if local else (Path(result) if result else None)
-        _finish_download(base, snap, local, pending)
+        _finish_download(base, snap, local, list(allow) if allow else None, ignore, required)
     except DownloadCancelled:
         raise
     except Exception as exc:  # HF wraps worker exceptions; unwrap cancel
@@ -1191,7 +1244,7 @@ _MLX_ALLOW = ["*.json", "*.safetensors", "*.txt", "*.model"]
 def hf_snapshot_has(repo_id: str, files) -> bool:
     """True when a complete cached snapshot of ``repo_id`` has every file in ``files``."""
     snap = hf_snapshot_dir(repo_id)
-    return bool(snap) and _snapshot_finished(snap) and all((snap / f).exists() for f in files)
+    return bool(snap) and _snapshot_finished(snap, tuple((f,) for f in files))
 
 
 def download_repo(repo_id: str, ready=None, progress_cb=None,
@@ -1294,33 +1347,58 @@ def _extract_archive(archive: Path, dest: Path, progress_cb, cancel, lo: int = 8
         progress_cb(hi, "Extracting…")
 
 
-def _install_archive(archive: Path, target: Path, progress_cb, cancel, unpacked_bytes: int = 0) -> None:
+def _install_archive(archive: Path, target: Path, progress_cb, cancel, unpacked_bytes: int = 0,
+                     installed=None) -> None:
     """Extract ``archive`` into a hidden staging folder next to ``target``, then move
     it into place. On cancel or failure the staging folder goes; nothing half-extracted
-    is ever at ``target``, so is_downloaded() can't see it."""
+    is ever at ``target``, so is_downloaded() can't see it.
+
+    ``installed(target)`` says whether ``target`` is a complete install. One that became
+    complete meanwhile (the CLI fetched the same model) is kept and ours dropped; only an
+    incomplete leftover is replaced, and it is moved aside rather than deleted until ours
+    is in place, so a cancel or failure while swapping puts back what was there."""
     import shutil
     import tempfile
+    import uuid
+    installed = installed or (lambda _p: False)
     if progress_cb:
         progress_cb(88, "Extracting…")
     stage = Path(tempfile.mkdtemp(prefix=f".extract-{target.name}-", dir=target.parent))
+    aside = None
     try:
         _extract_archive(archive, stage, progress_cb, cancel, unpacked_bytes=unpacked_bytes)
         _check_cancel(cancel)
         entries = [e for e in stage.iterdir() if not e.name.startswith("._")]
         # sherpa-onnx archives hold one top folder; take it, otherwise the files themselves.
         source = entries[0] if len(entries) == 1 and entries[0].is_dir() else stage
-        if target.is_symlink() or target.is_file():
-            target.unlink()
-        elif target.exists():
-            shutil.rmtree(target)                     # a leftover of this model's failed attempt
-        source.rename(target)                         # atomic: the one step that isn't interruptible …
+        if installed(target):
+            return                                    # someone else finished it: theirs stays
+        if target.exists() or target.is_symlink():
+            aside = target.parent / f".replaced-{target.name}-{uuid.uuid4().hex[:8]}"
+            os.rename(target, aside)                  # a leftover of a failed attempt, out of the way
         try:
-            _check_cancel(cancel)                     # … so a click during it is honoured right after
-        except DownloadCancelled:
-            shutil.rmtree(target, ignore_errors=True)
+            # Atomic, and it refuses a non-empty folder: a complete copy that appeared
+            # since the check above is never overwritten.
+            os.rename(source, target)
+        except OSError:
+            if aside is not None and not (target.exists() or target.is_symlink()):
+                os.rename(aside, target)
+                aside = None
+            if installed(target):
+                return
             raise
+        if cancel is not None and cancel.is_set():    # clicked while the folder moved: undo it
+            trash = target.parent / f".rollback-{target.name}-{uuid.uuid4().hex[:8]}"
+            os.rename(target, trash)
+            if aside is not None:
+                os.rename(aside, target)
+                aside = None
+            shutil.rmtree(trash, ignore_errors=True)
+            raise DownloadCancelled()
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+        if aside is not None:
+            shutil.rmtree(aside, ignore_errors=True)  # ours is in place: the leftover can go
 
 
 def download_model(
@@ -1395,15 +1473,19 @@ def download_model(
     is_hf_snapshot = url.startswith("hf://")
 
     if is_tar:
+        import uuid
         ext = ".tar.bz2" if ".tar.bz2" in url else ".tar.gz"
-        tmp = models_dir / f"{info.id}{ext}"
+        # Its own name per download: the CLI and the app fetching the same model at once
+        # would otherwise write, and then delete, one file.
+        tmp = models_dir / f".{info.id}-{uuid.uuid4().hex[:8]}{ext}"
 
         if progress_cb:
             progress_cb(2, "Starting download…")
         _curl_download(url, tmp, progress_cb, cancel, 5, 82)
 
         try:
-            _install_archive(tmp, target, progress_cb, cancel, unpacked_bytes=info.unpacked_mb * 1_000_000)
+            _install_archive(tmp, target, progress_cb, cancel, unpacked_bytes=info.unpacked_mb * 1_000_000,
+                             installed=lambda _t: is_downloaded(info.id))
         finally:
             tmp.unlink(missing_ok=True)
 
