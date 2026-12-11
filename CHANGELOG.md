@@ -2,6 +2,17 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.24.0 (2026-12-11)
+
+- **Delete a downloaded model from the Models page.** Every model that is downloaded and not in use now has a quiet Delete next to its button. It asks once, showing the space the model really takes on this Mac, and the toast afterwards reports the bytes actually freed (re-measured after the delete, never the estimate). Models in the Hugging Face cache are removed with huggingface_hub's own cache API and their weights in the shared store are swept too, so the space really comes back; another repo that shares a commit or weights is never touched. Delete is refused for the dictation model, the model Studio has selected, a model being loaded or updated in the background, and built-in models. Tried on this Mac by deleting three real models (Qwen3-ASR 1.7B, Parakeet v2, SenseVoice): no weights left in the shared store and no broken links.
+- **Cancel works in every stage of a download.** Clicking Cancel while an archive was unpacking did nothing and the model finished installing. Archives now unpack into a staging folder with the system `tar`, checking Cancel every 0.1 s; a cancel stops tar and removes the half-unpacked folder and the archive, and a cancel while the model is moved into place restores the previous copy. Unpacking is as fast as before (803 MB archive: 31.5 s, plain `tar -xjf` 32.0 s), and the progress bar now moves from 88 to 99 % while unpacking instead of standing still.
+- **A half-downloaded model no longer counts as installed.** A cancelled Hugging Face download could be reported as installed once one weight file had fully arrived (seen with SeamlessM4T). A model now counts as installed only when every file its loader needs is there. Models installed by earlier versions are checked by the same rule without a re-download: on this Mac all 23 models and voice engines read exactly as before (16 installed).
+- **Resume a cancelled download.** After a cancel the card shows Resume with how much is already here ("340 MB of 1.8 GB downloaded"), and Resume continues where it stopped. Delete clears the partial files. Archive models (SenseVoice, Parakeet and other ONNX packs) start over, since a cancelled archive is not kept.
+- **Download progress reads as one unit.** The figures sit right above the bar in the button's place, aligned with the other cards, with fixed-width digits that no longer jump.
+- Fixed in passing: the same "another repo sharing a commit hash" risk in the background model update that cleans old revisions (since 1.23.1); a leftover folder from a failed install no longer blocks the next one.
+
+Not checked here: Resume across a real network drop, and a Delete of a multi-GB model while Studio is loading another one; both are covered by tests on fake caches only.
+
 ## v1.23.3 (2026-12-07)
 
 - **The dictation bar stays with you.** It was pinned to the desktop Space it appeared on: start dictating, then put the app into full screen or switch Space, and the bar stayed behind (recording and pasting carried on unseen). The bar now joins every Space, including other apps' full-screen Spaces, without taking keyboard focus, and while you record it moves to the display the window you are dictating into is on (checked once a second; never while you drag it). Reported and fixed by @PhilipsDeng in #23.
