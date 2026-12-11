@@ -12,7 +12,7 @@ import threading
 from typing import Optional
 
 from PySide6.QtCore import QRectF, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -58,6 +58,33 @@ _FAMILY_COLORS = {
 }
 
 _BEST_FAMILY = "Qwen3-ASR"
+_PROGRESS_W = 124          # the download status + bar, in the action button's place (button: 108)
+
+
+def _elide_words(text: str, fm, room: int) -> str:
+    """``text`` cut to ``room`` px at a word boundary ("Verifying and…", not "Verifying and insta…");
+    text without spaces (Chinese) is cut by character."""
+    if fm.horizontalAdvance(text) <= room:
+        return text
+    words = text.rstrip("…").split(" ")
+    while len(words) > 1:
+        words.pop()
+        short = " ".join(words).rstrip(",;:·") + "…"
+        if fm.horizontalAdvance(short) <= room:
+            return short
+    return fm.elidedText(text, Qt.TextElideMode.ElideRight, room)
+
+
+def _tabular_font(px: int):
+    """UI font at ``px`` with tabular figures, so changing numbers don't jiggle."""
+    from PySide6.QtGui import QFont
+    f = theme.font()
+    f.setPixelSize(px)
+    try:
+        f.setFeature(QFont.Tag("tnum"), 1)
+    except (AttributeError, TypeError):
+        pass                                   # older Qt: proportional figures
+    return f
 _BIG_DOWNLOAD_MB = 2000
 
 
@@ -403,21 +430,50 @@ class VariantRow(QWidget):
         left.addWidget(self._blurb)
         row.addLayout(left, stretch=1)
 
-        # Right: progress cluster (downloading) …
+        # Right: while downloading, one compact unit in the button's place:
+        # status and percent on one line, the bar 6 px under it, Cancel beside.
         self._prog_box = QWidget()
         self._prog_box.setStyleSheet("background: transparent;")
+        self._prog_box.setFixedWidth(_PROGRESS_W)
         pb = QVBoxLayout(self._prog_box)
         pb.setContentsMargins(0, 0, 0, 0)
-        pb.setSpacing(4)
+        pb.setSpacing(6)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
         self._prog_msg = QLabel("")
-        self._prog_msg.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 11px; background: transparent;")
-        self._prog_msg.setAlignment(Qt.AlignmentFlag.AlignRight)
-        pb.addWidget(self._prog_msg)
-        self._progress = ThinProgress(6)
-        self._progress.setFixedWidth(170)
+        self._prog_pct = QLabel("")
+        for lbl, color in ((self._prog_msg, theme.TEXT_SECONDARY), (self._prog_pct, theme.TEXT_PRIMARY)):
+            lbl.setFont(_tabular_font(11))
+            lbl.setStyleSheet(f"color: {color}; background: transparent;")
+        self._prog_msg.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._prog_pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        line.addWidget(self._prog_msg, stretch=1)
+        line.addWidget(self._prog_pct)
+        pb.addLayout(line)
+        self._progress = ThinProgress(4)
         pb.addWidget(self._progress)
-        self._prog_box.hide()
-        row.addWidget(self._prog_box)
+        self._prog_box.setFixedHeight(self._prog_box.sizeHint().height())   # compact, centred like the button
+        self._cancel_link = QPushButton()
+        self._cancel_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._cancel_link.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; padding: 0; font-size: 12px;"
+            f" color: {theme.TEXT_MUTED}; }}"
+            f"QPushButton:hover {{ color: {theme.TEXT_PRIMARY}; }}"
+            f"QPushButton:disabled {{ color: {theme.TEXT_SUBTLE}; }}")
+        self._cancel_link.clicked.connect(lambda: self.cancel_clicked.emit(self.info.id))
+        self._set_cancel_text()
+        # Bar and Cancel travel together, ending on the buttons' right edge.
+        self._dl_unit = QWidget()
+        self._dl_unit.setStyleSheet("background: transparent;")
+        du = QHBoxLayout(self._dl_unit)
+        du.setContentsMargins(0, 0, 0, 0)
+        du.setSpacing(10)
+        du.addWidget(self._prog_box)
+        du.addWidget(self._cancel_link)
+        self._dl_unit.setFixedHeight(self._prog_box.height())
+        self._dl_unit.hide()
+        row.addWidget(self._dl_unit)
 
         # … spinner for loading …
         self._spinner = Spinner(16, theme.INK)
@@ -445,6 +501,7 @@ class VariantRow(QWidget):
             self._status_badge.setText(t(self._status_badge_key) if self.info.experimental else t("models.best_for_you"))
         info = self.info
         self._del_btn.setText(t("models.delete"))
+        self._set_cancel_text()
         self._vlabel.setText(f"{info.name} · {_variant(info)}")
         self._facts.setText(_facts(info))
         tags = language_tags(info.languages, complete=info.languages_complete,
@@ -497,38 +554,51 @@ class VariantRow(QWidget):
             self._del_btn.hide()
             self._style("secondary", t("models.btn.loading"), False)
 
+    def _set_cancel_text(self) -> None:
+        self._cancel_link.setText(t("models.cancel"))
+        f = theme.font()
+        f.setPixelSize(12)
+        self._cancel_link.setFixedWidth(QFontMetrics(f).horizontalAdvance(self._cancel_link.text()) + 2)
+
     def set_downloading(self, on: bool) -> None:
         self._downloading = on
         self._cancelling = False
-        self._prog_box.setVisible(on)
+        self._dl_unit.setVisible(on)
+        self._cancel_link.setEnabled(True)
+        self._btn.setVisible(not on)
         if on:
             self._del_btn.hide()
             self._progress.set_indeterminate(True)
-            self._prog_msg.setText(t("models.connecting"))
-            self._style("ghost", t("models.cancel"), True)
+            self._set_status(t("models.connecting"))
         else:
             self._progress.set_indeterminate(False)
+
+    def _set_status(self, text: str, pct: str = "") -> None:
+        """One status line over the bar; long text (an install step) is elided, the percent never is."""
+        self._prog_pct.setText(pct)
+        self._prog_pct.setVisible(bool(pct))
+        self._prog_msg.setToolTip(text)
+        room = _PROGRESS_W - (self._prog_pct.sizeHint().width() + 6 if pct else 0)
+        self._prog_msg.setText(_elide_words(text, self._prog_msg.fontMetrics(), room))
 
     def set_progress(self, val: int, msg: str) -> None:
         if not self._downloading or self._cancelling:
             return
         if val < 0:
             self._progress.set_indeterminate(True)
-            self._prog_msg.setText(msg)
+            self._set_status(msg)
+        elif msg.startswith(("Connecting", "Starting")):
+            self._progress.set_indeterminate(True)          # nothing measured yet
+            self._set_status(t("models.connecting"))
         else:
             self._progress.set_indeterminate(False)
             self._progress.set_value(val)
-            if msg.startswith("Extracting"):
-                self._prog_msg.setText(t("models.extracting"))
-            elif msg.startswith(("Connecting", "Starting")):
-                self._prog_msg.setText(t("models.connecting"))
-            else:
-                self._prog_msg.setText(f"{msg} · {val}%")
+            self._set_status(t("models.extracting") if msg.startswith("Extracting") else msg, f"{val}%")
 
     def set_cancelling(self) -> None:
         self._cancelling = True
-        self._prog_msg.setText(t("models.cancelling"))
-        self._style("ghost", t("models.cancelling"), False)
+        self._set_status(t("models.cancelling"))
+        self._cancel_link.setEnabled(False)
 
     def _update_button(self, active_id: Optional[str],
                        translator_active: Optional[str] = None,

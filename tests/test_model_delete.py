@@ -497,3 +497,46 @@ def test_a_studio_engine_stays_busy_until_the_memory_policy_lists_it(isolated_ho
             models.delete_model(SENSEVOICE)
     assert seen[-1] is True                                    # the outer mark dropped only once listed
     assert folder.is_dir()
+
+
+# ── download progress in the button's place ─────────────────────────────
+
+def test_download_progress_is_one_compact_unit_in_the_buttons_place(page, qapp):
+    from thundertalk.ui.pages import models_page
+    row = page._find_row(SENSEVOICE)
+    ref = page._find_row("parakeet-tdt-06b-v3-int8")             # a Download button on the same page
+    page.resize(808, 900)
+    page.show()
+    row.set_downloading(True)
+    row.set_progress(12, "20 / 163 MB")
+    qapp.processEvents()
+    unit, box, bar = row._dl_unit, row._prog_box, row._progress
+    assert row._btn.isHidden() and not unit.isHidden()
+    assert box.width() == models_page._PROGRESS_W
+    assert (row._prog_msg.text(), row._prog_pct.text()) == ("20 / 163 MB", "12%")
+    text_bottom = row._prog_msg.geometry().bottom()
+    assert 5 <= bar.geometry().top() - text_bottom <= 8      # the bar sits right under its text
+    centre = unit.geometry().center().y()
+    assert abs(centre - ref._btn.geometry().center().y()) <= 1   # centred in the row like the button
+    assert unit.geometry().right() == ref._btn.geometry().right()
+    assert row._prog_msg.font().pixelSize() == 11
+
+    clicks = []
+    row.cancel_clicked.connect(clicks.append)
+    row._cancel_link.click()
+    assert clicks == [SENSEVOICE]
+    row.set_cancelling()
+    assert row._prog_msg.text() == "Cancelling…" and not row._cancel_link.isEnabled()
+    row.download_done(page._active_model)
+    assert not row._btn.isHidden() and unit.isHidden()
+
+
+def test_long_status_is_cut_at_a_word_and_the_percent_stays(page):
+    row = page._find_row(SENSEVOICE)
+    row.set_downloading(True)
+    row.set_progress(96, "Verifying and installing torch…")
+    assert row._prog_pct.text() == "96%"
+    assert row._prog_msg.text().endswith("…") and " insta" not in row._prog_msg.text()
+    assert row._prog_msg.toolTip() == "Verifying and installing torch…"
+    row.set_progress(-1, "48 MB")                               # size unknown: no percent
+    assert row._prog_pct.isHidden() and row._prog_msg.text() == "48 MB"
