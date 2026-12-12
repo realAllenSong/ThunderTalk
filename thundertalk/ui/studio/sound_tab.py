@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QHBox
 from thundertalk.core import audio_io, foley, music, sfx
 from thundertalk.core.i18n import t
 from thundertalk.ui import theme
+from thundertalk.ui.model_facts import keep_chip
 from thundertalk.ui.studio.parts import DropZone, PlayerBar, RoundButton
 from thundertalk.ui.studio.workers import BackendDownloadWorker, SoundWorker, friendly_error
 from thundertalk.ui.styled_dialog import StyledDialog
@@ -499,7 +500,7 @@ class SoundTab(QWidget):
         ready = self._ready()
         working = self._job is not None
         downloading = self._dl is not None
-        self._facts.setText(t("sound.facts.foley" if video else f"sound.facts.{self._engine.current()}"))
+        self._facts.setText(keep_chip(t("sound.facts.foley" if video else f"sound.facts.{self._engine.current()}")))
         self._quality_note.setText(t(f"sound.quality.note.{self._vquality.current()}"))
         self._ready_lbl.setText(t("sound.ready") if ready else "")
         size = self._info().size_mb if hasattr(self._info(), "size_mb") else 0

@@ -33,3 +33,14 @@ def test_models_page_does_not_scroll_sideways_at_the_minimum_window(qtbot, isola
     finally:
         page.shutdown_downloads()
         w.hide()
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_a_meta_line_never_breaks_inside_the_chip_name(monkeypatch, lang):
+    from thundertalk.core import i18n
+    from thundertalk.ui.model_facts import facts_text, keep_chip
+    monkeypatch.setattr(i18n, "LANG", lang)
+    line = facts_text("2B", 2900, False, "qwen_mlx_tuned")
+    assert "M3\u00a0Max" in line and "M3 Max" not in line
+    assert keep_chip("约实时速度 · Apple 芯片") == "约实时速度 · Apple\u00a0芯片"
+    assert keep_chip("about 45 s a take on an M3 Max") == "about 45 s a take on an M3\u00a0Max"

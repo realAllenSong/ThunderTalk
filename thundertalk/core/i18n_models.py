@@ -137,10 +137,12 @@ MODELS = {
         "en": "~Real time · Apple silicon",
         "zh": "约实时速度 · Apple 芯片",
     },
-    # Measured 2026-12-11 per clip, end to end, model loaded (4 short clips, 4-12 s)
+    # Measured 2026-12-11 like the 12-01 labels (per file through transcribe_file, model loaded), in one
+    # process against ThunderTalk ASR 0.6B, alternating, 3 rounds: 12 English + 12 Chinese clips of
+    # 1.5-15 s and one of 172 s. Median per-clip RTF 0.0345 (v3 in the same run: 0.0445, i.e. ~22x).
     "models.speed.cohere_mlx": {
-        "en": "~30× real time · M3 Max",
-        "zh": "约 30 倍实时速度 · M3 Max",
+        "en": "~29× real time · M3 Max",
+        "zh": "约 29 倍实时速度 · M3 Max",
     },
     "model.blurb.cohere-transcribe-2-8bit-mlx": {
         "en": "English-first: fewer errors on English than ThunderTalk ASR; weaker on Chinese and names; no hotwords.",

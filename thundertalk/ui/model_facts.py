@@ -1,5 +1,7 @@
 """Quiet, shared model facts for Models and the Studio engine picker."""
 
+import re
+
 from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QLabel, QWidget
 
@@ -22,6 +24,14 @@ _NAMES = {
     "yue": ("Cantonese", "粤语"),
     "fil": ("Filipino", "菲律宾语"),
 }
+
+
+_CHIP = re.compile(r"\b(M\d+|Apple) (Pro|Max|Ultra|silicon|芯片)")
+
+
+def keep_chip(text):
+    """A wrapped line never breaks inside a chip name ("M3 Max", "Apple silicon")."""
+    return _CHIP.sub("\\1\u00a0\\2", text)
 
 
 def language_name(code):
@@ -50,7 +60,7 @@ def facts_text(
             count,
             size,
             t("models.ane" if ane else "models.cpu_gpu" if cpu_gpu else "models.cpu" if cpu else "models.gpu"),
-            t(f"models.speed.{speed}"),
+            keep_chip(t(f"models.speed.{speed}")),
         )
     )
 

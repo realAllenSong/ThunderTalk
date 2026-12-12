@@ -56,6 +56,19 @@ def test_the_pinned_revision_wins_over_a_newer_looking_snapshot(cache):
     assert not models.hf_update_pending(REPO)
 
 
+def test_a_commit_pin_finds_its_snapshot_without_a_ref(cache, monkeypatch):
+    commit = "062c60e1cbad7fdb2591235b569fb8ba6b709f8b"
+    monkeypatch.setitem(models.HF_REVISIONS, REPO, commit)
+    pinned = _snapshot(cache, commit, ref="main", age=3600)
+    _snapshot(cache, "c" * 40)
+    assert models.hf_local_snapshot(REPO) == pinned
+    assert not models.hf_update_pending(REPO)
+
+
+def test_cohere_is_pinned_to_a_commit():
+    assert models._COMMIT.fullmatch(models.HF_REVISIONS["mlx-community/cohere-transcribe-2.0-8bit"])
+
+
 def test_a_half_downloaded_pinned_revision_is_not_used(cache):
     old = _snapshot(cache, "aaa", ref="main")
     pinned = _snapshot(cache, "bbb", ref="v2")

@@ -497,7 +497,12 @@ class DownloadCancelled(Exception):
 # load, with dictation unavailable until it finished. Now a launch loads what
 # is on disk and never waits for the network; a newer pinned revision is
 # fetched in the background and swapped in when it is complete (app.py).
-HF_REVISIONS: dict[str, str] = {"Oulasong/ThunderTalk-ASR-0.6B": "v3"}
+# A full commit hash pins a repo we don't tag ourselves.
+HF_REVISIONS: dict[str, str] = {
+    "Oulasong/ThunderTalk-ASR-0.6B": "v3",
+    "mlx-community/cohere-transcribe-2.0-8bit": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b",
+}
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def _hf_repo_dir(repo_id: str) -> Path:
@@ -770,7 +775,7 @@ def hf_pinned_snapshot(repo_id: str) -> Optional[Path]:
         return None
     repo = _hf_repo_dir(repo_id)
     try:
-        commit = (repo / "refs" / revision).read_text(encoding="utf-8").strip()
+        commit = revision if _COMMIT.fullmatch(revision) else (repo / "refs" / revision).read_text(encoding="utf-8").strip()
     except OSError:
         return None
     snap = repo / "snapshots" / commit
