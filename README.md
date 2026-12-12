@@ -37,13 +37,12 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.24
+## What's new in v1.25
 
-- **Delete a downloaded model from the Models page.** It shows the space the model really takes and frees it, including its weights in Hugging Face's shared store; the model in use can't be deleted.
-- **Cancel works in every stage of a download**, unpacking included, and leaves nothing half-installed. Unpacking is as fast as before (803 MB archive: 31.5 s vs 32.0 s with plain `tar`).
-- **Resume a cancelled download** ("340 MB of 1.8 GB downloaded"), and a half-downloaded model no longer counts as installed.
+- **Cohere Transcribe 2.0 and 2.0 Nano as optional recognizers** (Apache-2.0, on the Apple GPU). Cohere 2B makes fewer errors on English than ThunderTalk ASR (short English 4.32 % → 3.32 %, long 4.74 % → 3.23 %) and is weaker on Chinese and names; Nano matches it on English at ~54× real time. ThunderTalk ASR stays the default.
+- **The Models page fits the narrowest window**, and Greek, Arabic and Vietnamese text is no longer redone as English.
 
-Last release (v1.23): ThunderTalk ASR 0.6B v3 (names written correctly 81.8 % → 83.0 %, same speed), long recordings no longer cut mid-sentence, model updates free the old model.
+Last release (v1.24): delete downloaded models, cancel in every download stage, resume cancelled downloads.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 

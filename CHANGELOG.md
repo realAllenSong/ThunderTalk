@@ -2,6 +2,18 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.25.0 (2026-12-12)
+
+- **Cohere Transcribe 2.0 and 2.0 Nano as optional recognizers.** Cohere's open speech models (Apache-2.0, 14 languages) run on the Apple GPU through mlx-audio 0.6.10. They are optional: ThunderTalk ASR stays the default and the recommended model. Measured against ThunderTalk ASR 0.6B v3 on the same clips (token errors, lower is better):
+  - **Cohere 2B is better on English:** short English 4.32 % → **3.32 %**, long English 4.74 % → **3.23 %**, short mixed Chinese–English 11.4 % → 11.1 %. It is weaker on Chinese (5.57 % → 6.16 %) and on names (written correctly 83.0 % → 77.7 % of 1,966 names).
+  - **Cohere Nano (0.46B) is small and fast:** English about the same as v3 (4.56 % short, 4.55 % long), clearly weaker on Chinese (9.53 %), mixed speech (17.7 %) and names (68.7 %).
+  - Speed, all three in one process on the same 25 clips, 3 rounds: v3 ~22× real time, 2B ~27×, Nano ~54× (Chinese only: 16×, 17×, 31×).
+  - Neither model supports hotwords or live partial text; dictation shows the text when you stop. Studio cuts long files the way Cohere's own splitter does (35 s windows ending at a quiet point): on two long English recordings 17 errors in 527 words, against 22 with the app's usual pause spans.
+  - Memory stays bounded (peak about 2.9 GB for 2B): the MLX cache is capped and cleared after each clip; without that it grew to 12 GB.
+- **ThunderTalk ASR's speed figure re-measured:** ~22× real time, in the same run as the Cohere models (it said ~16×, measured on a different clip set on 2026-12-01).
+- **The Models page fits the narrowest window.** At 900 px the page scrolled sideways (by 217 px in English) and model names were cut; long names now wrap and nothing overflows. Chip names such as "M3 Max" are no longer split across lines.
+- **Greek, Arabic and Vietnamese text is no longer redone as English** when you have chosen that language (the off-language check only knew Chinese, Japanese, Korean and Russian scripts).
+
 ## v1.24.0 (2026-12-11)
 
 - **Delete a downloaded model from the Models page.** Every model that is downloaded and not in use now has a quiet Delete next to its button. It asks once, showing the space the model really takes on this Mac, and the toast afterwards reports the bytes actually freed (re-measured after the delete, never the estimate). Models in the Hugging Face cache are removed with huggingface_hub's own cache API and their weights in the shared store are swept too, so the space really comes back; another repo that shares a commit or weights is never touched. Delete is refused for the dictation model, the model Studio has selected, a model being loaded or updated in the background, and built-in models. Tried on this Mac by deleting three real models (Qwen3-ASR 1.7B, Parakeet v2, SenseVoice): no weights left in the shared store and no broken links.
