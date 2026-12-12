@@ -167,16 +167,17 @@ def check_contents(app: Path, r: Result) -> None:
         for name, rx in personal.items():
             if rx.search(blob):
                 mine.append(f"{rel} ({name})")
-    # Our own code is compressed inside the executable: look at its constants too.
+    # All Python code is compressed inside the executable: look at its constants too. Personal
+    # data counts in every module (the build Python's _sysconfigdata got in that way once);
+    # credential rules only in ours (third-party packages carry documented test vectors).
     pyz = _pyz(app)
     for m in pyz.toc:
-        if not (m == "thundertalk" or m.startswith("thundertalk.")):
-            continue
+        ours = m == "thundertalk" or m.startswith("thundertalk.")
         try:
             blob = _code_bytes(pyz.extract(m))
         except Exception:
             continue
-        for name, rx in {**secrets, **personal}.items():
+        for name, rx in ({**secrets, **personal} if ours else personal).items():
             if rx.search(blob):
                 (hits if name in secrets else mine).append(f"{m} ({name})")
     r.add("no credentials in the bundle", not hits, "; ".join(hits[:6]))
@@ -207,6 +208,9 @@ def _code_bytes(co) -> bytes:
                 out.append(k)
             elif hasattr(k, "co_consts"):
                 stack.append(k)
+            elif isinstance(k, (tuple, frozenset)):
+                out += [v.encode("utf-8", "replace") if isinstance(v, str) else v
+                        for v in k if isinstance(v, (str, bytes))]
     return b"\n".join(out)
 
 

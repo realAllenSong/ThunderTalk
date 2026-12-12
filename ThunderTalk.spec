@@ -168,6 +168,10 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# The frozen archive compiles its own copy of _sysconfigdata (sysconfig imports it): swap in the
+# sanitized file there too, or the user name ships inside PYZ.pyz.
+a.pure = [(n, str(_sanitized / Path(src).name) if n.startswith("_sysconfigdata") else src, t)
+          for n, src, t in a.pure]
 pyz = PYZ(a.pure)
 
 exe = EXE(
