@@ -278,3 +278,20 @@ def test_hotwords_page_says_the_active_model_has_none(qapp, isolated_home):
     assert not page._info.isHidden()
     assert page._info._label.text() == t("hotwords.unsupported").format(name="Cohere Transcribe 2.0")
     page.deleteLater()
+
+
+# ── Nano ─────────────────────────────────────────────────────────────────
+
+NANO = "cohere-transcribe-2-nano-8bit-mlx"
+
+
+def test_nano_catalog_entry_shares_the_engine():
+    from thundertalk.cli import ASR_QUALITY
+    from thundertalk.core import i18n
+    info = models.find(NANO)
+    assert info.backend == "mlx-cohere" and info.download_url == "hf://mlx-community/cohere-transcribe-2.0-nano-8bit"
+    assert info.params == "0.46B" and not info.hotword_support and 500 < info.size_mb < 650
+    assert models._COMMIT.fullmatch(models.HF_REVISIONS["mlx-community/cohere-transcribe-2.0-nano-8bit"])
+    assert NANO not in ASR_QUALITY
+    for key in ("models.speed.cohere_nano_mlx", "model.blurb." + NANO):
+        assert set(i18n._STRINGS[key]) >= {"en", "zh"}

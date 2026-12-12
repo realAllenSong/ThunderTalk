@@ -242,6 +242,24 @@ BUILTIN_MODELS: list[ModelInfo] = [
         max_clip_seconds=35.0,
         notes="English-first · Metal GPU · no hotwords",
     ),
+    ModelInfo(
+        id="cohere-transcribe-2-nano-8bit-mlx",
+        params="0.46B",
+        languages=list(COHERE_LANGUAGES),
+        speed="cohere_nano_mlx",
+        family="Cohere-Transcribe-2",
+        name="Cohere Transcribe 2.0 Nano",
+        variant="MLX 8-bit",
+        backend="mlx-cohere",
+        size_mb=567,
+        language_count=len(COHERE_LANGUAGES),
+        accuracy_stars=0,
+        download_url="hf://mlx-community/cohere-transcribe-2.0-nano-8bit",
+        hotword_support=False,
+        platform="apple-silicon",
+        max_clip_seconds=35.0,
+        notes="Small and fast · English about as accurate as ThunderTalk ASR · weaker on Chinese and names · no hotwords",
+    ),
     # ── Apple Speech (macOS built in, on-device only) ───────────────────
     # Languages are whatever this Mac has installed for on-device dictation
     # (filled in by refresh_system_models()); zh/en until then.
@@ -501,6 +519,7 @@ class DownloadCancelled(Exception):
 HF_REVISIONS: dict[str, str] = {
     "Oulasong/ThunderTalk-ASR-0.6B": "v3",
     "mlx-community/cohere-transcribe-2.0-8bit": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b",
+    "mlx-community/cohere-transcribe-2.0-nano-8bit": "a672c2ff33b580749bd81473b4526a1a0b021e9f",
 }
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 

@@ -112,7 +112,7 @@ MODELS = {
         "en": "~8× real time · M3 Max",
         "zh": "约 8 倍实时速度 · M3 Max",
     },
-    # Re-measured 2026-12-11 in the same run as cohere_mlx below (median per-clip RTF 0.0445);
+    # Re-measured 2026-12-12 in the same run as the Cohere labels below (median per-clip RTF 0.0452);
     # the earlier ~16x came from a different clip set on 2026-12-01.
     "models.speed.qwen_mlx_tuned": {
         "en": "~22× real time · M3 Max",
@@ -139,16 +139,25 @@ MODELS = {
         "en": "~Real time · Apple silicon",
         "zh": "约实时速度 · Apple 芯片",
     },
-    # Measured 2026-12-11 like the 12-01 labels (per file through transcribe_file, model loaded), in one
-    # process against ThunderTalk ASR 0.6B, alternating, 3 rounds: 12 English + 12 Chinese clips of
-    # 1.5-15 s and one of 172 s. Median per-clip RTF 0.0345 (v3 in the same run: 0.0445, i.e. ~22x).
+    # Measured 2026-12-12 like the 12-01 labels (per file through transcribe_file, model loaded), one
+    # process, ThunderTalk ASR 0.6B v3 / Cohere 2B / Cohere Nano in rotating order, 3 rounds: 12 English
+    # + 12 Chinese clips of 1.5-15 s and one of 172 s. Median per-clip RTF: v3 0.0452 (~22x),
+    # 2B 0.0367 (~27x), Nano 0.0183 (~54x); Chinese only: 16x / 17x / 31x.
     "models.speed.cohere_mlx": {
-        "en": "~29× real time · M3 Max",
-        "zh": "约 29 倍实时速度 · M3 Max",
+        "en": "~27× real time · M3 Max",
+        "zh": "约 27 倍实时速度 · M3 Max",
+    },
+    "models.speed.cohere_nano_mlx": {
+        "en": "~54× real time · M3 Max",
+        "zh": "约 54 倍实时速度 · M3 Max",
     },
     "model.blurb.cohere-transcribe-2-8bit-mlx": {
         "en": "English-first: fewer errors on English than ThunderTalk ASR; weaker on Chinese and names; no hotwords.",
         "zh": "英文优先：英文错误比 ThunderTalk ASR 少；中文和人名术语较弱；不支持热词。",
+    },
+    "model.blurb.cohere-transcribe-2-nano-8bit-mlx": {
+        "en": "Small and fast: English about as accurate as ThunderTalk ASR at over twice the speed; clearly weaker on Chinese, mixed speech and names; no hotwords.",
+        "zh": "小而快：英文准确度与 ThunderTalk ASR 相当，速度两倍多；中文、中英混说和人名术语明显较弱；不支持热词。",
     },
     "model.blurb.funasr-nano-int8": {
         "en": "Chinese, English and Japanese, with hotwords. Faster and lighter; best when people talk nearby. Studio uses sentence-span timestamps.",
