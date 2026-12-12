@@ -506,7 +506,16 @@ def quiet_windows(x: np.ndarray, sr: int = SR, window: float = 35.0, search: flo
             end = min(range(end - look, end - hop, hop), key=lambda i: float(np.mean(x[i: i + hop] ** 2)))
         spans.append((pos / sr, end / sr))
         pos = end
-    return [(a, b) for a, b in spans if _has_speech(x[int(a * sr): int(b * sr)], sr)]
+    return [(a, b) for a, b in spans if _window_has_speech(x[int(a * sr): int(b * sr)], sr)]
+
+
+def _window_has_speech(x: np.ndarray, sr: int = SR, part: float = 3.0) -> bool:
+    """A long window counts as speech when any ``part``-second stretch of it does: judged
+    whole, one short reply in 35 s of silence sits below the 95th percentile and is lost."""
+    size, hop = int(part * sr), int(part * sr / 2)
+    if len(x) <= size:
+        return _has_speech(x, sr)
+    return any(_has_speech(x[i: i + size], sr) for i in range(0, len(x) - hop, hop))
 
 
 _LONG_PAUSE_FRAMES = 50          # 1 s: a longer "pause" is checked for quiet speech inside

@@ -373,3 +373,23 @@ def test_cpu_dictation_does_not_wait_for_gpu(monkeypatch):
         assert done.wait(1)
     worker.join(1)
     assert done.is_set() and not worker.is_alive()
+
+
+def test_a_short_reply_in_a_long_quiet_window_is_kept():
+    import numpy as np
+    from thundertalk.core.transcribe import quiet_windows, SR
+    rng = np.random.default_rng(0)
+    x = rng.normal(0, 1e-4, 35 * SR).astype(np.float32)
+    t = np.arange(SR) / SR
+    x[17 * SR: 18 * SR] += (0.2 * np.sin(2 * np.pi * 220 * t) * (1 + np.sin(2 * np.pi * 4 * t))).astype(np.float32)
+    assert quiet_windows(x, SR, 35.0) == [(0.0, 35.0)]
+    silent = rng.normal(0, 1e-4, 35 * SR).astype(np.float32)
+    assert quiet_windows(silent, SR, 35.0) == []
+
+
+def test_greek_arabic_and_vietnamese_are_not_foreign_when_chosen():
+    from thundertalk.core.asr import foreign_script
+    assert not foreign_script("Καλημέρα σε όλους", ["el"])
+    assert not foreign_script("مرحبا بكم جميعا", ["ar"])
+    assert not foreign_script("Xin chào, tôi đến từ Việt Nam", ["vi"])
+    assert foreign_script("Καλημέρα σε όλους", ["zh", "en"])
