@@ -112,9 +112,11 @@ MODELS = {
         "en": "~8× real time · M3 Max",
         "zh": "约 8 倍实时速度 · M3 Max",
     },
+    # Re-measured 2026-12-11 in the same run as cohere_mlx below (median per-clip RTF 0.0445);
+    # the earlier ~16x came from a different clip set on 2026-12-01.
     "models.speed.qwen_mlx_tuned": {
-        "en": "~16× real time · M3 Max",
-        "zh": "约 16 倍实时速度 · M3 Max",
+        "en": "~22× real time · M3 Max",
+        "zh": "约 22 倍实时速度 · M3 Max",
     },
     "models.speed.indextts": {
         "en": "~0.6× real time (slower than real time) · M3 Max",

@@ -418,7 +418,7 @@ from dataclasses import replace as _replace  # noqa: E402
 BUILTIN_MODELS.insert(BUILTIN_MODELS.index(_base) + 1, _replace(
     _base, id=TUNED_QWEN_ID, name="ThunderTalk ASR 0.6B", variant="MLX 8-bit · tuned Qwen3-ASR-0.6B", speed="qwen_mlx_tuned",
     download_url=TUNED_QWEN_URL, size_mb=1176,
-    notes="Fine-tuned for Chinese, English and mixed dictation · 8-bit · ~16x real time on M3 Max (short clips, end to end)"))
+    notes="Fine-tuned for Chinese, English and mixed dictation · 8-bit · ~22x real time on M3 Max (short clips, end to end)"))
 
 
 def is_downloaded(model_id: str) -> bool:
