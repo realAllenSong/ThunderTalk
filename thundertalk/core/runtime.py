@@ -254,7 +254,7 @@ def _install_one(component: str, progress, cancel, done: int, total: int) -> int
                 wheel.unlink()
             if not wheel.exists() or wheel.stat().st_size != w["size"]:
                 models._curl_download(w["url"], wheel, progress, cancel, lo, hi,
-                                      resume=True, total_bytes=w["size"])
+                                      resume=True, total_bytes=w["size"], sha256=w["sha256"])
             if progress:
                 progress(hi, t("runtime.verifying").format(name=w["name"]))
             digest = hashlib.sha256()

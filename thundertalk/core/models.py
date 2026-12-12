@@ -1183,7 +1183,43 @@ def _content_length(url: str) -> int:
 
 
 def _curl_download(url: str, dest: Path, progress_cb, cancel, lo: int, hi: int,
-                   *, resume: bool = False, total_bytes: int = 0) -> None:
+                   *, resume: bool = False, total_bytes: int = 0, mirrors: bool = True,
+                   sha256: Optional[str] = None) -> None:
+    """Download ``url`` into ``dest``, from the first of its sources that works
+    (core/netsource.py: the original host, then our R2 mirror or a PyPI mirror, in the
+    order this network suits). When the sha256 is known (passed, or listed for a GitHub
+    file) a copy that differs is deleted and the next source is tried."""
+    from thundertalk.core import netsource as ns
+    urls = ns.candidates(url) if mirrors else [url]
+    expected = sha256 or ns.expected_sha256(url)
+    errors = []
+    first: Optional[BaseException] = None
+    for u in urls:
+        _check_cancel(cancel)
+        try:
+            _curl_one(u, dest, progress_cb, cancel, lo, hi, resume=resume, total_bytes=total_bytes)
+        except DownloadCancelled:
+            raise
+        except Exception as exc:
+            first = first or exc
+            errors.append(f"{u}: {str(exc)[:160]}")
+            print(f"[Download] failed from {u.split('/')[2]}: {str(exc)[:120]}")
+            ns.forget("github")
+            continue                                   # a partial file stays: the next source resumes it
+        if expected and ns.sha256_of(dest) != expected:
+            dest.unlink(missing_ok=True)
+            errors.append(f"{u}: sha256 differs")
+            print(f"[Download] {u.split('/')[2]} served a file with the wrong sha256; trying the next source")
+            first = first or ValueError(f"{u.split('/')[2]} served a file whose sha256 does not match")
+            continue
+        return
+    if len(urls) > 1:
+        print("[Download] every source failed:\n  " + "\n  ".join(errors))
+    raise first if first else RuntimeError("no download source")
+
+
+def _curl_one(url: str, dest: Path, progress_cb, cancel, lo: int, hi: int,
+              *, resume: bool = False, total_bytes: int = 0) -> None:
     """curl into ``dest`` while reporting real byte progress.
 
     ``curl`` (not urllib) on purpose: it uses the macOS trust store, so it
@@ -1241,12 +1277,14 @@ def hf_snapshot_dir(repo_id: str) -> Optional[Path]:
     return next((d for d in snaps if _snapshot_finished(d)), snaps[0] if snaps else None)
 
 
-def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, revision: Optional[str] = None) -> None:
-    """snapshot_download with real byte progress and cancel support."""
+def _hf_snapshot_from(endpoint: str, repo_id: str, local_dir, allow, ignore, progress_cb, cancel,
+                      revision: Optional[str] = None) -> Optional[Path]:
+    """snapshot_download from one endpoint, with real byte progress and cancel support.
+    Returns the folder the files are in."""
     from huggingface_hub import snapshot_download
     from tqdm import tqdm as byte_tqdm
 
-    kwargs: dict = {"repo_id": repo_id}
+    kwargs: dict = {"repo_id": repo_id, "endpoint": endpoint}
     if revision:
         kwargs["revision"] = revision
     kwargs["max_workers"] = 2
@@ -1303,7 +1341,8 @@ def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, re
             return out
 
     if progress_cb:
-        progress_cb(2, f"Connecting to {repo_id}…")
+        progress_cb(2, f"Connecting to {repo_id}…" if endpoint == "https://huggingface.co"
+                    else f"Connecting to {repo_id} ({endpoint.split('//')[1]})…")
 
     # The Xet transfer backend downloads inside native code and reports
     # progress in huge, rare bursts, so a Cancel click could take minutes to
@@ -1321,6 +1360,7 @@ def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, re
         result = snapshot_download(tqdm_class=_Progress, **kwargs)
         snap = Path(local_dir) if local else (Path(result) if result else None)
         _finish_download(base, snap, local, list(allow) if allow else None, ignore, required)
+        return snap
     except DownloadCancelled:
         raise
     except Exception as exc:  # HF wraps worker exceptions; unwrap cancel
@@ -1330,6 +1370,154 @@ def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, re
     finally:
         hf_constants.HF_HUB_DISABLE_XET = prev_xet
         devnull.close()
+
+
+
+def _hf_snapshot(repo_id: str, local_dir, allow, ignore, progress_cb, cancel, revision: Optional[str] = None) -> None:
+    """Download ``repo_id`` from the first source that works (core/netsource.py):
+    huggingface.co, hf-mirror.com, then ModelScope, in the order the network suits.
+
+    Through a mirror the app asks for the commit in model_manifest.json and checks every
+    file against the hashes recorded there from huggingface.co; a file that differs is
+    deleted and the next source is tried."""
+    from thundertalk.core import netsource as ns
+    entry = ns.manifest_entry(repo_id)
+    # The manifest describes this download when it was made for the same revision.
+    known = entry if entry and (revision in (None, entry.get("revision"), entry["commit"])) else None
+    errors: list[str] = []
+    first: Optional[BaseException] = None
+    for endpoint in ns.hf_endpoints():
+        official = endpoint == ns.HF_OFFICIAL
+        rev = revision if official or not known else known["commit"]
+        try:
+            snap = _hf_snapshot_from(endpoint, repo_id, local_dir, allow, ignore, progress_cb, cancel, revision=rev)
+            if not official:
+                if known:
+                    _verify_against_manifest(snap, known, progress_cb, cancel)
+                    _point_refs(repo_id, local_dir, revision, known["commit"])
+                else:
+                    print(f"[Download] {repo_id} from {endpoint}: no manifest entry for {revision!r}, not verified")
+            ns.prefer_hf(endpoint)
+            return
+        except DownloadCancelled:
+            raise
+        except Exception as exc:
+            if isinstance(exc.__cause__, DownloadCancelled):
+                raise exc.__cause__
+            first = first or exc
+            errors.append(f"{endpoint}: {type(exc).__name__}: {str(exc)[:160]}")
+            print(f"[Download] {repo_id} failed from {endpoint}: {type(exc).__name__}")
+            ns.forget("hf")
+    if known:
+        try:
+            _modelscope_snapshot(repo_id, local_dir, allow, ignore, known, progress_cb, cancel)
+            _point_refs(repo_id, local_dir, revision, known["commit"])
+            return
+        except DownloadCancelled:
+            raise
+        except Exception as exc:
+            errors.append(f"modelscope: {type(exc).__name__}: {str(exc)[:160]}")
+    print("[Download] every source failed:\n  " + "\n  ".join(errors))
+    # The first source's own error (DownloadIncomplete, a Hub error…): what the UI already explains.
+    raise first if first else RuntimeError("no download source")
+
+
+def _verify_against_manifest(snap: Optional[Path], entry: dict, progress_cb, cancel) -> None:
+    """Every downloaded file a manifest lists must match its size and hash from huggingface.co."""
+    from thundertalk.core import netsource as ns
+    if snap is None:
+        return
+    files = [(name, meta) for name, meta in entry["files"].items() if (snap / name).exists()]
+    bad = []
+    for i, (name, meta) in enumerate(files):
+        _check_cancel(cancel)
+        if progress_cb:
+            progress_cb(99, f"Checking files {i + 1}/{len(files)}…")
+        if not ns.verify_file((snap / name).resolve(), meta):
+            bad.append(name)
+            (snap / name).resolve().unlink(missing_ok=True)
+            (snap / name).unlink(missing_ok=True)
+    if bad:
+        if snap.parent.name == "snapshots":
+            _forget_marks(snap.parent.parent, [snap.name])
+        else:
+            (snap / _MARKS / "complete.json").unlink(missing_ok=True)
+        raise RuntimeError(f"files differ from huggingface.co: {', '.join(bad[:5])}")
+
+
+def _point_refs(repo_id: str, local_dir, revision: Optional[str], commit: str) -> None:
+    """A mirror was asked for a commit: name it as the revision the app looks up
+    (``refs/v3`` for a pinned tag, ``refs/main`` otherwise) so offline loads find it."""
+    if local_dir is not None:
+        return
+    name = revision if revision and not _COMMIT.fullmatch(revision) else ("main" if not revision else None)
+    if not name:
+        return
+    ref = _hf_repo_dir(repo_id) / "refs" / name
+    try:
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        if not ref.exists() or name != "main":
+            ref.write_text(commit, encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _modelscope_snapshot(repo_id: str, local_dir, allow, ignore, entry: dict, progress_cb, cancel) -> None:
+    """Last resort: the same files from ModelScope (it mirrors Qwen and mlx-community repos),
+    each checked against the manifest. Written as plain files into the snapshot folder."""
+    import fnmatch
+    from thundertalk.core import netsource as ns
+
+    def wanted(name: str) -> bool:
+        if allow and not any(fnmatch.fnmatch(name, g) for g in allow):
+            return False
+        return not (ignore and any(fnmatch.fnmatch(name, g) for g in ignore))
+    names = [n for n in entry["files"] if wanted(n) and not n.startswith(".")]
+    if not names:
+        raise RuntimeError("nothing to fetch")
+    local = local_dir is not None
+    base = Path(local_dir) if local else _hf_repo_dir(repo_id)
+    snap = Path(local_dir) if local else base / "snapshots" / entry["commit"]
+    total = sum(entry["files"][n]["size"] for n in names) or 1
+    done = 0
+    # Our own repos are mirrored with a tag per Hugging Face commit (hf-<12 hex>), so an older
+    # app still finds the files it pins after master moves on; other repos only have master.
+    ms_repo = ns.modelscope_repo(repo_id)
+    refs = [f"hf-{entry['commit'][:12]}", "master"]
+    _begin_download(base, local)
+    for n in names:
+        meta, dest = entry["files"][n], snap / n
+        if not (dest.is_file() and ns.verify_file(dest, meta)):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            part = dest.with_name(dest.name + ".part")
+            base_done = done
+
+            def cb(pct, msg, _b=base_done, _m=meta):
+                if progress_cb and pct >= 0:
+                    d = _b + _m["size"] * (pct / 100)
+                    progress_cb(int(5 + 90 * d / total), f"{d / 1e6:.0f} / {total / 1e6:.0f} MB (ModelScope)")
+            for ref in refs:
+                try:
+                    _curl_download(f"{ns.MODELSCOPE}/models/{ms_repo}/resolve/{ref}/{n}", part, cb, cancel, 0, 100,
+                                   resume=True, total_bytes=meta["size"], mirrors=False)
+                except DownloadCancelled:
+                    raise
+                except Exception:
+                    part.unlink(missing_ok=True)
+                    continue
+                if ns.verify_file(part, meta):
+                    refs = [ref]                      # this revision has the files: use it for the rest
+                    break
+                part.unlink(missing_ok=True)
+            else:
+                raise RuntimeError(f"ModelScope has no copy of {n} matching huggingface.co")
+            if dest.is_symlink():
+                dest.unlink()
+            os.replace(part, dest)
+        done += meta["size"]
+    info = next((m for m in BUILTIN_MODELS if m.download_url == "hf://" + repo_id), None)
+    required = _REQUIRED.get(info.backend, _BASE_REQUIRED) if info else ()
+    _finish_download(base, snap, local, list(allow) if allow else None, ignore, required)
 
 
 _MLX_ALLOW = ["*.json", "*.safetensors", "*.txt", "*.model"]

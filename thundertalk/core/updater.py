@@ -32,6 +32,9 @@ from typing import Callable, Optional
 
 
 _API_URL = "https://api.github.com/repos/realAllenSong/ThunderTalk/releases/latest"
+# The same release, copied from GitHub to Cloudflare R2 by a Worker (core/netsource.py):
+# used when GitHub does not answer (often the case in mainland China).
+_MIRROR_URL = "https://dl.entropinia.com/app/latest.json"
 _USER_AGENT = "ThunderTalk-Updater"
 
 _CACHE_DIR = pathlib.Path.home() / "Library" / "Caches" / "thundertalk" / "updates"
@@ -43,6 +46,8 @@ class UpdateInfo:
     zip_url: str        # browser_download_url of the macOS zip asset
     release_url: str    # https://github.com/.../releases/tag/v1.1.0
     notes: str          # Markdown body of the release
+    sha256: str = ""    # of the zip, as GitHub reports it (checked after download)
+    mirror_url: str = ""  # the same zip on dl.entropinia.com
 
 
 # ── version comparison ────────────────────────────────────────────
@@ -76,18 +81,20 @@ def check_for_update(current_version: str) -> Optional[UpdateInfo]:
         with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        print(f"[Updater] check failed: {exc}")
-        return None
+        print(f"[Updater] GitHub check failed ({exc}); asking the mirror")
+        return _check_mirror(current_version)
 
     tag = data.get("tag_name") or ""
     if not tag or not _is_newer(tag, current_version):
         return None
 
-    zip_url = ""
+    zip_url = sha = name_found = ""
     for asset in data.get("assets", []) or []:
         name = asset.get("name", "").lower()
         if "macos" in name and name.endswith(".zip"):
             zip_url = asset.get("browser_download_url", "")
+            sha = (asset.get("digest") or "").removeprefix("sha256:")
+            name_found = asset.get("name", "")
             break
     if not zip_url:
         # Newer tag exists but no macOS asset — treat as not-yet-published.
@@ -98,7 +105,28 @@ def check_for_update(current_version: str) -> Optional[UpdateInfo]:
         zip_url=zip_url,
         release_url=data.get("html_url", ""),
         notes=data.get("body", "") or "",
+        sha256=sha,
+        mirror_url=f"https://dl.entropinia.com/app/{tag}/{name_found}" if name_found else "",
     )
+
+
+def _check_mirror(current_version: str) -> Optional[UpdateInfo]:
+    """The release as the R2 mirror describes it (no release notes there)."""
+    req = urllib.request.Request(_MIRROR_URL, headers={"User-Agent": _USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, context=ssl.create_default_context(), timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[Updater] mirror check failed: {exc}")
+        return None
+    tag = data.get("tag") or ""
+    if not tag or not _is_newer(tag, current_version):
+        return None
+    for name, a in (data.get("assets") or {}).items():
+        if "macos" in name.lower() and name.lower().endswith(".zip"):
+            return UpdateInfo(version=tag.lstrip("vV"), zip_url=a["url"], release_url=data.get("html_url", ""),
+                              notes="", sha256=a.get("sha256", ""), mirror_url=a["url"])
+    return None
 
 
 def download_update(
@@ -110,7 +138,35 @@ def download_update(
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     target = _CACHE_DIR / f"ThunderTalk-v{info.version}-macOS.zip"
 
-    req = urllib.request.Request(info.zip_url, headers={"User-Agent": _USER_AGENT})
+    sources = [u for u in dict.fromkeys([info.zip_url, info.mirror_url]) if u]
+    last: Optional[Exception] = None
+    for url in sources:
+        try:
+            _download_from(url, target, progress_cb)
+        except Exception as exc:
+            print(f"[Updater] download from {url.split('/')[2]} failed: {exc}")
+            last = exc
+            continue
+        if info.sha256 and _sha256(target) != info.sha256:
+            target.unlink(missing_ok=True)
+            last = ValueError("downloaded update does not match its sha256")
+            print(f"[Updater] {url.split('/')[2]} served a zip with the wrong sha256")
+            continue
+        return target
+    raise last or RuntimeError("no download source")
+
+
+def _sha256(path: pathlib.Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _download_from(url: str, target: pathlib.Path, progress_cb) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     ctx = ssl.create_default_context()
     with urllib.request.urlopen(req, context=ctx, timeout=60) as resp:
         total = int(resp.headers.get("Content-Length") or 0)
@@ -126,7 +182,6 @@ def download_update(
                 if progress_cb:
                     progress_cb(downloaded, total)
         tmp.replace(target)
-    return target
 
 
 def prepare_update(zip_path: pathlib.Path) -> pathlib.Path:

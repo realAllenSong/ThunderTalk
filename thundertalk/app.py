@@ -733,6 +733,15 @@ def main() -> None:
 
     QTimer.singleShot(20000, _update_model)
 
+    def _probe_sources() -> None:
+        # Which download hosts answer on this network (core/netsource.py): on one that
+        # cannot reach huggingface.co, model lookups go to the mirror from the start.
+        import threading
+        from thundertalk.core import netsource
+        threading.Thread(target=netsource.warm_up, name="net-sources", daemon=True).start()
+
+    QTimer.singleShot(3000, _probe_sources)
+
     from thundertalk.core import text_output
     proofread = window.proofread_page
     QTimer.singleShot(1000, proofread.refresh_for_startup)

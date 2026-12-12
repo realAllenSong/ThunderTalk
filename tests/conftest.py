@@ -121,6 +121,20 @@ def _energy_only_speech_gate(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _official_sources_only(request, monkeypatch):
+    """Downloads in tests go to the fake hub they set up, never to a real mirror
+    (core/netsource.py); tests of the mirrors themselves are marked mirrors."""
+    if "mirrors" in request.keywords:
+        return
+    from thundertalk.core import netsource as ns
+    monkeypatch.setattr(ns, "hf_endpoints", lambda: [ns.HF_OFFICIAL])
+    monkeypatch.setattr(ns, "candidates", lambda url: [url])
+    monkeypatch.setattr(ns, "manifest_entry", lambda repo_id: None)
+    monkeypatch.setattr(ns, "prefer_hf", lambda endpoint: None)
+    monkeypatch.setattr(ns, "warm_up", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_audio_log(monkeypatch):
     """Fake audio sessions must not fill the user's real diagnostic log."""
     from thundertalk.core import audio_diagnostics as diag
@@ -162,3 +176,4 @@ def no_audio_hw(monkeypatch):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_vad: run the bundled Silero VAD speech gate")
+    config.addinivalue_line("markers", "mirrors: use the real download-source logic (core/netsource.py)")

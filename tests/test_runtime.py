@@ -54,7 +54,7 @@ def test_install_is_atomic_and_idempotent(component):
     seen = []
     runtime.install(lambda pct, msg: seen.append((pct, runtime.installed())))
     assert runtime.installed() and not runtime.needed()
-    assert calls == [dict(resume=True, total_bytes=component[0]["size"])]
+    assert calls == [dict(resume=True, total_bytes=component[0]["size"], sha256=component[0]["sha256"])]
     assert all(not installed for pct, installed in seen if pct < 100)
     assert seen[-1] == (100, True)
     runtime.install()
