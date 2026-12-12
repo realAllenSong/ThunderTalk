@@ -507,9 +507,12 @@ def test_a_studio_engine_stays_busy_until_the_memory_policy_lists_it(isolated_ho
 def test_download_progress_is_one_compact_unit_in_the_buttons_place(page, qapp):
     from thundertalk.ui.pages import models_page
     row = page._find_row(SENSEVOICE)
-    ref = page._find_row("parakeet-tdt-06b-v3-int8")             # a Download button on the same page
     page.resize(808, 900)
     page.show()
+    for _ in range(3):
+        qapp.processEvents()
+    btn = row._btn                                               # where the Download button sat
+    ref_btn = btn.geometry().translated(btn.parentWidget().mapTo(row, btn.parentWidget().rect().topLeft()))
     row.set_downloading(True)
     row.set_progress(12, "20 / 163 MB")
     qapp.processEvents()
@@ -519,7 +522,6 @@ def test_download_progress_is_one_compact_unit_in_the_buttons_place(page, qapp):
     assert (row._prog_msg.text(), row._prog_pct.text()) == ("20 / 163 MB", "12%")
     text_bottom = row._prog_msg.geometry().bottom()
     assert 5 <= bar.geometry().top() - text_bottom <= 8      # the bar sits right under its text
-    ref_btn = ref._btn.geometry().translated(ref._btn.parentWidget().mapTo(ref, ref._btn.parentWidget().rect().topLeft()))
     centre = unit.geometry().center().y()
     assert abs(centre - ref_btn.center().y()) <= 1           # centred in the row like the button
     assert unit.geometry().right() == ref_btn.right()

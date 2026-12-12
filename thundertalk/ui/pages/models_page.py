@@ -370,6 +370,20 @@ class TranslationModeCard(QWidget):
 
 # ── variant row ──────────────────────────────────────────────────────────
 
+class _NameLabel(QLabel):
+    """Asks for its full one-line width and wraps only when the row is narrower,
+    so the longest name no longer sets the card's minimum width."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setWordWrap(True)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setWidth(self.fontMetrics().horizontalAdvance(self.text()) + 2)
+        return hint
+
+
 class VariantRow(QWidget):
     """One downloadable/activatable build of a model."""
 
@@ -400,7 +414,7 @@ class VariantRow(QWidget):
         left.setContentsMargins(0, 0, 0, 0)
         name_row = QHBoxLayout()
         name_row.setSpacing(8)
-        vlabel = QLabel(f"{info.name} · {_variant(info)}")
+        vlabel = _NameLabel(f"{info.name} · {_variant(info)}")
         self._vlabel = vlabel
         vlabel.setFont(theme.font(14, bold=True))
         vlabel.setStyleSheet(
@@ -411,7 +425,7 @@ class VariantRow(QWidget):
         if info.experimental or (is_recommended and compatible):
             self._status_badge = theme.badge(t(self._status_badge_key) if info.experimental else t("models.best_for_you"),
                                              "muted" if info.experimental else "orange")
-            name_row.addWidget(self._status_badge)
+            name_row.addWidget(self._status_badge, alignment=Qt.AlignmentFlag.AlignTop)
         name_row.addStretch()
         left.addLayout(name_row)
         self._facts = facts_label(_facts(info))

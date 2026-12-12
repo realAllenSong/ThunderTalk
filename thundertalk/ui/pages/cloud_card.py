@@ -69,11 +69,22 @@ def _combo(items: list[str], current: str, width: int = 220) -> QComboBox:
     return c
 
 
+def _shrinkable(c: QComboBox, width: int) -> QComboBox:
+    """Up to ``width`` wide, down to 140 px so the card fits a 900 px window;
+    add it with stretch so it takes its full width whenever there is room."""
+    c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    c.setMinimumContentsLength(8)
+    c.setMinimumWidth(140)
+    c.setMaximumWidth(width)
+    c.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    return c
+
+
 def _model_combo(pid: str, kind: str, settings, current: str, width: int = 280) -> QComboBox:
     """A pick-only list of the provider's models; the item data is the model id."""
     c = QComboBox()
     c.setFixedHeight(34)
-    c.setFixedWidth(width)
+    _shrinkable(c, width)
     theme.style_combo(c)
     _fill_models(c, pid, kind, settings, current)
     return c
@@ -216,7 +227,7 @@ class ProviderRow(QWidget):
             self._asr.currentIndexChanged.connect(lambda _i: self._on_asr_model(_combo_value(self._asr)))
             if self._asr.isEditable():
                 self._asr.lineEdit().editingFinished.connect(lambda: self._on_asr_model(_combo_value(self._asr)))
-            asr_row.addWidget(self._asr)
+            asr_row.addWidget(self._asr, stretch=1)
             self._use = theme.make_button(t("cloud.use_dictation"), "secondary", height=34, font_px=12)
             self._use.clicked.connect(self._on_use)
             asr_row.addWidget(self._use)
@@ -233,7 +244,7 @@ class ProviderRow(QWidget):
             if self._tts.isEditable():
                 self._tts.lineEdit().editingFinished.connect(
                     lambda: self._save_cfg(tts_model=_combo_value(self._tts)))
-            tts_row.addWidget(self._tts)
+            tts_row.addWidget(self._tts, stretch=1)
             if pid == "custom":
                 # A self-hosted server's voice names are its own: typed once.
                 self._voice = _combo([], cfg["voice"] or "alloy", width=170)
@@ -243,12 +254,12 @@ class ProviderRow(QWidget):
             else:
                 self._voice = QComboBox()
                 self._voice.setFixedHeight(34)
-                self._voice.setFixedWidth(200)
+                _shrinkable(self._voice, 200)
                 theme.style_combo(self._voice)
                 self._fill_voices()
                 self._voice.currentIndexChanged.connect(
                     lambda _i: self._save_cfg(voice=str(self._voice.currentData() or "")))
-            tts_row.addWidget(self._voice)
+            tts_row.addWidget(self._voice, stretch=1)
             tts_row.addStretch()
             ly.addLayout(tts_row)
 
