@@ -132,6 +132,14 @@ def recover_final(engine, samples: np.ndarray, preview: str = "", *, initial=Non
         return AsrResult("", len(samples) / 16000, int((time.perf_counter() - t0) * 1000),
                          getattr(engine, "current_model", None) or "unknown",
                          getattr(engine, "active_backend", ""))
+    if initial is None and has_audio_energy(samples) and hasattr(engine, "has_voice") \
+            and not engine.has_voice(samples):
+        # Music, singing, laughter: Silero hears a voice, the ASR's own encoder hears
+        # none anywhere in the take (voice_gate). Decoding would invent a sentence.
+        print("[Dictation] No voice in the take (encoder gate); nothing to paste")
+        return AsrResult("", len(samples) / 16000, int((time.perf_counter() - t0) * 1000),
+                         getattr(engine, "current_model", None) or "unknown",
+                         getattr(engine, "active_backend", ""))
     try:
         result = initial if initial is not None else engine.recognize(samples)
     except Exception as exc:

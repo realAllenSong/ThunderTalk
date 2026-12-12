@@ -822,6 +822,21 @@ class AsrEngine:
 
     # -- Inference --------------------------------------------------------
 
+    def has_voice(self, samples: np.ndarray, sample_rate: int = 16000) -> bool:
+        """False only when the encoder-level voice gate (voice_gate) is sure nobody
+        speaks in the take. Models it was not trained for always answer True."""
+        model = self._mlx_model
+        if model is None or sample_rate != 16000 or samples is None or not len(samples):
+            return True
+        from thundertalk.core import voice_gate
+        if getattr(self, "_voice_gate_for", None) is not model:
+            self._voice_gate_fits = voice_gate.fits(model)
+            self._voice_gate_for = model
+        if not self._voice_gate_fits:
+            return True
+        with self._locked(gpu=True):
+            return voice_gate.voiced(model, samples)
+
     def recognize(self, samples: np.ndarray, sample_rate: int = 16000,
                   *, preview: bool = False, cut_loops: bool = True) -> AsrResult:
         """*preview*: a live-preview decode of a partial clip. Generation is
