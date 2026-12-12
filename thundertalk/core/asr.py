@@ -26,6 +26,7 @@ import numpy as np
 
 from thundertalk.core.gpu_lock import GPU_LOCK
 from thundertalk.core.mlx_runtime import evaluate_model, serialized_mlx
+from thundertalk.core.model_metadata import COHERE_LANGUAGES as COHERE_LANGS
 
 
 # Strip leaked model special tokens from ASR output. Qwen3-ASR was
@@ -148,6 +149,13 @@ class AsrResult:
 # ---------------------------------------------------------------------------
 
 MOSS_DICTATION_SPAN_S = 60.0     # longest piece MOSS decodes in one pass while dictating
+# Cohere Transcribe keeps every intermediate buffer of a decode in MLX's cache; with the
+# default limit and no clear after each take, the process grew to 12 GB over a test set.
+COHERE_CACHE_BYTES = 1 << 30
+COHERE_WINDOW_S = 35.0           # the model's own window (mlx-audio cuts long audio near quiet points)
+# Cohere writes ASCII ",?!;:" after Chinese characters (219 times in 196 Chinese test clips).
+_RX_ASCII_AFTER_HAN = re.compile(r"(?<=[\u4e00-\u9fff])([,?!;:]) ?")
+_FULLWIDTH = str.maketrans(",?!;:", "，？！；：")
 _QWEN_LANG = {"en": "English", "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "ru": "Russian"}
 # Unicode ranges each language may write in (Latin is always allowed: names and terms).
 _SCRIPTS = {
@@ -254,6 +262,7 @@ class AsrEngine:
         self._recognizer = None          # sherpa-onnx recognizer (ONNX backends)
         self._mlx_model = None           # pre-loaded mlx model object
         self._moss_model = None          # MOSS-Transcribe-Diarize (mlx-audio)
+        self._cohere_model = None        # Cohere Transcribe 2.0 (mlx-audio cohere_asr_v2)
         self._apple = None               # Apple Speech framework (core/apple_speech.py)
         self._cloud: Optional[str] = None  # cloud model id "<provider>:<model>" (core/cloud.py)
         self._language_code = "auto"     # settings code, before mapping to Qwen names
@@ -283,6 +292,7 @@ class AsrEngine:
             self._recognizer is not None
             or self._mlx_model is not None
             or self._moss_model is not None
+            or self._cohere_model is not None
             or self._apple is not None
             or self._cloud is not None
         )
@@ -308,7 +318,7 @@ class AsrEngine:
     @property
     def uses_gpu(self) -> bool:
         """MLX models decode on the shared Metal GPU (under GPU_LOCK)."""
-        return self._mlx_model is not None or self._moss_model is not None
+        return self._mlx_model is not None or self._moss_model is not None or self._cohere_model is not None
 
     def _model_info(self):
         from thundertalk.core.models import BUILTIN_MODELS
@@ -317,6 +327,11 @@ class AsrEngine:
             return cloud.model_info(self._model_id or "")
         return next((m for m in BUILTIN_MODELS
                      if m.family == self._model_family and m.backend == self._active_backend), None)
+
+    @property
+    def file_window_s(self) -> float:
+        """Studio cuts a file into windows of this length the model's own way (0: at pauses)."""
+        return COHERE_WINDOW_S if self._cohere_model is not None else 0.0
 
     @property
     def max_clip_seconds(self) -> float:
@@ -448,6 +463,7 @@ class AsrEngine:
         self._recognizer = None
         self._mlx_model = None
         self._moss_model = None
+        self._cohere_model = None
         self._apple = None
         self._cloud = None
         from thundertalk.core import diarize
@@ -487,7 +503,7 @@ class AsrEngine:
         self._memory_mode = memory_mode
         self._active_backend = backend
 
-        if backend in ("mlx", "mlx-moss"):
+        if backend in ("mlx", "mlx-moss", "mlx-cohere"):
             from thundertalk.core import speech
             speech.release_gpu()          # an idle Studio voice model makes room
         if backend == "mlx":
@@ -498,6 +514,10 @@ class AsrEngine:
             if not _check_mlx():
                 raise RuntimeError("MLX is not available on this system")
             self._load_mlx_moss(model_dir)
+        elif backend == "mlx-cohere":
+            if not _check_mlx():
+                raise RuntimeError("MLX is not available on this system")
+            self._load_mlx_cohere(model_dir)
         elif backend == "apple":
             self._load_apple()
         elif backend == "cloud":
@@ -563,6 +583,27 @@ class AsrEngine:
         self._moss_model = diarize.load_model(owner=self)
         self._model_id = "MOSS-Transcribe-Diarize"
         print("[ASR] Loaded MOSS-Transcribe-Diarize via MLX (Metal GPU)")
+
+    @serialized_mlx
+    def _load_mlx_cohere(self, model_dir: str) -> None:
+        import mlx.core as mx
+        from mlx_audio.stt.utils import load_model
+
+        repo = source = model_dir
+        if model_dir.startswith("hf://"):
+            repo = source = model_dir[5:]
+            from thundertalk.core.models import hf_local_snapshot
+            cached = hf_local_snapshot(repo)       # what is on disk; never ask the Hub at load
+            if cached is not None:
+                source = str(cached)
+        mx.set_cache_limit(COHERE_CACHE_BYTES)
+        print(f"[ASR-Cohere] Loading {source!r}...")
+        model = load_model(source)
+        evaluate_model(model)
+        mx.clear_cache()
+        self._cohere_model = model
+        self._model_id = repo.split("/")[-1] if "/" in repo else os.path.basename(model_dir)
+        print(f"[ASR] Loaded {repo} via MLX (Metal GPU, no hotwords)")
 
     def _load_apple(self) -> None:
         """Nothing to load: check that macOS can recognise on device, asking
@@ -885,6 +926,10 @@ class AsrEngine:
             with GPU_LOCK:
                 return self._recognize_mlx(samples, sample_rate, preview=preview)
 
+        if self._cohere_model is not None:
+            with GPU_LOCK:
+                return self._recognize_cohere(samples, sample_rate, preview=preview)
+
         from thundertalk.core.vad import segment_audio
         segments = segment_audio(samples, sr=sample_rate, max_secs=self.max_clip_seconds)
         if len(segments) == 1:
@@ -976,6 +1021,55 @@ class AsrEngine:
             backend="mlx-moss",
             rtf=rtf,
         )
+
+    @serialized_mlx
+    def _recognize_cohere(self, samples: np.ndarray, sample_rate: int,
+                          preview: bool = False) -> AsrResult:
+        """Cohere Transcribe 2.0: the "clean" transcript (no fillers), language
+        detected unless the user chose one it knows. No hotwords: the model has no
+        prompt for them."""
+        import mlx.core as mx
+        from thundertalk.core.itn import normalize_numbers
+
+        mx.set_cache_limit(COHERE_CACHE_BYTES)
+        duration_secs = len(samples) / sample_rate
+        # Per window of at most COHERE_WINDOW_S, like the Qwen budget: a loop ends in seconds.
+        window = min(duration_secs, COHERE_WINDOW_S)
+        max_tokens = int(32 + 12 * window) if preview else int(64 + 24 * window)
+        code = self._language_code if self._language_code in COHERE_LANGS else "auto"
+        print(f"[ASR-Cohere] Starting transcribe ({duration_secs:.1f}s, lang={code})...")
+        t0 = time.perf_counter()
+
+        def decode(language: str) -> str:
+            try:
+                r = self._cohere_model.generate(samples.astype(np.float32), sample_rate=sample_rate,
+                                                language=language, transcript_mode="clean",
+                                                max_tokens=max_tokens)
+            finally:
+                mx.clear_cache()
+            return (r.text or "").strip()
+
+        text = decode(code)
+        if code == "auto" and not preview and foreign_script(text, self._auto_languages):
+            forced = next((c for c in reversed(self._auto_languages) if c in COHERE_LANGS), "en")
+            again = decode(forced)
+            print(f"[ASR-Cohere] Off-language output redone as {forced}: {text[:40]!r} → {again[:40]!r}")
+            text = again
+        inference_ms = int((time.perf_counter() - t0) * 1000)
+        print(f"[ASR-Cohere] Transcribe done in {inference_ms}ms")
+
+        cleaned = _RX_ASCII_AFTER_HAN.sub(lambda m: m.group(1).translate(_FULLWIDTH), _strip_special_tokens(text))
+        if cleaned != text:
+            print(f"[ASR-CLEAN] '{text}' → '{cleaned}'")
+            text = cleaned
+        if self._itn_enabled and text:
+            raw = text
+            text = normalize_numbers(text)
+            if text != raw:
+                print(f"[ASR-ITN] '{raw}' → '{text}'")
+        return AsrResult(text=text, duration_secs=duration_secs, inference_ms=inference_ms,
+                         model=self._model_id or "unknown", backend="mlx-cohere",
+                         rtf=(inference_ms / 1000) / duration_secs if duration_secs > 0 else 0.0)
 
     # A sound-alike stretch becomes the hotword when the decoder, shown the hotword, rates that
     # spelling at least this much (log-probability, nats) against what it wrote. Measured on 65

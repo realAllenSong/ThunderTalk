@@ -9,6 +9,8 @@ PARAKEET_LANGUAGES = tuple(
 # The MOSS card publishes 50+ coverage but only names Chinese/English and
 # the 14 challenge languages. Do not manufacture the remaining languages.
 MOSS_LANGUAGES = tuple("zh en ja ko fr de it pt es ru th vi fil ur tr".split())
+# The 14 languages on the Cohere Transcribe 2.0 card (English first: it is the strong one).
+COHERE_LANGUAGES = tuple("en zh ja ko de es fr it nl pl pt el ar vi".split())
 VOXCPM_LANGUAGES = tuple(
     "zh en ja ko ar my da nl fi fr de el he hi id it km lo ms no pl pt ru es sw sv fil th tr vi".split()
 )

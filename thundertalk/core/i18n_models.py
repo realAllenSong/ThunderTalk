@@ -137,6 +137,15 @@ MODELS = {
         "en": "~Real time · Apple silicon",
         "zh": "约实时速度 · Apple 芯片",
     },
+    # Measured 2026-12-11 per clip, end to end, model loaded (4 short clips, 4-12 s)
+    "models.speed.cohere_mlx": {
+        "en": "~30× real time · M3 Max",
+        "zh": "约 30 倍实时速度 · M3 Max",
+    },
+    "model.blurb.cohere-transcribe-2-8bit-mlx": {
+        "en": "English-first: fewer errors on English than ThunderTalk ASR; weaker on Chinese and names; no hotwords.",
+        "zh": "英文优先：英文错误比 ThunderTalk ASR 少；中文和人名术语较弱；不支持热词。",
+    },
     "model.blurb.funasr-nano-int8": {
         "en": "Chinese, English and Japanese, with hotwords. Faster and lighter; best when people talk nearby. Studio uses sentence-span timestamps.",
         "zh": "支持中英日语及热词。更快更省内存，旁边有人说话时最准。Studio 提供句段时间戳。",

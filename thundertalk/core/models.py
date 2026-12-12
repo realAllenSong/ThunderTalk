@@ -26,7 +26,7 @@ from typing import Optional
 
 
 from thundertalk.core.model_metadata import (
-    MOSS_LANGUAGES, PARAKEET_LANGUAGES, QWEN_LANGUAGES, SEAMLESS_LANGUAGES,
+    COHERE_LANGUAGES, MOSS_LANGUAGES, PARAKEET_LANGUAGES, QWEN_LANGUAGES, SEAMLESS_LANGUAGES,
 )
 
 
@@ -223,6 +223,25 @@ BUILTIN_MODELS: list[ModelInfo] = [
         accuracy_stars=0, hotword_support=True,
         download_url="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
     ),
+    # ── Cohere Transcribe 2.0 (English-first; Apache-2.0) ───────────────
+    ModelInfo(
+        id="cohere-transcribe-2-8bit-mlx",
+        params="2B",
+        languages=list(COHERE_LANGUAGES),
+        speed="cohere_mlx",
+        family="Cohere-Transcribe-2",
+        name="Cohere Transcribe 2.0",
+        variant="MLX 8-bit",
+        backend="mlx-cohere",
+        size_mb=2572,
+        language_count=len(COHERE_LANGUAGES),
+        accuracy_stars=0,
+        download_url="hf://mlx-community/cohere-transcribe-2.0-8bit",
+        hotword_support=False,
+        platform="apple-silicon",
+        max_clip_seconds=35.0,
+        notes="English-first · Metal GPU · no hotwords",
+    ),
     # ── Apple Speech (macOS built in, on-device only) ───────────────────
     # Languages are whatever this Mac has installed for on-device dictation
     # (filled in by refresh_system_models()); zh/en until then.
@@ -381,6 +400,8 @@ def get_models_dir() -> Path:
 
 
 TUNED_QWEN_ID = "qwen3-asr-06b-tuned-mlx"
+# Backends whose weights are downloaded into, and loaded from, the shared HuggingFace cache.
+HF_CACHE_BACKENDS = ("mlx", "mlx-cohere")
 TUNED_QWEN_URL = "hf://Oulasong/ThunderTalk-ASR-0.6B"     # ThunderTalk Model License (not Apache)
 
 
@@ -415,7 +436,7 @@ def is_downloaded(model_id: str) -> bool:
             return apple_speech.available() and bool(apple_speech.on_device_locales())
         except Exception:
             return False
-    if info and info.backend == "mlx":
+    if info and info.backend in HF_CACHE_BACKENDS:
         # MLX weights live in the shared HuggingFace cache (that is where
         # mlx-qwen3-asr resolves them). This used to return True
         # unconditionally, so a fresh install showed "Activate" and the
@@ -452,7 +473,7 @@ def get_model_path(model_id: str) -> Optional[str]:
     info = next((m for m in BUILTIN_MODELS if m.id == model_id), None)
     if info and info.built_in:
         return "apple://speech"
-    if info and info.backend == "mlx":
+    if info and info.backend in HF_CACHE_BACKENDS:
         local = _local_mlx_dir(model_id)
         return str(local) if local else info.download_url  # "hf://Qwen/Qwen3-ASR-0.6B" — resolved by asr.py
     if info and info.backend == "mlx-moss":
@@ -509,6 +530,8 @@ _REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
     # MOSS: AutoTokenizer + WhisperFeatureExtractor
     "mlx-moss": (("config.json",), ("*.safetensors",), ("tokenizer.json", "vocab.json"),
                  ("tokenizer_config.json",), ("preprocessor_config.json",)),
+    # mlx_audio cohere_asr_v2: config, weights and the tokenizer its post-load hook reads
+    "mlx-cohere": (("config.json",), ("*.safetensors",), ("tokenizer.json",)),
     # SeamlessM4T: AutoProcessor (sentencepiece tokenizer + feature extractor) and the model,
     # whose generate() reads the target-language map (text_decoder_lang_to_code_id) from
     # generation_config.json: without it every translation fails.
@@ -525,7 +548,7 @@ def _needs(repo_id: str) -> tuple[Optional[list], tuple]:
     info = next((m for m in BUILTIN_MODELS if m.download_url == "hf://" + repo_id), None)
     if info is None:
         return list(_MLX_ALLOW), ()
-    allow = list(info.hf_allow) or (list(_MLX_ALLOW) if info.backend == "mlx" else None)
+    allow = list(info.hf_allow) or (list(_MLX_ALLOW) if info.backend in HF_CACHE_BACKENDS else None)
     return allow, _REQUIRED.get(info.backend, _BASE_REQUIRED)
 
 
@@ -730,7 +753,7 @@ def partial_download_bytes(model_id: str) -> int:
     url = (info.download_url or "") if info else ""
     if info is None or info.built_in or not url.startswith("hf://") or is_downloaded(model_id):
         return 0
-    if info.backend == "mlx":
+    if info.backend in HF_CACHE_BACKENDS:
         blobs = _hf_repo_dir(url[len("hf://"):]) / "blobs"
         files = [f for f in blobs.iterdir() if f.is_file() or f.is_symlink()] if blobs.is_dir() else []
     else:
@@ -959,7 +982,7 @@ def _storage(info: ModelInfo) -> tuple[Optional[Path], Optional[str]]:
     the Hugging Face cache repo it loads from (MLX models), when present."""
     folder = get_models_dir() / info.id
     url = info.download_url or ""
-    repo = url[len("hf://"):] if info.backend in ("mlx", "mlx-moss") and url.startswith("hf://") else None
+    repo = url[len("hf://"):] if info.backend in (*HF_CACHE_BACKENDS, "mlx-moss") and url.startswith("hf://") else None
     return (folder if folder.is_dir() or folder.is_symlink() else None), repo
 
 
@@ -1551,7 +1574,7 @@ def download_model(
     if not url:
         raise ValueError("No download URL")
 
-    if info.backend == "mlx":
+    if info.backend in HF_CACHE_BACKENDS:
         # Pre-fetch into the shared HF cache with exactly the patterns
         # mlx_qwen3_asr uses, so load_model() finds everything locally
         # instead of downloading (invisibly) at activation time.
