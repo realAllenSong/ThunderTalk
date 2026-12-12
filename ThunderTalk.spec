@@ -107,9 +107,19 @@ custom_datas += [('thundertalk/core/nemotron_diarization/LICENSE-mlx-audio', 'th
                  ('thundertalk/core/nemotron_diarization/NOTICE', 'thundertalk/core/nemotron_diarization')]
 # foley_mlx resizes frames with PIL; keep all of PIL so the runtime component finds what it imports.
 hidden_imports += collect_submodules("PIL")
+# The build Python's sysconfig data names where it was installed on this Mac (the developer's
+# home folder and user name). Nothing at run time reads those paths: ship the upstream
+# placeholder prefix (python-build-standalone builds with --prefix=/install) instead.
+_sanitized = Path("build") / "sanitized_stdlib"
 for _file in _stdlib.rglob("*.py"):
     _rel = _file.relative_to(_stdlib)
     if not any(p in _skip_stdlib for p in _rel.parts):
+        if _file.name.startswith("_sysconfigdata"):
+            _clean = _sanitized / _rel
+            _clean.parent.mkdir(parents=True, exist_ok=True)
+            _clean.write_text(_file.read_text(encoding="utf-8").replace(sys.base_prefix, "/install")
+                              .replace(str(Path.home()), "/install"), encoding="utf-8")
+            _file = _clean
         custom_datas.append((str(_file), str(Path("runtime_stdlib") / _rel.parent)))
 # (assets/voices — built-in reference voices shared by IndexTTS and VoxCPM2 — ship with assets/)
 custom_datas += collect_data_files("mlx_indextts")

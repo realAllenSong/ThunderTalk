@@ -231,8 +231,48 @@ def prepare_update(zip_path: pathlib.Path) -> pathlib.Path:
             "Extracted bundle's executable is missing or not +x — refusing "
             "to install a broken bundle. Re-download manually from Releases."
         )
+    # The zip may come from a mirror (dl.entropinia.com) and its sha256 from that same mirror,
+    # so the bytes alone don't prove who built it. Install only an app signed by our own
+    # Developer ID team, intact and notarized; anything else stays out.
+    problem = verify_signature(new_app)
+    if problem:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        zip_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Update refused: {problem}. Re-download manually from Releases.")
     zip_path.unlink(missing_ok=True)   # extracted; no need to keep ~300 MB around
     return new_app
+
+
+# Apple Developer ID team that signs every ThunderTalk release (public: it is in each signature).
+TEAM_ID = "VA85NH6QKH"
+
+
+def _team_id(app: pathlib.Path) -> str:
+    out = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=2", str(app)],
+                         capture_output=True, text=True, timeout=60).stderr
+    for line in out.splitlines():
+        if line.startswith("TeamIdentifier="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def verify_signature(app: pathlib.Path) -> str:
+    """'' when ``app`` is intact, signed by our team and notarized; otherwise what is wrong."""
+    try:
+        v = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
+                           capture_output=True, text=True, timeout=600)
+        if v.returncode != 0:
+            return "its code signature is broken or missing"
+        team = _team_id(app)
+        if team != TEAM_ID:
+            return f"it is signed by another developer ({team or 'none'})"
+        a = subprocess.run(["/usr/sbin/spctl", "--assess", "--type", "execute", "-vv", str(app)],
+                           capture_output=True, text=True, timeout=600)
+        if a.returncode != 0 or "Notarized" not in a.stderr:
+            return "Apple has not notarized it"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"its signature could not be checked ({type(exc).__name__})"
+    return ""
 
 
 def install_update(new_app: pathlib.Path, app_path: pathlib.Path) -> None:

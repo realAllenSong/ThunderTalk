@@ -26,6 +26,13 @@ def _fake_zip(tmp_path, executable=True):
     return z
 
 
+@pytest.fixture(autouse=True)
+def _signed(request, monkeypatch):
+    """The fake bundles here aren't signed; the signature check has tests of its own."""
+    if "real_signature" not in request.node.name:
+        monkeypatch.setattr(updater, "verify_signature", lambda app: "")
+
+
 def test_prepare_extracts_checks_and_cleans(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
     monkeypatch.setattr(updater, "_CACHE_DIR", cache)
@@ -64,3 +71,26 @@ def test_install_writes_a_rename_first_helper_and_returns_at_once(tmp_path, monk
     # Rename first, ditto only as fallback, relaunch before the slow checks.
     assert script.index('mv "$NEW" "$OLD"') < script.index('ditto "$NEW" "$OLD"')
     assert script.index('open "$OLD"\n# Housekeeping') < script.index("codesign --verify")
+
+
+def test_real_signature_an_unsigned_update_is_refused(tmp_path, monkeypatch):
+    """A mirror could serve any zip with a matching sha256 it also serves: no signature, no install."""
+    monkeypatch.setattr(updater, "_CACHE_DIR", tmp_path / "cache")
+    z = _fake_zip(tmp_path)
+    with pytest.raises(RuntimeError, match="Update refused"):
+        updater.prepare_update(z)
+    assert not list((tmp_path / "cache").glob("thundertalk-update-*"))     # nothing left to install
+
+
+def test_real_signature_another_teams_app_is_refused(tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(updater.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "TeamIdentifier=ABCDE12345\nsource=Notarized Developer ID"))
+    assert "another developer" in updater.verify_signature(tmp_path)
+
+
+def test_real_signature_the_installed_release_passes():
+    app = updater.pathlib.Path("/Applications/ThunderTalk.app")
+    if not app.exists():
+        pytest.skip("no release installed here")
+    assert updater.verify_signature(app) == ""

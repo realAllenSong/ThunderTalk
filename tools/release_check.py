@@ -486,6 +486,16 @@ def area_ui(app: str, r: Report, out: Path, a) -> None:
         r.add("ui", t, p.returncode == 0, p.stdout.strip().splitlines()[-1][:120] if p.stdout.strip() else "")
 
 
+def area_security(app: str, r: Report, out: Path, a) -> None:
+    """tools/release_security.py on the app being released: signature, only public code, no secrets
+    or personal data, no fixable known vulnerability in bundled packages."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import release_security
+    res = release_security.run(app, network=not a.no_network)
+    for check, ok, detail in res.rows:
+        r.add("security", check, ok, detail)
+
+
 def area_memory(app: str, r: Report, out: Path, a) -> None:
     r.add("memory", "covered by transcribe/speak/compose runs", True, "idle release is unit-tested")
 
@@ -493,7 +503,7 @@ def area_memory(app: str, r: Report, out: Path, a) -> None:
 RUN = {"core": area_core, "transcribe": area_transcribe, "speak": area_speak, "fx": area_fx, "sfx": area_sfx,
        "foley": area_foley, "compose": area_compose, "timing": area_timing, "dialogue": area_dialogue,
        "mcp": area_mcp, "memory": area_memory, "ui": area_ui,
-       "unit": area_unit}
+       "unit": area_unit, "security": area_security}
 
 
 def touched(since: str) -> list[str]:
@@ -504,7 +514,8 @@ def touched(since: str) -> list[str]:
         if any(f.startswith(p) for f in files for p in prefixes):
             hit.append(area)
             hit += ALWAYS_WITH.get(area, [])
-    return [a for a in RUN if a in set(hit)] + (["unit"] if "unit" not in hit else [])
+    # unit tests and the security checks run for every release, whatever changed
+    return [a for a in RUN if a in set(hit)] + [x for x in ("unit", "security") if x not in hit]
 
 
 def main() -> int:
