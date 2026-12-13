@@ -128,6 +128,14 @@ def check_own_code(app: Path, r: Result) -> None:
                     if rel not in tracked:
                         data.append(rel)
     r.add("bundled thundertalk data files are in the public repo", not data, ", ".join(sorted(set(data))[:8]))
+    # ...and every data file of ours ships: a manifest left out of the spec once turned off
+    # mirror hash checks and the ModelScope fallback, and tests from source cannot see that.
+    bundled = set()
+    for folder in (app / "Contents" / "Resources" / "thundertalk", app / "Contents" / "Frameworks" / "thundertalk"):
+        if folder.is_dir():
+            bundled |= {f"thundertalk/{f.relative_to(folder).as_posix()}" for f in folder.rglob("*") if f.is_file()}
+    missing = sorted(t for t in tracked if not t.endswith(".py") and t not in bundled)
+    r.add("every data file of ours is in the bundle", not missing, ", ".join(missing[:8]))
     source = [p for p in (app / "Contents").rglob("thundertalk/**/*.py")]
     r.add("no .py source of ours beside the compiled code", not source, ", ".join(str(p.name) for p in source[:5]))
 

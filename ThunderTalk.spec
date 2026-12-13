@@ -83,6 +83,7 @@ for _name in sorted(_sys.stdlib_module_names - _skip_stdlib):
 custom_datas = [(str(_p), "assets" if _p.is_file() else f"assets/{_p.name}")
                 for _p in sorted(Path("assets").iterdir()) if not _p.name.startswith(".")]
 custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
+                 ('thundertalk/core/model_manifest.json', 'thundertalk/core'),     # mirror hash checks
                  ('thundertalk/core/runtime_music_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core'),
                  ('third_party/acestep', 'third_party/acestep')]
