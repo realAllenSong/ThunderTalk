@@ -2,6 +2,25 @@
 
 ThunderTalk 每个版本新增和修复的内容。带测量数据的完整说明见每个 [GitHub Release](https://github.com/realAllenSong/ThunderTalk/releases)。
 
+## v1.26.0（2026-12-12）
+
+- **音乐、笑声、噪声不再被写成一句话。** Silero VAD 已经挡住安静和大部分噪声，但音乐、唱歌和笑声会漏过去，识别模型随后写出一句没人说过的话。现在会读取识别时本来就要算的音频编码器输出，每 2 秒打一次分，只有整段录音里没有任何一处像人声时才丢弃。识别模型本身没有改动。在完整公开基准上通过 app 的口述流程实测，ThunderTalk ASR v3 加检查前 → 后：
+  - **HushBench 无人声片段仍写出文字：16.86% → 0.52%**（771 段中剩 4 段，都是笑声或咳嗽）。
+  - HushBench 夹在安静、噪声或音乐里的人声：词错误率 9.1% → 9.1%，200 段一段都没被丢。
+  - AISHELL-1 2.51%、FLEURS 中文 6.42%、FLEURS 英文 5.33%、SwitchLingua 6.4%、Earnings-22 10.73%、SPGISpeech 3.8%、VoxPopuli 3.2%、URGENT 5.41%：全部不变。
+  - AMI 10.60% → 10.62%、GigaSpeech 9.73% → 9.79%：各有一段很短的话（"Yeah."、"Let's take a quick break."）被丢。
+  - 速度：400 段语音交替开关检查各解码一次，耗时 1.005 倍，文字完全相同。
+  - 阈值只用独立的开发数据确定，基准测试集从未用于训练或调参。只作用于 ThunderTalk ASR 和 Qwen3-ASR 0.6B（同一个编码器），其他模型不受影响；检查本身出任何错时，照常解码。
+- **在任何网络下都能下载，包括中国大陆。** 每个下载都有自动备用来源（无需设置）：
+  - 模型：Hugging Face → hf-mirror.com → 魔搭 ModelScope（`oulasong/…`，ThunderTalk 自己的模型已同步过去）。
+  - 应用更新、运行组件和 GitHub 文件：GitHub → `dl.entropinia.com`（每 30 分钟同步一次的副本）。
+  - 运行组件需要的 Python 包：PyPI → 清华 → 阿里云镜像。
+  - 启动时探测哪些来源可用，顺序记住一小时。自己设置了 `HF_ENDPOINT` 的会照用。
+  - 镜像来的文件都先和原文件核对再使用：模型对照固定版本下每个文件的大小和哈希清单（23 个仓库），更新和 GitHub 文件对照 SHA-256。不一致的文件删除，换下一个来源。
+  - 实测（屏蔽 Hugging Face）：110 MB 模型经 hf-mirror 7.7 秒、经魔搭 23 秒下完；安装好的 1.26.0 在同样条件下自动转到魔搭，下载的文件与 Hugging Face 上的逐字节一致。缓存里 65 个模型文件全部与清单一致。
+- **更新必须由 ThunderTalk 签名。** 更新替换应用前必须通过 `codesign --verify --deep --strict`、带有 ThunderTalk 的 Developer ID 团队，并经过 Apple 公证；否则拒绝安装并删除。和文件来自同一个镜像的哈希证明不了什么。
+- **每个发布包都过一遍安全检查。** 解开打好的应用，出现以下情况就不发布：签名损坏或未公证、有不在这个公开仓库里的代码、少了这个仓库里的数据文件、密钥或令牌（文件和编译后的代码里都查）、构建机的用户名、主目录或邮箱、密钥/证书/数据库文件、已有修复版本的已知漏洞依赖。第一次运行发现了随包 Python 配置里的构建机用户名（已去掉）、三个过时依赖（已升级：mcp 1.30.0、Pillow 13.0.0、cryptography 51.0.1；torch 的 PYSEC-2025-194 需要本机访问且 ThunderTalk 不用相关接口，2027-03-31 前复查），以及打包时漏掉的模型哈希清单（已补上）。
+
 ## v1.25.0（2026-12-12）
 
 - **新增可选识别模型 Cohere Transcribe 2.0 和 2.0 Nano。** Cohere 的开源语音模型（Apache-2.0，14 种语言），通过 mlx-audio 0.6.10 在 Apple GPU 上运行。它们是可选模型，ThunderTalk ASR 仍是默认和推荐模型。与 ThunderTalk ASR 0.6B v3 在同一批音频上的对比（词错误率，越低越好）：

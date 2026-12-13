@@ -2,6 +2,25 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.26.0 (2026-12-12)
+
+- **No more invented sentences for music, laughter or noise.** Silero VAD already stopped silence and most noise, but music, singing and laughter got through, and the recognizer then wrote a sentence nobody said. A small check now reads the audio encoder's own output (which recognition computes anyway), scores every 2 s of the take, and drops the take only when no stretch of it sounds like a voice. The recognizer itself is unchanged. Measured on the full public benchmark through the app's dictation path, ThunderTalk ASR v3 before → after:
+  - **HushBench clips with no voice that still got text: 16.86 % → 0.52 %** (4 of 771 clips, all laughter or coughs).
+  - HushBench speech hidden in silence, noise or music: word error rate 9.1 % → 9.1 %, none of the 200 clips dropped.
+  - AISHELL-1 2.51 %, FLEURS Chinese 6.42 %, FLEURS English 5.33 %, SwitchLingua 6.4 %, Earnings-22 10.73 %, SPGISpeech 3.8 %, VoxPopuli 3.2 %, URGENT 5.41 %: all unchanged.
+  - AMI 10.60 % → 10.62 % and GigaSpeech 9.73 % → 9.79 %: one short clip each ("Yeah.", "Let's take a quick break.") is now dropped.
+  - Speed: 400 speech clips decoded with the check on and off in alternating order: 1.005× the time, identical text.
+  - The threshold was set on held-out development data only; none of the benchmark sets were used to train or tune it. It applies to ThunderTalk ASR and Qwen3-ASR 0.6B (same encoder); other models are left alone, and if the check fails for any reason the take is decoded as before.
+- **Downloads work from any network, mainland China included.** Every download now has fallbacks, chosen automatically (there is nothing to set):
+  - Models: Hugging Face → hf-mirror.com → ModelScope (`oulasong/…`, ThunderTalk's own models mirrored there).
+  - App updates, runtime components and GitHub files: GitHub → `dl.entropinia.com` (a copy synced every 30 minutes).
+  - Python packages for runtime components: PyPI → Tsinghua → Aliyun mirrors.
+  - The app probes which sources answer at launch and remembers the order for an hour. If you set `HF_ENDPOINT` yourself, it is respected.
+  - Everything that comes from a mirror is checked against the original before it is used: models against a manifest of every file's size and hash at a pinned commit (23 repos), updates and GitHub files against their SHA-256. A file that does not match is deleted and the next source is tried.
+  - Measured with Hugging Face blocked: a 110 MB model came through hf-mirror in 7.7 s and through ModelScope in 23 s; all 65 cached model files matched the manifest. The installed 1.26.0, under the same block, switched to ModelScope by itself, and the files it downloaded are byte-identical to Hugging Face's.
+- **Updates must be signed by ThunderTalk.** Before an update replaces the app, it must pass `codesign --verify --deep --strict`, carry ThunderTalk's Developer ID team, and be notarized by Apple; otherwise it is refused and deleted. A hash alone proves nothing when it comes from the same mirror as the file.
+- **A security check runs on every release build.** It unpacks the finished app and fails the release on: a broken signature or missing notarization, any code of ours that is not in this public repository, any data file of this repository missing from the app, keys or tokens (in files and in compiled code), the build machine's user name, home folder or e-mail, key/certificate/database files, and bundled packages with a known, fixed vulnerability. Its first run found the build machine's user name inside the bundled Python configuration (removed), the model hash list missing from the package (now included), and three outdated packages (updated: mcp 1.30.0, Pillow 13.0.0, cryptography 51.0.1; torch's PYSEC-2025-194 needs local access and an API ThunderTalk does not use, and is reviewed again by 2027-03-31).
+
 ## v1.25.0 (2026-12-12)
 
 - **Cohere Transcribe 2.0 and 2.0 Nano as optional recognizers.** Cohere's open speech models (Apache-2.0, 14 languages) run on the Apple GPU through mlx-audio 0.6.10. They are optional: ThunderTalk ASR stays the default and the recommended model. Measured against ThunderTalk ASR 0.6B v3 on the same clips (token errors, lower is better):

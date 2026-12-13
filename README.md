@@ -37,12 +37,12 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.25
+## What's new in v1.26
 
-- **Cohere Transcribe 2.0 and 2.0 Nano as optional recognizers** (Apache-2.0, on the Apple GPU). Cohere 2B makes fewer errors on English than ThunderTalk ASR (short English 4.32 % → 3.32 %, long 4.74 % → 3.23 %) and is weaker on Chinese and names; Nano matches it on English at ~54× real time. ThunderTalk ASR stays the default.
-- **The Models page fits the narrowest window**, and Greek, Arabic and Vietnamese text is no longer redone as English.
+- **No more invented sentences for music, laughter or noise.** A check on the recognizer's own audio encoder drops a take only when no stretch of it sounds like a voice: on HushBench, clips with no voice that still got text went from 16.86 % to 0.52 %, with speech accuracy unchanged on 9 of 10 public sets and speed within 0.5 %.
+- **Downloads work from any network, mainland China included**: models fall back to hf-mirror.com and ModelScope, updates to `dl.entropinia.com`, every mirrored file checked against the original's hash. Updates must be signed by ThunderTalk and notarized by Apple.
 
-Last release (v1.24): delete downloaded models, cancel in every download stage, resume cancelled downloads.
+Last release (v1.25): Cohere Transcribe 2.0 and Nano as optional recognizers, the Models page fits the narrowest window.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
