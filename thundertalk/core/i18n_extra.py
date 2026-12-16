@@ -189,10 +189,11 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "支持 30 种语言及 22 种中文方言。",
     },
     "model.blurb.qwen3-asr-06b-tuned-mlx": {
+        # v3, the revision models.HF_REVISIONS pins (model card, "v3 results"); keep in step when the pin moves
         "en": "ThunderTalk's own fine-tune of Qwen3-ASR-0.6B, 8-bit: the most accurate and fastest dictation "
-              "model here (8.0% token errors on the standard test set vs 8.7% for the original, about 3× faster).",
+              "model here (fewer errors than the original, about 3× faster, 84% of developer and AI names written right).",
         "zh": "ThunderTalk 自己微调并 8 位量化的 Qwen3-ASR-0.6B：这里最准也最快的听写模型"
-              "（标准测试集错误率 8.0%，原版 8.7%；速度约为原版 3 倍）。",
+              "（错误比原版少，速度约为原版 3 倍，开发者和 AI 名词 84% 能写对）。",
     },
     "model.blurb.qwen3-asr-06b-int8": {
         "en": "Runs on the CPU, at about the same speed as the GPU build.",
