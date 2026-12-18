@@ -462,12 +462,30 @@ class SettingsPage(QWidget):
             self._mic_combo.removeItem(1)
         for name in names:
             self._mic_combo.addItem(name)
+        self._auto_mic = self._auto_mic_name(names)
+        self._mic_combo.setItemText(0, self._auto_label())
         current = self._settings.microphone
         if current != "auto":
             idx = self._mic_combo.findText(current)
             if idx >= 0:
                 self._mic_combo.setCurrentIndex(idx)
         self._mic_combo.blockSignals(False)
+
+    @staticmethod
+    def _auto_mic_name(names: list[str]) -> str:
+        """The mic Auto would record from right now (CoreAudio read on the
+        audio thread, so a wedged HAL can't freeze Settings)."""
+        try:
+            from thundertalk.core.audio_executor import get_executor
+            from thundertalk.core.input_devices import auto_choice
+            choice = get_executor().call(lambda: auto_choice(names), timeout=2.0)
+            return choice.name or choice.default or ""
+        except Exception:
+            return ""
+
+    def _auto_label(self) -> str:
+        mic = getattr(self, "_auto_mic", "")
+        return t("settings.mic.auto_now").format(mic=mic) if mic else t("settings.mic.auto")
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -617,7 +635,7 @@ class SettingsPage(QWidget):
         self._mem_restart_hint.setText(t("settings.memory.restart_hint"))
         self._open_btn.setText(t("settings.logs.open"))
         self._setup_btn.setText(t("onb.rerun"))
-        self._mic_combo.setItemText(0, t("settings.mic.auto"))
+        self._mic_combo.setItemText(0, self._auto_label())
         self._bar_combo.setItemText(0, t("settings.bar.top"))
         self._bar_combo.setItemText(1, t("settings.bar.bottom"))
         self._bar_combo.setItemText(2, t("settings.bar.custom"))

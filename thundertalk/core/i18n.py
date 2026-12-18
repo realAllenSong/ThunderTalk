@@ -348,10 +348,11 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings.mic.auto": {
         "en": "Auto (System Default)", "zh": "自动（系统默认）",
     },
+    "settings.mic.auto_now": {"en": "Auto (now: {mic})", "zh": "自动（当前：{mic}）"},
     "settings.mic.label": {"en": "Microphone", "zh": "麦克风"},
     "settings.mic.desc": {
-        "en": "Select recording device. Auto follows macOS system default.",
-        "zh": "选择录音设备，自动模式跟随系统默认。",
+        "en": "Select recording device. Auto follows the macOS default, and skips the MacBook mic while the lid is closed.",
+        "zh": "选择录音设备。自动模式跟随系统默认，合盖时跳过 MacBook 内置麦克风。",
     },
     "settings.mute.label": {
         "en": "Mute Speakers During Recording", "zh": "录音时静音扬声器",

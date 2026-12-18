@@ -113,6 +113,19 @@ EXTRA: dict[str, dict[str, str]] = {
     "overlay.load_model": {"en": "Load a model first", "zh": "请先加载模型"},
     "overlay.no_model": {"en": "No model loaded", "zh": "尚未加载模型"},
     "overlay.mic_unavailable": {"en": "Mic unavailable", "zh": "麦克风不可用"},
+    "overlay.mic_silent": {"en": "“{mic}” hears nothing", "zh": "「{mic}」没有声音"},
+    "overlay.mic_silent.lid": {
+        "en": "“{mic}” is off while the lid is closed",
+        "zh": "「{mic}」没有声音：合盖时它不工作",
+    },
+    "overlay.mic_silent.hint": {
+        "en": "No sound at all from “{mic}”. Is it muted? Pick another mic in Settings › Microphone.",
+        "zh": "「{mic}」一直没有声音。检查一下是否静音，或到「设置 › 麦克风」换一个。",
+    },
+    "overlay.mic_silent.hint_lid": {
+        "en": "“{mic}” is off while the lid is closed. Open the lid, or pick another mic in Settings › Microphone.",
+        "zh": "「{mic}」没有声音：合盖时内置麦克风不工作。打开盖子，或到「设置 › 麦克风」选另一个。",
+    },
     "overlay.no_translator": {"en": "Translation model not loaded", "zh": "翻译模型尚未加载"},
     "overlay.press_to_stop": {"en": "{key} to finish", "zh": "按 {key} 结束"},
     "overlay.done": {"en": "Pasted", "zh": "已粘贴"},

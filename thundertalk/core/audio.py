@@ -22,6 +22,7 @@ SAMPLE_RATE = 16_000
 CHANNELS = 1
 
 _FADE_SAMPLES = int(SAMPLE_RATE * 0.010)  # 10ms fade
+_DIGITAL_SILENCE = 1e-7                    # below one 24-bit step: the device hears nothing
 _SKIP_CHUNKS = 5                           # discard first N callback chunks (~50ms)
 
 # Watchdog budgets (seconds). Generous enough that healthy CoreAudio
@@ -89,6 +90,21 @@ def _resolve_device_idx(name: Optional[str]) -> Optional[int]:
     return None
 
 
+def _auto_device_name() -> Optional[str]:
+    """MUST run on the executor thread. Auto = macOS default input, except a
+    MacBook's built-in mic while the lid is closed (it records pure zeros):
+    then the best other real microphone. None = keep the system default."""
+    try:
+        from thundertalk.core.input_devices import auto_choice
+        choice = auto_choice(_query_input_device_names())
+    except Exception as exc:
+        print(f"[Audio] auto device check failed: {type(exc).__name__}")
+        return None
+    if choice.name:
+        print(f"[Audio] Auto: lid closed, '{choice.default}' is off; using '{choice.name}'")
+    return choice.name
+
+
 def _full_reinit() -> None:
     """MUST run on the executor thread. Catches hot-plugged hardware."""
     sd._terminate()
@@ -106,6 +122,10 @@ class AudioRecorder:
         self._skip_counter = 0
         self._current_rms: float = 0.0
         self._exec = get_executor()
+        self._heard = False                  # any sample above digital silence this take
+        self._captured = 0                   # samples captured this take
+        self.device_name: Optional[str] = None   # what the stream actually opened
+        self.lid_closed_builtin = False      # that device is a MacBook mic with the lid shut
 
     @staticmethod
     def list_devices() -> list[str]:
@@ -141,10 +161,14 @@ class AudioRecorder:
             self.stop()
             self._chunks.clear()
             self._skip_counter = 0
+            self._heard = False
+            self._captured = 0
+            self.device_name = None
+            self.lid_closed_builtin = False
             self._recording = True
 
             def _open() -> sd.InputStream:
-                dev_idx = _resolve_device_idx(device)
+                dev_idx = _resolve_device_idx(device or _auto_device_name())
                 stream = sd.InputStream(
                     samplerate=self._sr,
                     channels=CHANNELS,
@@ -173,6 +197,14 @@ class AudioRecorder:
                     lambda: sd.query_devices(self._stream.device),
                     timeout=_QUERY_TIMEOUT_S,
                 )
+                self.device_name = actual["name"]
+                try:
+                    from thundertalk.core import input_devices
+                    self.lid_closed_builtin = self._exec.call(
+                        lambda: input_devices.is_built_in(actual["name"]) and input_devices.lid_closed(),
+                        timeout=_QUERY_TIMEOUT_S)
+                except Exception:
+                    self.lid_closed_builtin = False
                 print(
                     f"[Audio] Recording on: {actual['name']}  "
                     f"sr={actual['default_samplerate']}  "
@@ -243,6 +275,14 @@ class AudioRecorder:
         return np.concatenate(chunks)
 
     @property
+    def silent_seconds(self) -> float:
+        """Seconds captured so far in which the device gave nothing but digital
+        silence (exact zeros, below one 24-bit step). A real mic in a silent
+        room still has a noise floor far above this; a closed-lid MacBook mic,
+        a muted interface or a dead device does not. 0 once anything is heard."""
+        return 0.0 if self._heard else self._captured / self._sr
+
+    @property
     def is_recording(self) -> bool:
         return self._recording
 
@@ -263,4 +303,7 @@ class AudioRecorder:
                 return
             chunk = indata[:, 0].copy()
             self._chunks.append(chunk)
+            self._captured += len(chunk)
+            if not self._heard and float(np.max(np.abs(chunk))) > _DIGITAL_SILENCE:
+                self._heard = True
             self._current_rms = float(np.sqrt(np.mean(chunk ** 2)))

@@ -44,6 +44,9 @@ from thundertalk.ui.tray import TrayIcon
 
 import numpy as np
 
+# Seconds of pure digital zeros before we call a microphone deaf.
+SILENT_MIC_S = 0.8
+
 
 _BENIGN_QT_NOISE = (
     "propagateSizeHints",                 # Cocoa plugin, harmless
@@ -1098,6 +1101,17 @@ def main() -> None:
                         overlay.show_error(t("overlay.too_short"))
                     return
 
+                if pipe.recorder.silent_seconds >= SILENT_MIC_S:
+                    # Nothing but digital zeros: no model can find words in it,
+                    # and "No speech detected" would hide the real problem.
+                    print(f"[Toggle] Mic gave digital silence: {pipe.recorder.device_name!r}")
+                    audio_diagnostic("microphone_silent", lid=bool(pipe.recorder.lid_closed_builtin))
+                    DICTATION.end()
+                    if not cancelled:
+                        state.set_recording(st.REC_IDLE)
+                        overlay.show_error(_silent_mic_text(hint=False), 6000)
+                    return
+
                 recording = _recording_of(samples, take)
 
                 def _done(text, ms, dur, backend, rtf):
@@ -1388,10 +1402,24 @@ def main() -> None:
     # recording so idle CPU stays near zero.
     _level_timer = QTimer()
     _level_timer.setInterval(40)
+    def _silent_mic_text(hint: bool) -> str:
+        rec = pipe.recorder
+        mic = rec.device_name or t("settings.mic.label")
+        lid = rec.lid_closed_builtin
+        key = {(True, True): "overlay.mic_silent.hint_lid", (True, False): "overlay.mic_silent.hint",
+               (False, True): "overlay.mic_silent.lid", (False, False): "overlay.mic_silent"}[(hint, lid)]
+        return t(key).format(mic=mic)
+
     def _push_level() -> None:
         rms = pipe.recorder.current_rms
         overlay.set_audio_level(rms)
         state.push_level(rms)
+        # A mic that gives pure digital zeros (closed MacBook lid, muted
+        # interface) can't hear anyone: say which one, while still recording.
+        if pipe._recording and pipe.recorder.silent_seconds >= SILENT_MIC_S:
+            hint = _silent_mic_text(hint=True)
+            if overlay.preview_text != hint:
+                overlay.set_preview_text(hint)
 
     _level_timer.timeout.connect(_push_level)
 

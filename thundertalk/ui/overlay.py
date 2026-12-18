@@ -202,6 +202,10 @@ class VoiceOverlay(QWidget):
         self.update()
 
     @property
+    def preview_text(self) -> str:
+        return self._preview
+
+    @property
     def preview_lines(self) -> list[str]:
         return list(self._pv_lines)
 
@@ -288,14 +292,14 @@ class VoiceOverlay(QWidget):
         self._present()
         self._hide_timer.start(1500)
 
-    def show_error(self, msg: str) -> None:
+    def show_error(self, msg: str, ms: int = 2600) -> None:
         self._reset_diff()
         self._set_preview_lines([])
         self._state = self._ERROR
         self._text = msg[:70]
         self._anim.stop()
         self._present()
-        self._hide_timer.start(2600)
+        self._hide_timer.start(ms)
 
     def hide_overlay(self) -> None:
         self._hide_timer.stop()
@@ -577,8 +581,18 @@ class VoiceOverlay(QWidget):
             available -= width + 16
             p.setFont(f)
             p.setPen(_PAPER)
-        p.drawText(QRectF(50, 0, available, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   fm.elidedText(self._text, Qt.TextElideMode.ElideRight, available))
+        box = QRectF(50, 0, available, h)
+        flags = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+        if self._state == self._ERROR and fm.horizontalAdvance(self._text) > available:
+            # An alert that explains itself may take two lines; past that, elide.
+            f2 = theme.font(12, bold=True)
+            fm2 = QFontMetrics(f2)
+            wrap = flags | Qt.TextFlag.TextWordWrap
+            if fm2.boundingRect(box.toRect(), wrap, self._text).height() <= h - 4:
+                p.setFont(f2)
+                p.drawText(box, wrap, self._text)
+                return
+        p.drawText(box, flags, fm.elidedText(self._text, Qt.TextElideMode.ElideRight, available))
 
     def _paint_preview(self, p: QPainter) -> None:
         p.setPen(QPen(_RULE, 1))
