@@ -109,6 +109,27 @@ def _remember_dictation(history, recording, raw_text, pasted_text, duration, ms,
     return worker
 
 
+def _journal_done(journal, recording) -> None:
+    """The take reached its end (History entry written, or nothing to keep)."""
+    tid = recording.get("journal") if recording else None
+    if tid:
+        journal.finish(tid)
+
+
+class RecoverWorker(QThread):
+    """Recognises takes a previous run left unfinished (see core/take_journal)."""
+
+    done = Signal(object)        # [(Interrupted, text, how)]
+
+    def __init__(self, takes, decode) -> None:
+        super().__init__()
+        self._takes, self._decode = takes, decode
+
+    def run(self) -> None:
+        from thundertalk.core.take_journal import recover_text
+        self.done.emit([(tk, *recover_text(tk, self._decode)) for tk in self._takes])
+
+
 class AsrWorker(QThread):
     """Runs ASR inference off the main thread."""
 
@@ -489,7 +510,15 @@ def main() -> None:
     settings = Settings()
     history = HistoryStore()
     pipe = Pipeline(settings)
+    # A take in flight survives the app going away (quit, update, crash, kill):
+    # its audio and recognised text are journalled and recovered on next start.
+    from thundertalk.core.take_journal import TakeJournal
+    journal = TakeJournal(pipe.recorder.chunks)
+
     def _shutdown_recording():
+        # Keep the journal of a take still recording or being recognised: the
+        # next start recognises it and puts it in History.
+        journal.stop_writing()
         session = pipe._ducking_session or pipe._stopping_session
         if session is not None:
             session.microphone_transition("close")
@@ -585,6 +614,8 @@ def main() -> None:
     local_live = LocalStream(pipe.recorder.snapshot, pipe.asr.recognize_window,
                              lambda: pipe.asr.max_clip_seconds, pipe.asr.stream_token, lock=DICTATION_GPU)
     pipe.asr.attach_local_stream(local_live)
+    local_live.on_piece = journal.note_text
+    live.text_changed.connect(journal.note_preview)
 
     # --- Cloud dictation: each finished stretch of speech goes to the selected
     # cloud model while recording (sent once), so the preview is that model's
@@ -593,6 +624,7 @@ def main() -> None:
     cloud_live = CloudStream(pipe.recorder.snapshot,
                              lambda x, prev: pipe.asr.cloud_segment(x, prev).text)
     pipe.asr.attach_stream(cloud_live)
+    cloud_live.text_changed.connect(journal.note_preview)
     cloud_live.text_changed.connect(
         lambda text: overlay.set_preview_text(text) if settings.get("live_preview") else None)
 
@@ -816,11 +848,13 @@ def main() -> None:
         text = (text or "").strip() or (recording or {}).get("preview", "").strip()
         audio_diagnostic("dictation_cancel_kept", audio=bool(keep), chars=len(text))
         if samples is None or len(samples) < 800 or not (text or keep):
+            _journal_done(journal, recording)
             return
         _save_recent_recording(recording, text, "", keep, recognition_source="cancelled")
         history.add(text=text, duration_secs=dur if dur is not None else len(samples) / 16000,
                     inference_ms=ms, model=recording["model"], recognition_source="cancelled",
                     recording_path=recording.get("recording_path", ""))
+        _journal_done(journal, recording)
         QTimer.singleShot(50, window.home_page.refresh)
 
     def _handle_asr_done(text: str, ms: int, dur: float, backend: str, rtf: float,
@@ -887,6 +921,7 @@ def main() -> None:
                                  pipe.asr.current_model or "unknown", source,
                                  settings.get("keep_recent_recordings"))
             QTimer.singleShot(50, window.home_page.refresh)
+        _journal_done(journal, recording)
 
         if text:
             overlay.hide_overlay()
@@ -960,6 +995,7 @@ def main() -> None:
         state.set_recording(st.REC_IDLE)
         print(f"[ASR] Error: {msg}")
         _save_recent_recording(recording, "", "", settings.get("keep_recent_recordings"))
+        _journal_done(journal, recording)
         overlay.show_error(msg[:40])
 
     def _track_worker(w) -> None:
@@ -1077,6 +1113,7 @@ def main() -> None:
             take = pipe._take_id
 
             def _finalize_stop() -> None:
+                journal.stop_writing()              # before the recorder lets go of its chunks
                 try:
                     samples = stop_recording_and_restore(pipe.recorder, session)
                 except Exception as exc:
@@ -1089,12 +1126,14 @@ def main() -> None:
                     pipe._stopping = False
                     pipe._stopping_session = None
                     _sync_escape()
+                journal.replace_audio(samples)       # the whole take, tail included
                 stop_ms = int((time.perf_counter() - t_stop) * 1000)
                 print(f"[Toggle] Restoring system audio ({stop_ms}ms total)")
                 cancelled = take == pipe._cancelled_take   # Esc: recognise, keep, don't paste
 
                 if samples is None or len(samples) < 800:
                     print("[Toggle] Too short (audio already restored on stop)")
+                    journal.finish()
                     DICTATION.end()
                     if not cancelled:
                         state.set_recording(st.REC_IDLE)
@@ -1106,6 +1145,7 @@ def main() -> None:
                     # and "No speech detected" would hide the real problem.
                     print(f"[Toggle] Mic gave digital silence: {pipe.recorder.device_name!r}")
                     audio_diagnostic("microphone_silent", lid=bool(pipe.recorder.lid_closed_builtin))
+                    journal.finish()
                     DICTATION.end()
                     if not cancelled:
                         state.set_recording(st.REC_IDLE)
@@ -1133,6 +1173,7 @@ def main() -> None:
                     translator = pipe.get_translator()
                     if not translator.can_translate:
                         print("[Toggle] Direct translation but model not loaded")
+                        journal.finish()
                         DICTATION.end()
                         state.set_recording(st.REC_IDLE)
                         overlay.show_error(t("overlay.no_translator"))
@@ -1150,6 +1191,7 @@ def main() -> None:
                 # is pasted, then shows the review popup.
                 if not pipe.asr.is_loaded:
                     print("[Toggle] No ASR model (audio already restored on stop)")
+                    journal.finish()
                     DICTATION.end()
                     state.set_recording(st.REC_IDLE)
                     overlay.show_error(t("overlay.no_model"))
@@ -1238,7 +1280,8 @@ def main() -> None:
                 "language": settings.transcription_language,
                 "hotwords": list(settings.hotwords),
                 "keep": settings.get("keep_recent_recordings"),
-                "take": take}
+                "take": take,
+                "journal": journal.take_id}
 
     @Slot()
     def on_escape() -> None:
@@ -1296,6 +1339,8 @@ def main() -> None:
             return False
         pipe._starting = False
         pipe._recording = True
+        journal.begin(new_recording_id(), model=settings.active_model_id or pipe.asr.current_model or "unknown",
+                      language=settings.transcription_language)
         state.set_recording(st.REC_RECORDING)
         live.reset()
         if pipe.asr.is_cloud:
@@ -1638,5 +1683,60 @@ def main() -> None:
     QTimer.singleShot(4_000, window.about_page.trigger_background_check)
 
     app.aboutToQuit.connect(hotkey.stop)
+
+    # --- Takes a previous run never finished (quit, update, crash, kill
+    # mid-dictation): recognise what is left and put them in History.
+    from thundertalk.core.take_journal import MIN_RECOVER_S, interrupted_takes
+    _orphans = interrupted_takes()
+    _recover_wait = {"ticks": 0}
+
+    def _recover_interrupted() -> None:
+        engine_ready = pipe.asr.is_loaded and not pipe.asr.is_cloud
+        _recover_wait["ticks"] += 1
+        if not engine_ready and _recover_wait["ticks"] < 60:      # up to 2 min for the model
+            QTimer.singleShot(2000, _recover_interrupted)
+            return
+
+        def _decode(x):
+            from thundertalk.core.dictation import recover_final
+            with DICTATION_GPU:
+                return recover_final(pipe.asr, x, "").text
+
+        worker = RecoverWorker(_orphans, _decode if engine_ready else None)
+
+        def _done(results) -> None:
+            kept = 0
+            for tk, text, how in results:
+                if not text and (len(tk.samples) < MIN_RECOVER_S * 16000 or not has_speech(tk.samples)):
+                    tk.discard()
+                    continue
+                rec = {"samples": tk.samples, "preview": tk.preview, "preview_stats": {},
+                       "model": tk.model or "unknown", "language": tk.language,
+                       "hotwords": list(settings.hotwords), "keep": True}
+                _save_recent_recording(rec, text, text, True, recognition_source="interrupted", force=True)
+                history.add(text=text, duration_secs=len(tk.samples) / 16000, inference_ms=0,
+                            model=tk.model or "unknown", recognition_source="interrupted",
+                            recording_path=rec.get("recording_path", ""), timestamp=tk.started or None)
+                tk.discard()
+                kept += 1
+                print(f"[Journal] recovered an interrupted take ({len(tk.samples) / 16000:.1f}s, {how})")
+            if kept:
+                window.home_page.refresh()
+                window.show_toast(t("toast.take_recovered").format(n=kept), "success", 6000)
+
+        worker.done.connect(_done)
+        _track_worker(worker)
+        worker.start()
+
+    if _orphans:
+        QTimer.singleShot(1500, _recover_interrupted)
+
+    # SIGTERM (a script, an installer, `kill`) quits through Qt like the menu
+    # does, so the take in flight is journalled and the speakers restored.
+    import signal as _signal
+    _signal.signal(_signal.SIGTERM, lambda *_: QTimer.singleShot(0, app.quit))
+    _sig_tick = QTimer()                 # lets Python run its signal handlers inside Qt's loop
+    _sig_tick.timeout.connect(lambda: None)
+    _sig_tick.start(500)
 
     sys.exit(app.exec())

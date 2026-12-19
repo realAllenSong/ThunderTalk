@@ -126,6 +126,7 @@ class AudioRecorder:
         self._captured = 0                   # samples captured this take
         self.device_name: Optional[str] = None   # what the stream actually opened
         self.lid_closed_builtin = False      # that device is a MacBook mic with the lid shut
+        self._generation = 0                 # bumps whenever the captured audio is replaced
 
     @staticmethod
     def list_devices() -> list[str]:
@@ -165,6 +166,7 @@ class AudioRecorder:
             self._captured = 0
             self.device_name = None
             self.lid_closed_builtin = False
+            self._generation += 1
             self._recording = True
 
             def _open() -> sd.InputStream:
@@ -261,6 +263,7 @@ class AudioRecorder:
         """Drop microphone startup samples until output silence is verified."""
         # Atomic list replacement keeps the PortAudio callback lock-free.
         self._chunks = []
+        self._generation += 1
         self._current_rms = 0.0
 
     def snapshot(self) -> Optional[np.ndarray]:
@@ -273,6 +276,13 @@ class AudioRecorder:
         if not chunks:
             return None
         return np.concatenate(chunks)
+
+    def chunks(self) -> tuple[int, list]:
+        """(generation, captured chunks) for the take journal. Lock-free like
+        snapshot(): the list object only grows until it is replaced, and a
+        replacement bumps the generation."""
+        gen = self._generation
+        return gen, list(self._chunks)
 
     @property
     def silent_seconds(self) -> float:

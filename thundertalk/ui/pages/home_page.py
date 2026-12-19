@@ -357,9 +357,10 @@ class _HistoryRow(QWidget):
 
         model = (entry.model or "").strip()
         source = getattr(entry, "recognition_source", "final")
-        if source in ("preview", "failed", "partial", "cancelled"):
+        if source in ("preview", "failed", "partial", "cancelled", "interrupted"):
             key = {"preview": "home.preview_recovered", "failed": "home.recognition_failed",
-                   "partial": "home.recognition_partial", "cancelled": "home.cancelled"}[source]
+                   "partial": "home.recognition_partial", "cancelled": "home.cancelled",
+                   "interrupted": "home.interrupted"}[source]
             notice = QLabel(t(key))
             notice.setWordWrap(True)
             notice.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; background: transparent;")

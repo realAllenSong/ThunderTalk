@@ -62,6 +62,14 @@ _STRINGS: dict[str, dict[str, str]] = {
     "home.recognition_failed": {"en": "Recognition failed — recording kept for retry", "zh": "识别失败，已保留录音以便重试"},
     "home.recognition_partial": {"en": "Partial recognition — recording kept for retry", "zh": "识别不完整，已保留录音以便重试"},
     "home.cancelled": {"en": "Cancelled with Esc — not inserted", "zh": "已按 Esc 取消，未插入"},
+    "home.interrupted": {
+        "en": "ThunderTalk closed during this dictation — recovered, not inserted",
+        "zh": "听写时 ThunderTalk 被关闭了，已恢复，未插入",
+    },
+    "toast.take_recovered": {
+        "en": "Recovered {n} interrupted dictation(s) — see Home",
+        "zh": "已恢复 {n} 段被中断的听写，在主页查看",
+    },
     "home.open_recording": {"en": "Open recording folder", "zh": "打开录音所在文件夹"},
     "overlay.recognition_failed": {"en": "Recognition failed · audio kept in History", "zh": "识别失败 · 已在历史记录中保留录音"},
     "home.clear": {"en": "Clear", "zh": "清空"},

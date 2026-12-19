@@ -79,6 +79,7 @@ class LocalStream:
         self._stop = threading.Event()
         self._stop.set()
         self._thread: Optional[threading.Thread] = None
+        self.on_piece: Optional[Callable[[str, int], None]] = None   # (text so far, samples covered)
         self._reset()
 
     def _reset(self) -> None:
@@ -167,6 +168,11 @@ class LocalStream:
             self.decode_s += dt
         print(f"[LocalStream] piece {self.pieces}: {(end - start) / SR:.1f}s in {dt:.2f}s "
               f"({self.upto / SR:.1f}s of the take done)")
+        if self.on_piece is not None:
+            try:
+                self.on_piece(text, end)
+            except Exception as exc:                  # noqa: BLE001 — a journal hiccup never stops the stream
+                print(f"[LocalStream] on_piece failed: {type(exc).__name__}")
         return True
 
     # ── final ──

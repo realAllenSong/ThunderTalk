@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import time
+from typing import Optional
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -232,11 +233,12 @@ class HistoryStore:
         translation_lang: str = "",
         recognition_source: str = "final",
         recording_path: str = "",
+        timestamp: Optional[float] = None,
     ) -> None:
         entry = HistoryEntry(
             id=_generate_id(),
             text=text,
-            timestamp=time.time(),
+            timestamp=time.time() if timestamp is None else float(timestamp),
             duration_secs=duration_secs,
             inference_ms=inference_ms,
             model=model,
