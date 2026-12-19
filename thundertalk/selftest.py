@@ -251,9 +251,15 @@ def check_vad(path: str) -> bool:
     speech = speech_gate.speech_seconds(audio_io.decode_audio(path, 16000)) if path else None
     noise = speech_gate.speech_seconds(np.random.default_rng(0).normal(0, .05, 16000 * 5).astype(np.float32))
     itn = normalize_numbers("一千三，一万三，两万五")
+    # The rumble filter (scipy.signal) must survive packaging: a 50 Hz tone goes, 1 kHz stays.
+    t = np.arange(16000) / 16000
+    low = speech_gate._without_rumble(np.sin(2 * np.pi * 50 * t).astype(np.float32), 16000)
+    high = speech_gate._without_rumble(np.sin(2 * np.pi * 1000 * t).astype(np.float32), 16000)
+    rumble_db = round(float(20 * np.log10(np.std(low[4000:]) / np.std(high[4000:]))), 1)
     ok = noise is not None and noise < speech_gate.MIN_SPEECH_SECONDS and (not path or (speech or 0) > 1) \
-        and itn == "1300，13000，25000"
-    return _say(ok, "vad", model=speech_gate._model_path(), speech_s=speech, noise_s=noise, itn=itn)
+        and itn == "1300，13000，25000" and rumble_db < -20
+    return _say(ok, "vad", model=speech_gate._model_path(), speech_s=speech, noise_s=noise, itn=itn,
+                rumble_db=rumble_db)
 
 
 def check_runtime() -> bool:
