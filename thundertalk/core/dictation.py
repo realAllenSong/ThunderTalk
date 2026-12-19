@@ -112,6 +112,27 @@ def decode_chunks(decode, samples: np.ndarray, sr: int, max_secs: float, *,
                      truncated=incomplete, recovery_source="chunks")
 
 
+def heard_voice(engine, samples: np.ndarray, sr: int = 16000) -> bool:
+    """Is anyone speaking in this take?
+
+    When the loaded model has the encoder voice gate (ThunderTalk ASR, Qwen3-ASR
+    0.6B), it alone decides. Silero vetoed real speech in loud places (a train,
+    a meeting room): on a MacBook mic in a train it heard 0 s of speech in takes
+    the recognizer read word for word. Measured on 9,034 bench clips, gate alone
+    vs Silero AND gate: AMI 485 -> 499 / 500, Earnings-22 490 -> 500, GigaSpeech
+    498 -> 499, every other set equal; HushBench music, noise and silence still
+    0 passed, non-verbal sounds 4 -> 5 of 125. Other engines keep Silero."""
+    from thundertalk.core.speech_gate import has_speech
+    ready = getattr(engine, "voice_gate_ready", None)
+    if callable(ready):
+        try:
+            if ready():
+                return bool(engine.has_voice(samples, sr))
+        except Exception as exc:                     # a broken gate never swallows a take
+            print(f"[Dictation] voice gate failed ({type(exc).__name__}); Silero decides")
+    return has_speech(samples, sr)
+
+
 def recover_final(engine, samples: np.ndarray, preview: str = "", *, initial=None):
     """Retry an empty/truncated final result off the UI thread, then preview.
 
@@ -120,23 +141,14 @@ def recover_final(engine, samples: np.ndarray, preview: str = "", *, initial=Non
     """
     from thundertalk.core.asr import AsrResult
     from thundertalk.core.audio_level import normalize_quiet
-    from thundertalk.core.speech_gate import has_speech
 
     t0 = time.perf_counter()
     samples = normalize_quiet(samples)
-    if initial is None and has_audio_energy(samples) and not has_speech(samples):
-        # Sound but no voice (fan, breathing, keys): LLM decoders invent a
-        # sentence for it, and so does the live preview, so neither is pasted.
-        # Digital silence keeps the old path (a preview of lost audio wins).
-        print("[Dictation] No speech detected (VAD); nothing to paste")
-        return AsrResult("", len(samples) / 16000, int((time.perf_counter() - t0) * 1000),
-                         getattr(engine, "current_model", None) or "unknown",
-                         getattr(engine, "active_backend", ""))
-    if initial is None and has_audio_energy(samples) and hasattr(engine, "has_voice") \
-            and not engine.has_voice(samples):
-        # Music, singing, laughter: Silero hears a voice, the ASR's own encoder hears
-        # none anywhere in the take (voice_gate). Decoding would invent a sentence.
-        print("[Dictation] No voice in the take (encoder gate); nothing to paste")
+    if initial is None and has_audio_energy(samples) and not heard_voice(engine, samples):
+        # Sound but no voice (fan, breathing, keys, music, laughter): LLM decoders
+        # invent a sentence for it, and so does the live preview, so neither is
+        # pasted. Digital silence keeps the old path (a preview of lost audio wins).
+        print("[Dictation] No voice in the take; nothing to paste")
         return AsrResult("", len(samples) / 16000, int((time.perf_counter() - t0) * 1000),
                          getattr(engine, "current_model", None) or "unknown",
                          getattr(engine, "active_backend", ""))
@@ -158,7 +170,7 @@ def recover_final(engine, samples: np.ndarray, preview: str = "", *, initial=Non
                            getattr(result, "inference_ms", 0), getattr(result, "model", "unknown"),
                            getattr(result, "backend", ""), getattr(result, "rtf", 0),
                            truncated=bool(getattr(result, "truncated", False)))
-    speech = bool(preview.strip()) or has_speech(samples)
+    speech = bool(preview.strip()) or heard_voice(engine, samples)
     if speech and (not result.text.strip() or getattr(result, "truncated", False)):
         limit = min(float(getattr(engine, "max_clip_seconds", 20)), 8.0)
         try:

@@ -22,7 +22,7 @@ from thundertalk.core.priority import DICTATION
 from thundertalk.core.settings import Settings
 from thundertalk.core.text_merge import merge_preview_terms
 from thundertalk.core.recordings import new_recording_id, save_recording
-from thundertalk.core.dictation import has_audio_energy, recover_final
+from thundertalk.core.dictation import has_audio_energy, heard_voice, recover_final
 from thundertalk.core.speech_gate import has_speech
 from thundertalk.core.i18n import t
 from thundertalk.core import state as st
@@ -601,8 +601,10 @@ def main() -> None:
 
     # --- Live preview: words so far, shown under the indicator while recording.
     # The pasted text still comes from the full-clip recognition after stop.
+
     live = LivePreview(pipe.recorder.snapshot,
-                       lambda s: pipe.asr.recognize(s, preview=True).text)
+                       lambda s: pipe.asr.recognize(s, preview=True).text,
+                       voice=lambda s, sr: heard_voice(pipe.asr, s, sr))
     live.text_changed.connect(lambda text: overlay.set_preview_text(text))
 
     # --- Local engines: speech that is over is decoded while the user goes on,
@@ -870,7 +872,7 @@ def main() -> None:
         # built-in finished signal, after run() has returned.
         print(f'[ASR] Result: "{text}" ({ms}ms, backend={backend}, RTF={rtf:.3f})')
         reference = recording["preview"] if recording else ""
-        speech = recording is not None and (has_speech(recording["samples"]) or (
+        speech = recording is not None and (heard_voice(pipe.asr, recording["samples"]) or (
             bool(reference.strip()) and not has_audio_energy(recording["samples"])))
         if (recording is not None and speech
                 and (not text.strip() or recording.get("truncated", False))
@@ -985,7 +987,7 @@ def main() -> None:
             return
         if getattr(pipe.asr, "is_cloud", False) is True:
             window.show_toast(t("cloud.dictation_failed").format(err=msg[:180]), "error")
-        if recording is not None and (has_speech(recording["samples"]) or (
+        if recording is not None and (heard_voice(pipe.asr, recording["samples"]) or (
                 recording["preview"].strip() and not has_audio_energy(recording["samples"]))):
             _on_asr_done("", 0, len(recording["samples"]) / 16000,
                          pipe.asr.active_backend, 0, recording)
@@ -1707,7 +1709,7 @@ def main() -> None:
         def _done(results) -> None:
             kept = 0
             for tk, text, how in results:
-                if not text and (len(tk.samples) < MIN_RECOVER_S * 16000 or not has_speech(tk.samples)):
+                if not text and (len(tk.samples) < MIN_RECOVER_S * 16000 or not heard_voice(pipe.asr, tk.samples)):
                     tk.discard()
                     continue
                 rec = {"samples": tk.samples, "preview": tk.preview, "preview_stats": {},

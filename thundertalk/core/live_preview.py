@@ -133,10 +133,12 @@ class LivePreview(QObject):
         window_s: float = WINDOW_S,
         sample_rate: int = SAMPLE_RATE,
         parent: Optional[QObject] = None,
+        voice: Optional[Callable[[np.ndarray, int], bool]] = None,
     ) -> None:
         super().__init__(parent)
         self._snapshot = snapshot
         self._recognize = recognize
+        self._voice = voice           # "is anyone speaking?"; Silero when not given
         self._lock = lock
         self._sr = sample_rate
         self._base_interval = interval_ms
@@ -326,7 +328,7 @@ class LivePreview(QObject):
         from thundertalk.core.audio_level import normalize_quiet
         from thundertalk.core.speech_gate import has_speech
         samples = normalize_quiet(samples, self._sr)
-        if not has_speech(samples, self._sr):
+        if not (self._voice or has_speech)(samples, self._sr):
             # Breathing or a fan: an LLM decoder would caption it anyway.
             self.stats["no_speech"] = self.stats.get("no_speech", 0) + 1
             return ""

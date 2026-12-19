@@ -21,6 +21,9 @@ class Engine:
     def __init__(self, voice: bool):
         self.voice, self.calls = voice, 0
 
+    def voice_gate_ready(self):
+        return True
+
     def has_voice(self, samples, sr=SR):
         return self.voice
 
@@ -86,3 +89,42 @@ def test_real_model_keeps_speech_and_drops_tones():
         assert not e.has_voice(tones)
     finally:
         e.unload()
+
+
+def _train_noise(seconds=5, seed=0):
+    """Loud broadband rumble and chatter-like noise, as in a train carriage."""
+    from scipy.signal import butter, sosfilt
+    rng = np.random.default_rng(seed)
+    low = sosfilt(butter(4, [30, 140], "bandpass", fs=SR, output="sos"), rng.standard_normal(SR * seconds))
+    hiss = sosfilt(butter(2, [300, 3000], "bandpass", fs=SR, output="sos"), rng.standard_normal(SR * seconds))
+    x = low / np.std(low) * 0.25 + hiss / np.std(hiss) * 0.03
+    return x.astype(np.float32)
+
+
+@pytest.mark.real_vad
+def test_gate_decides_over_silero_in_a_loud_place():
+    """Silero hears no speech in loud noise; when the encoder gate fits the
+    model it decides, so a voice it hears is decoded (a train, 2026-12-19)."""
+    from thundertalk.core import speech_gate
+    noisy = _train_noise()
+    assert not speech_gate.has_speech(noisy)              # Silero alone would drop it
+    engine = Engine(voice=True)
+    assert recover_final(engine, noisy).text == "Thank you." and engine.calls == 1
+
+
+@pytest.mark.real_vad
+def test_engine_without_gate_keeps_silero():
+    class NoGate(Engine):
+        def voice_gate_ready(self):
+            return False
+    engine = NoGate(voice=True)
+    assert recover_final(engine, _train_noise()).text == "" and engine.calls == 0
+
+
+def test_broken_gate_falls_back_to_silero(monkeypatch):
+    from thundertalk.core import dictation, speech_gate
+    class Broken(Engine):
+        def voice_gate_ready(self):
+            raise RuntimeError("metal")
+    monkeypatch.setattr(speech_gate, "has_speech", lambda s, sr=SR: True)
+    assert dictation.heard_voice(Broken(voice=False), np.zeros(SR, np.float32))
