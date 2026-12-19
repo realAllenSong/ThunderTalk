@@ -8,7 +8,9 @@ asked of Silero VAD (MIT, 640 KB, bundled in assets/).
 
 Measured on the SH2 corpus (39 noise and silence clips, 108 speech clips of
 TTS, system voices and public recordings): threshold 0.5 rejects 39/39 noise
-clips and none of the speech clips.
+clips and none of the speech clips. A take it rejects is asked once more with
+the low rumble (below RUMBLE_HZ) filtered out, so a fan or a vibrating desk
+can't hide a voice.
 
 If the model or sherpa-onnx is unavailable the gate answers "speech" (the
 old energy check decides), so a broken gate can never swallow a dictation.
@@ -25,6 +27,12 @@ import numpy as np
 SAMPLE_RATE = 16_000
 THRESHOLD = 0.5
 MIN_SPEECH_SECONDS = 0.25      # shortest span Silero reports, and the gate
+# A take Silero rejects is asked again with everything below this cut away.
+# 9,034 bench clips + 1,991 of them under a real MacBook-mic rumble:
+#   speech kept, rumble   1957 → 1983 / 1991 (AMI 97 → 122 / 129)
+#   speech kept, clean    every set equal or better (AMI 485 → 486, Earnings 489 → 490)
+#   HushBench no-voice    10 / 650 more pass Silero; the encoder voice gate drops all 10
+RUMBLE_HZ = 150
 
 _lock = threading.Lock()
 _config = None
@@ -100,4 +108,16 @@ def has_speech(samples: np.ndarray, sr: int = SAMPLE_RATE) -> bool:
     if not has_audio_energy(samples, sr):
         return False
     seconds = speech_seconds(samples, sr)
+    if seconds is None or seconds >= MIN_SPEECH_SECONDS:
+        return True
+    # Loud low rumble (fan, desk vibration, wind) can bury a voice for Silero:
+    # a MacBook mic at rms 0.25 below 100 Hz with speech at 0.02 read as 0.0 s
+    # of speech. Ask again without anything below 150 Hz, where no voice lives.
+    seconds = speech_seconds(_without_rumble(samples, sr), sr)
     return True if seconds is None else seconds >= MIN_SPEECH_SECONDS
+
+
+def _without_rumble(samples: np.ndarray, sr: int) -> np.ndarray:
+    from scipy.signal import butter, sosfilt
+    sos = butter(4, RUMBLE_HZ, "highpass", fs=sr, output="sos")
+    return sosfilt(sos, samples).astype(np.float32)

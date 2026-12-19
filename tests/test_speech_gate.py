@@ -101,3 +101,26 @@ def test_level_rules():
     raised = normalize_quiet(loud * .01)
     assert .03 <= loudness(raised) <= .06 and np.abs(raised).max() <= .95
     assert np.abs(normalize_quiet(loud * 1e-5)).max() < 1e-3   # gain is capped (+40 dB)
+
+
+def _rumble(n, seed=0):
+    """Desk vibration / fan rumble as a MacBook mic picked it up (30-90 Hz, rms 0.25)."""
+    from scipy.signal import butter, sosfilt
+    x = sosfilt(butter(4, [30, 90], "bandpass", fs=SR, output="sos"),
+                np.random.default_rng(seed).standard_normal(n))
+    return (x / np.sqrt(np.mean(x ** 2)) * 0.25).astype(np.float32)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_voice_under_loud_rumble_is_kept(seed):
+    speech = decode_audio(str(SPEECH), SR)
+    speech = speech / np.sqrt(np.mean(speech ** 2)) * 0.02     # ten times quieter than the rumble
+    mix = _rumble(len(speech) + SR, seed)
+    mix[SR // 2:SR // 2 + len(speech)] += speech
+    assert speech_gate.speech_seconds(mix) == 0.0               # what Silero alone heard
+    assert speech_gate.has_speech(mix)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_rumble_alone_is_still_rejected(seed):
+    assert not speech_gate.has_speech(_rumble(SR * 5, seed))
