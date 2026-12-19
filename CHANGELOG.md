@@ -2,6 +2,13 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.27.0 (2026-12-19)
+
+- **Dictation hears you in loud places.** In a train, Silero VAD heard 0 s of speech in takes the recognizer read word for word, so they ended empty. With ThunderTalk ASR and Qwen3-ASR 0.6B the encoder voice gate alone now decides whether anyone speaks (live preview, final text, recovered takes); other models keep Silero, with a second look through a 150 Hz high-pass. On 9,034 benchmark clips: AMI 485 → 499 of 500 speech clips reach the recognizer, Earnings-22 490 → 500, GigaSpeech 498 → 499, other sets unchanged; HushBench music, noise and silence still 0 passed, non-verbal 4 → 5 of 125.
+- **A take survives the app going away mid-dictation.** Audio (every second) and the text recognised so far are journalled while a take runs and deleted once it is in History. A take left by a quit, update, crash or kill is recognised on the next start and added to History at its original time, marked on Home. A hard kill loses at most the last second.
+- **Auto microphone skips the MacBook mic while the lid is closed** (it records exact silence then) and picks a wired, then Bluetooth, mic; Settings shows "Auto (now: …)".
+- **The dictation bar says which mic hears nothing** after 0.8 s of digital silence, with a hint when the lid is closed.
+
 ## v1.26.0 (2026-12-12)
 
 - **No more invented sentences for music, laughter or noise.** Silero VAD already stopped silence and most noise, but music, singing and laughter got through, and the recognizer then wrote a sentence nobody said. A small check now reads the audio encoder's own output (which recognition computes anyway), scores every 2 s of the take, and drops the take only when no stretch of it sounds like a voice. The recognizer itself is unchanged. Measured on the full public benchmark through the app's dictation path, ThunderTalk ASR v3 before → after:

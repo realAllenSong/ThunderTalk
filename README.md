@@ -41,12 +41,12 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.26
+## What's new in v1.27
 
-- **No more invented sentences for music, laughter or noise.** A check on the recognizer's own audio encoder drops a take only when no stretch of it sounds like a voice: on HushBench, clips with no voice that still got text went from 16.86 % to 0.52 %, with speech accuracy unchanged on 9 of 10 public sets and speed within 0.5 %.
-- **Downloads work from any network, mainland China included**: models fall back to hf-mirror.com and ModelScope, updates to `dl.entropinia.com`, every mirrored file checked against the original's hash. Updates must be signed by ThunderTalk and notarized by Apple.
+- **Dictation hears you in loud places**: in a train, takes that came back empty now give their text; the encoder voice gate decides whether anyone speaks (AMI 485 → 499 of 500 speech clips recognised, music and noise still never transcribed).
+- **Nothing is lost if the app goes away mid-dictation**: a take interrupted by a quit, update or crash is recovered into History on the next start. With the lid closed, Auto skips the MacBook mic.
 
-Last release (v1.25): Cohere Transcribe 2.0 and Nano as optional recognizers, the Models page fits the narrowest window.
+Last release (v1.26): no more invented sentences for music, laughter or noise; downloads work from any network, mainland China included.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
