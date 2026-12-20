@@ -1,0 +1,4 @@
+# Same as GitHub Pages sends today. stage.sh adds a charset rule for each
+# .txt and .md file, since Cloudflare leaves it off (llms.txt has Chinese).
+/*
+  Access-Control-Allow-Origin: *

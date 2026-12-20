@@ -1,0 +1,14 @@
+// Cloudflare Worker that serves docs/ (the product site) at thundertalk.entropinia.com.
+// GitHub Pages still publishes docs/ from main on its own and stays as the fallback.
+{
+  "name": "thundertalk",
+  "account_id": "d416698ed73edbaf8477976843f12a56",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../.cf-site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "workers_dev": true,
+  "preview_urls": true
+}
