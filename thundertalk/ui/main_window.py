@@ -297,6 +297,17 @@ class MainWindow(QMainWindow):
         sb.addWidget(self._nav_wrap)
         sb.addStretch()
 
+        # "Restart to Update": only once an update is downloaded and verified (AutoUpdater).
+        self._update_wrap = QWidget()
+        self._update_wrap.setStyleSheet("background: transparent;")
+        uw = QVBoxLayout(self._update_wrap)
+        uw.setContentsMargins(18, 0, 18, 12)
+        self._update_btn = theme.make_button(t("update.restart"), "primary", 32, font_px=12)
+        self._update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        uw.addWidget(self._update_btn)
+        self._update_wrap.hide()
+        sb.addWidget(self._update_wrap)
+
         self._status = _StatusBlock()
         self._status.clicked.connect(self._on_status_clicked)
         sb.addWidget(self._status)
@@ -443,6 +454,27 @@ class MainWindow(QMainWindow):
 
     def show_toast(self, text: str, kind: str = "info", ms: int = 2600) -> None:
         self._toast.show_message(text, kind, ms)
+
+    def bind_updater(self, upd) -> None:
+        self._upd = upd
+        self._update_btn.clicked.connect(upd.restart_now)
+        upd.changed.connect(self._render_update)
+        i18n_bus.language_changed.connect(self._render_update)
+        self._about_page.bind_updater(upd)
+        self._render_update()
+
+    def _render_update(self) -> None:
+        upd = getattr(self, "_upd", None)
+        if upd is None:
+            return
+        ready = upd.state in ("ready", "installing")
+        self._update_wrap.setVisible(ready)
+        if ready:
+            waiting = upd.waiting or upd.state == "installing"
+            self._update_btn.setEnabled(not waiting)
+            self._update_btn.setText(t("update.restart"))
+            self._update_btn.setToolTip(t("update.waiting") if waiting
+                                        else t("update.ready").format(version=upd.version))
 
     def show_about(self) -> None:
         """Switch the side-nav selection to About. Used by the proactive

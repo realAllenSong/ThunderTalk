@@ -129,15 +129,24 @@ def x_weight(text: str) -> int:
 
 # ── what's new ────────────────────────────────────────────────────────────
 
-# Version → i18n keys of at most three things an upgraded user would want to know.
-# Add an entry in the release that ships them; versions without one show nothing.
+# Version → i18n keys (each with a ``.detail``) of the few things an upgraded user would
+# want to know, in plain words. Every minor release (x.y.0) adds an entry: a test checks it.
 WHATS_NEW: dict[str, tuple[str, ...]] = {
     "1.17.0": ("whatsnew.finish", "whatsnew.bar", "whatsnew.esc"),
     "1.18.0": ("whatsnew.voices", "whatsnew.polish", "whatsnew.loudness"),
     "1.19.0": ("whatsnew.queue",),
     "1.20.1": ("whatsnew.kokoro_en",),
     "1.22.0": ("whatsnew.speakers", "whatsnew.dialogue", "whatsnew.instrumental"),
+    "1.23.0": ("whatsnew.asr_v3",),
+    "1.24.0": ("whatsnew.downloads",),
+    "1.25.0": ("whatsnew.cohere",),
+    "1.26.0": ("whatsnew.cn_models",),
+    "1.27.0": ("whatsnew.loud_places", "whatsnew.take_safe", "whatsnew.lid"),
+    "1.28.0": ("whatsnew.cn_updates", "whatsnew.dialogue_busy"),
+    "1.29.0": ("whatsnew.auto_update", "whatsnew.this_note"),
 }
+MAX_NOTES = 6           # several releases skipped: newest first, this many at most
+CHANGELOG_URL = REPO_URL + "/blob/main/CHANGELOG{suffix}.md"
 
 
 def _v(version: str) -> tuple[int, ...]:
@@ -147,19 +156,40 @@ def _v(version: str) -> tuple[int, ...]:
         return ()
 
 
+def display_version(version: str) -> str:
+    """"1.29.0" -> "1.29"; "1.29.1" stays."""
+    parts = version.lstrip("vV").split(".")
+    return ".".join(parts[:2]) if len(parts) == 3 and parts[2] == "0" else version.lstrip("vV")
+
+
+def notes_between(after: str, upto: str, limit: int = MAX_NOTES) -> tuple[str, ...]:
+    """Keys of every release newer than ``after`` up to ``upto``, newest release first."""
+    versions = sorted((v for v in WHATS_NEW if _v(after) < _v(v) <= _v(upto)), key=_v, reverse=True)
+    keys: list[str] = []
+    for v in versions:
+        keys.extend(k for k in WHATS_NEW[v] if k not in keys)
+    return tuple(keys[:limit])
+
+
+def recent_notes(current: str, limit: int = MAX_NOTES) -> tuple[str, ...]:
+    """For the About page: the newest notes up to ``current``."""
+    return notes_between("", current, limit)
+
+
 def whats_new(current: str, seen: str, last_run: str) -> Optional[tuple[str, tuple[str, ...]]]:
-    """(version, keys) to show after an update, or None.
+    """(current version, keys) to show after an update, or None.
 
     ``last_run`` is the version that ran before this launch ("" on a first
     install: a new user has just been through setup and is told nothing).
-    ``seen`` is the version whose notes the user has already closed."""
-    if not last_run or not _v(current):
+    ``seen`` is the version whose notes the user has already closed. Releases
+    skipped in between are combined, newest first."""
+    if not last_run or not _v(current) or _v(current) <= _v(seen):
         return None
-    newer = [v for v in WHATS_NEW if _v(seen) < _v(v) <= _v(current)]
-    if not newer:
+    since = max(seen, last_run, key=_v)          # whatever the user already ran or read
+    keys = notes_between(since, current)
+    if not keys:
         return None
-    version = max(newer, key=_v)
-    return version, WHATS_NEW[version][:3]
+    return current, keys
 
 
 # ── which popup now ───────────────────────────────────────────────────────

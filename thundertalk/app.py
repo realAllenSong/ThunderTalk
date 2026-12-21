@@ -476,6 +476,8 @@ def _start_service(settings, pipe) -> None:
     try:
         svc = service.JobService(runner)
         svc.start()
+        from thundertalk.core import app_activity
+        app_activity.register(svc.busy)
     except Exception as exc:                  # noqa: BLE001 - the app works without it
         print(f"[Service] not started: {exc}")
         return
@@ -1676,13 +1678,23 @@ def main() -> None:
 
     QTimer.singleShot(2000, _sync_autostart)
 
-    # Silent update probe shortly after launch. 4 s is long enough
-    # that startup feels responsive but short enough that, by the
-    # time the user lands on the About page, the action button has
-    # already flipped to "Download Update" if a new release exists.
-    # Probe only changes the About page state — never raises a
-    # popup, never blocks.
-    QTimer.singleShot(4_000, window.about_page.trigger_background_check)
+    # Quiet updates (ASMO's way): checked ~8 s after launch and every 4 h, downloaded and
+    # verified in the background, then a small "Restart to Update" in the sidebar, the tray
+    # and About. Not clicked? It installs as the app quits. Never during a dictation or job.
+    import thundertalk
+    from thundertalk.core import app_activity
+    from thundertalk.ui.auto_update import AutoUpdater
+
+    def dictation_or_studio() -> bool:
+        return (state.recording != st.REC_IDLE or bool(getattr(pipe, "_recording", False))
+                or bool(getattr(pipe, "dictation_active", False))
+                or window.studio_page.busy())
+    app_activity.register(dictation_or_studio)
+    auto_update = AutoUpdater(thundertalk.__version__, parent=app)
+    window.bind_updater(auto_update)
+    tray.bind_updater(auto_update)
+    app.aboutToQuit.connect(auto_update.install_on_quit)
+    auto_update.start()
 
     app.aboutToQuit.connect(hotkey.stop)
 

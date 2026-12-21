@@ -2,6 +2,12 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## Unreleased
+
+- **Updates arrive on their own (no more update dialog).** About 8 s after launch and then every 4 hours, ThunderTalk asks GitHub, the R2 mirror and ModelScope for the newest release, and the newest any of them knows wins, so a lagging mirror or an unreachable GitHub no longer hides one. It downloads from the source your region prefers, at low priority, and checks the sha256, our Developer ID team and notarization. Then a small **Restart to Update** appears in the sidebar, the menu-bar menu and About. Not clicked? The update goes in when you quit, without relaunching. A restart never happens during a dictation, a transcription, speech, music or sound generation, or an agent's queued job: the click waits until they finish. The old "Update now?" dialog is gone.
+- **The installer waits for the app itself, by pid.** It used to wait for and then kill every process named ThunderTalk, which includes `ThunderTalk --mcp` servers and CLI jobs run by agents; those now keep running on the old code until they end.
+- **A short "What's new" after each update.** The first time the new version is in front, a note titled "Updated to X.Y" lists the few things worth knowing, with a link to the full changelog. Skipped several releases? Their notes are combined, newest first, at most six. Nothing is shown on a fresh install, nothing while you dictate or a job runs, and it is never shown twice. It is bundled with the app (English and Chinese, works offline) and can be opened again from About ▸ What's new. Notes were added for 1.23 to 1.29.
+
 ## v1.28.0 (2026-12-21)
 
 - **Updates in mainland China come from ModelScope first.** Each release is copied from GitHub Releases to ModelScope (`oulasong/ThunderTalk-Releases`, CDN inside China). When the Mac's time zone is a mainland China one, the in-app updater downloads from ModelScope, then the Cloudflare R2 mirror, then GitHub; elsewhere GitHub goes first and both mirrors follow (`THUNDERTALK_REGION=cn|global` overrides). The update check also reads ModelScope's `latest.json` when GitHub does not answer. Every source serves the same file, still checked against its sha256 and code signature before it is installed. The website's download note names both mirrors.
