@@ -357,6 +357,11 @@ def _request(pid: str, url: str, *, data: Optional[bytes] = None, content_type: 
             code = exc.code
             if code in (401, 403):
                 raise CloudError("cloud_auth", f"{PROVIDERS[pid].name} rejected the API key ({code}). {detail}".strip()) from None
+            if code == 429 and attempt == 0 and 0 < (wait := _retry_after(body, exc)) <= 60:
+                # a per-minute limit (free tiers allow a few requests a minute): wait as told, once
+                last = CloudError("cloud_quota", f"{PROVIDERS[pid].name}: rate limit or quota reached. {detail}".strip())
+                time.sleep(wait)
+                continue
             if code == 429:
                 raise CloudError("cloud_quota", f"{PROVIDERS[pid].name}: rate limit or quota reached. {detail}".strip()) from None
             if code == 413:
@@ -383,6 +388,19 @@ def _request(pid: str, url: str, *, data: Optional[bytes] = None, content_type: 
                 time.sleep(1.0)
                 continue
     raise last or CloudError("cloud_network", f"Cannot reach {PROVIDERS[pid].name}.")
+
+
+def _retry_after(body: str, exc) -> float:
+    """Seconds the provider asks to wait after a 429: the Retry-After header or
+    Google's RetryInfo ``retryDelay`` ("21s"); 0 when it names none."""
+    try:
+        ra = float((exc.headers or {}).get("Retry-After") or 0)
+    except (TypeError, ValueError, AttributeError):
+        ra = 0.0
+    if ra > 0:
+        return ra
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body or "")
+    return float(m.group(1)) + 1.0 if m else 0.0
 
 
 def _error_text(body: str) -> str:
@@ -657,17 +675,40 @@ def _decode_audio(blob: bytes, mime: str, rate: int = TTS_RATE) -> np.ndarray:
     return audio_io.resample(x, sr, TTS_RATE) if sr != TTS_RATE else x.astype(np.float32)
 
 
+def style_supported(pid: str, model: str = "", settings=None) -> bool:
+    """Whether ``pid``'s TTS ``model`` (default: the configured one) takes a
+    natural-language delivery direction (``synthesize(style=…)``): Gemini 3.8
+    TTS as ``speech_metadata`` (older Gemini TTS models answer HTTP 400), OpenAI
+    gpt-*-tts as ``instructions`` (tts-1 / tts-1-hd have none). ElevenLabs'
+    multilingual v2 / flash models have no such field."""
+    if pid not in PROVIDERS or not PROVIDERS[pid].tts_models:
+        return False
+    model = (model or config(pid, settings)["tts_model"] or "").lower()
+    kind = PROVIDERS[pid].kind
+    if kind == "gemini":
+        return model.startswith("gemini-3.8")
+    if kind == "openai":
+        return model.startswith("gpt-") and "tts" in model
+    return False
+
+
 def synthesize(pid: str, text: str, voice: str, *, model: str = "", timeout: float = 90.0,
-               settings=None) -> np.ndarray:
-    """One request: ``text`` (a sentence or a few) → mono float32 at 24 kHz."""
-    audio = _synthesize(pid, text, voice, model=model, timeout=timeout, settings=settings)
+               settings=None, style: str = "") -> np.ndarray:
+    """One request: ``text`` (a sentence or a paragraph) → mono float32 at 24 kHz.
+    ``style`` is a delivery direction ("calm, warm, a little fast"), sent only
+    when ``style_supported``; otherwise it is ignored (the caller warns)."""
+    style = (style or "").strip()
+    if style and not style_supported(pid, model, settings):
+        style = ""
+    audio = _synthesize(pid, text, voice, model=model, timeout=timeout, settings=settings, style=style)
     from thundertalk.core import cloud_usage
     cloud_usage.record(f"{pid}:{model or config(pid, settings)['tts_model']}", kind="tts",
                        chars=len(text), seconds=len(audio) / TTS_RATE)
     return audio
 
 
-def _synthesize(pid: str, text: str, voice: str, *, model: str, timeout: float, settings) -> np.ndarray:
+def _synthesize(pid: str, text: str, voice: str, *, model: str, timeout: float, settings,
+                style: str = "") -> np.ndarray:
     if pid not in PROVIDERS or not PROVIDERS[pid].tts_models:
         raise CloudError("cloud_unsupported", f"{pid} has no text-to-speech")
     p = PROVIDERS[pid]
@@ -680,6 +721,8 @@ def _synthesize(pid: str, text: str, voice: str, *, model: str, timeout: float, 
         raise CloudError("cloud_bad_request", f"Choose a {p.name} voice first.")
     if p.kind == "openai":
         payload = {"model": model, "input": text, "voice": voice, "response_format": "wav"}
+        if style:
+            payload["instructions"] = style
         blob = _request(pid, cfg["base_url"] + "/audio/speech", data=json.dumps(payload).encode(),
                         content_type="application/json", timeout=timeout)
         return _decode_audio(blob, "audio/wav")
@@ -689,9 +732,12 @@ def _synthesize(pid: str, text: str, voice: str, *, model: str, timeout: float, 
         blob = _request(pid, url, data=json.dumps({"text": text, "model_id": model}).encode(),
                         content_type="application/json", timeout=timeout)
         return _decode_audio(blob, "audio/l16;rate=24000")
+    part: dict = {"type": "text", "text": text}
+    if style:       # the delivery direction rides on the text part; it is not read aloud
+        part["annotations"] = [{"type": "speech_metadata", "style": style}]
     payload = {
         "model": model,
-        "input": [{"type": "user_input", "content": [{"type": "text", "text": text}]}],
+        "input": [{"type": "user_input", "content": [part]}],
         "response_format": {"type": "audio", "mime_type": "audio/wav"},
         "generation_config": {"speech_config": [{"voice": voice}]},
     }

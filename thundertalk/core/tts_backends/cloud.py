@@ -4,7 +4,10 @@ endpoint) behind the normal backend contract. See core/cloud.py.
 Differences from the local backends: nothing to download (ready = a key is
 set), warm-up is free (it would otherwise bill a throwaway word), takes are
 not retried (``stochastic = False``), and any voice name the provider accepts
-works (``open_voices``), not only the listed ones."""
+works (``open_voices``), not only the listed ones. A ``style`` in the
+synthesis context (``speak --style``) is the provider's delivery direction
+where it has one (``cloud.style_supported``); a ``model`` there (``speak
+--model``) replaces the configured TTS model for that request."""
 
 from __future__ import annotations
 
@@ -53,6 +56,18 @@ class CloudBackend(TtsBackend):
     def warm_up(self, voice, language: str) -> None:
         return None
 
+    def chunk_scale(self, voice, language: str, default: float) -> float:
+        # One request per paragraph, not per sentence or two: the provider reads
+        # it in one go (tone and pace carry across sentences), and free tiers
+        # allow only a few requests a minute. ×10 = about 1200 (hard 2000)
+        # characters of English or 460 (800) of Chinese per request, which every
+        # provider takes at once (OpenAI tts-1 ≤ 4096 chars, ElevenLabs ≤ 10 000,
+        # Gemini TTS minutes of audio).
+        return max(default, 10.0)
+
+    def supports_style(self, model: str = "") -> bool:
+        return cloud.style_supported(self.pid, model)
+
     def generate(self, text: str, voice, language: str, *, seed: int = 0,
                  speed: float = 1.0, context: Optional[dict] = None) -> np.ndarray:
         if not isinstance(voice, str):
@@ -60,4 +75,6 @@ class CloudBackend(TtsBackend):
         pid, name = cloud.split_id(voice)
         if pid != self.pid:
             raise ValueError(f"Voice {voice} does not belong to {self.pid}")
-        return cloud.synthesize(self.pid, text, name)
+        ctx = context or {}
+        return cloud.synthesize(self.pid, text, name, model=str(ctx.get("model") or ""),
+                                style=str(ctx.get("style") or ""))

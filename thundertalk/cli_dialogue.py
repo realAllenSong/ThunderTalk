@@ -22,6 +22,8 @@ def add_parser(sub) -> None:
     p.add_argument("--out", required=True, help="output .wav / .m4a / .mp3")
     p.add_argument("--seed", type=int, help="fixed random seed (the same script and voices then give the same take)")
     p.add_argument("--subtitles", help="also write subtitles timed word by word: .srt / .vtt (clean, for burn-in) or .json (with each line's speaker)")
+    p.add_argument("--style", default="", help="accepted for symmetry with speak; MOSS-TTSD has no delivery "
+                                               "direction, so it is ignored with a warning")
 
 
 def cmd_dialogue(a, out) -> dict:
@@ -40,6 +42,11 @@ def cmd_dialogue(a, out) -> dict:
     dest = Path(a.out).expanduser().resolve()
     if dest.suffix.lower() not in (".wav", ".m4a", ".mp3"):
         raise CliError("bad_args", "--out must end in .wav, .m4a or .mp3")
+    style_note = ("--style ignored: MOSS-TTSD dialogue has no delivery direction (speak --engine gemini --style "
+                  "does, one voice per call)") if (getattr(a, "style", "") or "").strip() else ""
+    if style_note:
+        import sys
+        print(f"warning: {style_note}", file=sys.stderr)
     t0 = time.monotonic()
     wav = dest if dest.suffix.lower() == ".wav" else dest.with_suffix(".tmp.wav")
     out.stage("dialogue")
@@ -55,6 +62,8 @@ def cmd_dialogue(a, out) -> dict:
         audio_io.export_audio(str(dest), x, sr)
         wav.unlink(missing_ok=True)
     result = {**res, "output": str(dest), "seconds": round(time.monotonic() - t0, 2)}
+    if style_note:
+        result["warnings"] = [*(result.get("warnings") or []), style_note]
     if a.subtitles:
         from thundertalk.core import align
         sub = Path(a.subtitles).expanduser().resolve()

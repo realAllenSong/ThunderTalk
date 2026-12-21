@@ -206,7 +206,7 @@ def run_batch(jobs: list[list[str]], redo: bool = False, stop_on_error: bool = F
 @_tool
 def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "",
                speed: float = 1.0, language: str = "auto", polish: bool = False, scene: str = "auto",
-               effect: str = "none", subtitles_path: str | None = None) -> str:
+               effect: str = "none", subtitles_path: str | None = None, style: str = "", model: str = "") -> str:
     """Text-to-speech / 配音 / 朗读 (zh, en, mixed) to .m4a .wav .mp3.
     engine: auto | best | apple | kokoro | voxcpm2 | indextts | longcat, or cloud openai | gemini |
     elevenlabs | custom only if the user asked. voice: id from
@@ -214,7 +214,10 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
     polish=True for voice-overs: 4 takes per sentence, best kept, ~4x slower. [pause 0.8] in text sets a pause.
     scene (my: voices): explain | chat | story | mixed | opener | auto.
     effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs).
-    subtitles_path .srt/.vtt/.json: also write subtitles timed word by word to the voice (needs the aligner)."""
+    subtitles_path .srt/.vtt/.json: also write subtitles timed word by word to the voice (needs the aligner).
+    style: delivery in plain words ("warm, upbeat, a bit fast"); used by gemini (e.g. voice gemini:Callirrhoe)
+    and openai gpt-4o-mini-tts, ignored with a warning elsewhere. The key stays in ThunderTalk.
+    model: a cloud engine's TTS model for this call (default: the one set in ThunderTalk)."""
     args = ["speak", "--text", text, "--out", str(Path(output_path).expanduser()),
             "--engine", engine, "--speed", str(speed), "--language", language]
     if polish:
@@ -227,21 +230,29 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
         args += ["--voice", voice]
     if subtitles_path:
         args += ["--subtitles", str(Path(subtitles_path).expanduser())]
+    if style and style.strip():
+        args += ["--style", style.strip()]
+    if model and model.strip():
+        args += ["--model", model.strip()]
     return _compact(_cli(*args))
 
 
 @_tool
-def speak_dialogue(script: str, voices: dict[str, str], output_path: str, subtitles_path: str | None = None) -> str:
+def speak_dialogue(script: str, voices: dict[str, str], output_path: str, subtitles_path: str | None = None,
+                   style: str = "") -> str:
     """Multi-speaker dialogue voice-over in one pass / 多人对话配音 (podcast, interview, sketch), MOSS-TTSD.
     script: one turn per line "Name: text" (主持人：… / A: … / [S1] …), up to 5 speakers.
     voices: speaker name (or S1, S2…) -> voice id from list_local_voices or my:<id>.
     output_path .wav/.m4a/.mp3; subtitles_path .srt/.vtt/.json adds speaker-labelled subtitles.
-    Only on Macs with 32 GB+ (uses ~18 GB); needs `models download moss-ttsd` (~16 GB, Apache-2.0)."""
+    Only on Macs with 32 GB+ (uses ~18 GB); needs `models download moss-ttsd` (~16 GB, Apache-2.0).
+    style is accepted but MOSS-TTSD ignores it (a warning says so)."""
     args = ["dialogue", "--text", script, "--out", str(Path(output_path).expanduser())]
     for name, vid in voices.items():
         args += ["--voice", f"{name}={vid}"]
     if subtitles_path:
         args += ["--subtitles", str(Path(subtitles_path).expanduser())]
+    if style and style.strip():
+        args += ["--style", style.strip()]
     return _compact(_cli(*args, timeout=3600))
 
 

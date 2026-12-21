@@ -88,9 +88,15 @@ class TtsBackend:
 
     def chunk_scale(self, voice, language: str, default: float) -> float:
         """Multiplier on the pipeline's piece-length targets for ``voice``. A
-        backend with a hard limit on how much it can speak at once returns a
-        smaller number; never a larger one."""
+        local backend with a hard limit on how much it can speak at once returns
+        a smaller number, never a larger one (cloud backends take a paragraph)."""
         return default
+
+    def supports_style(self, model: str = "") -> bool:
+        """Whether a natural-language delivery direction (``context["style"]``,
+        from ``speak --style``) changes how this engine speaks. Engines that
+        return False ignore it; the caller warns."""
+        return False
 
     def warm_up(self, voice, language: str) -> None:
         """Pay the first-call costs (lazy sub-models, kernel set-up, preparing

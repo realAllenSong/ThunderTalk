@@ -18,7 +18,7 @@ and `capabilities`. `--help` is available on every command.
 | `burn VIDEO --out video.mp4` | Transcribe first; `--subtitles FILE.srt\|vtt\|json` uses existing cues. Default burns pixels with Studio's font renderer; `--soft` muxes a selectable track. MP4/MOV/M4V output; ffmpeg required. / 默认先转写，也可提供字幕；`--soft` 为可选字幕轨，需 ffmpeg。 |
 | `translate INPUT --target cmn --out t.txt` | SeamlessM4T speech→text translation, local media or URL. Long audio runs in 30 s units. / 本地媒体或网址的语音翻译，长音频按 30 秒处理。 |
 | `translate --text TEXT --source-language eng --target cmn --out t.txt` | Text→text translation; `--text-file FILE` alternative. Use ISO-639-3 codes (`eng`, `cmn`, `jpn`, …). No translated speech generation is offered by the app. / 文字翻译，也可读文件；语言使用三字母代码。应用没有译文语音生成功能。 |
-| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|voxcpm2\|indextts`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`. / 朗读选项与 v2 相同，并支持保存的克隆声音。 |
+| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|voxcpm2\|indextts`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`, `--style "warm, a bit fast"` (delivery direction for `--engine gemini` and OpenAI `gpt-*-tts`; ignored with a warning elsewhere), `--model` (cloud engines: TTS model for this call). / 朗读选项与 v2 相同，并支持保存的克隆声音；`--style` 用自然语言指定语气（Gemini、OpenAI gpt-*-tts）。 |
 | `voices [list] --engine auto` | Built-in `voices` and saved `my_voices`; legacy `voices --engine …` still works. / 内置与“我的声音”；兼容旧语法。 |
 | `voices add AUDIO --name NAME [--transcript TEXT]` | Prepare the same 24 kHz reference as Studio (3–20 s, silence/level checks). `--transcript-file FILE` alternative. Returns `my:<id>` and quality warnings. No weights are trained. / 与应用相同的参考音频处理和质量检查；返回保存的声音 ID，不训练权重。 |
 | `voices rename my:ID --name NAME` | Rename a saved voice. / 重命名。 |
@@ -245,7 +245,7 @@ lock belongs to the test harness, not installed ThunderTalk.
 `ThunderTalk --mcp` (packaged app) or `python -m thundertalk --mcp` (checkout) runs a
 stdio server whose 18 tools are thin CLI wrappers: `transcribe_file` (also URLs; `speakers`, `word_times`),
 `transcribe_inputs`, `meeting_notes`, `subtitle_video`, `translate_local`, `compose_music`, `speak_text`
-(`subtitles_path`), `speak_dialogue`, `align_text`, `make_sound_effect`, `add_sound_to_video`,
+(`subtitles_path`, `style`, `model`), `speak_dialogue`, `align_text`, `make_sound_effect`, `add_sound_to_video`,
 `list_local_voices`, `manage_local_voice`, `transcript_history`, `manage_models`,
 `local_status`, `run_batch` (a list of argv arrays → `batch`). Partial batch/Compose results are returned intact even when `ok` is false.
 `studio_command(command, arguments)` exposes every CLI option

@@ -121,6 +121,13 @@ def _parser() -> argparse.ArgumentParser:
     sp.add_argument("--scene", default="auto",
                     help="for my:<id> voices: explain | chat | story | mixed | opener, the recording of that "
                          "way of speaking; auto = the mixed one for Chinese-English text, else the main one")
+    sp.add_argument("--style", default="",
+                    help="how to say it, in plain words (\"warm, upbeat, a little fast\"). Sent as the delivery "
+                         "direction to gemini (3.8 TTS models) and openai (gpt-*-tts); other engines ignore it "
+                         "with a warning")
+    sp.add_argument("--model", default="",
+                    help="cloud engines only: the TTS model for this request (e.g. gemini-3.8-flash-tts); "
+                         "default: the one set in ThunderTalk")
     sp.add_argument("--polish", action="store_true",
                     help="voice-over quality: 4 takes per sentence, each read back, the one in step with its "
                          "neighbours kept, pauses set by meaning (about 4x slower)")
@@ -588,6 +595,17 @@ def cmd_speak(a, out: _Out) -> dict:
             out.stage("speak")
         out.progress(0.95 * i / max(1, n))
 
+    model = (getattr(a, "model", "") or "").strip()
+    if model and bid not in CLOUD_TTS:
+        raise CliError("bad_args", f"--model is for cloud engines (gemini, openai, elevenlabs, custom), not {bid}")
+    style = (getattr(a, "style", "") or "").strip()
+    style_note = ""
+    if style and not speech.backend(bid).supports_style(model):
+        style_note = (f"--style ignored: {bid} has no delivery direction (use --engine gemini, or openai with "
+                      f"gpt-4o-mini-tts)" if bid not in CLOUD_TTS else
+                      f"--style ignored: {bid}'s TTS model takes no delivery direction")
+        print(f"warning: {style_note}", file=sys.stderr)
+        style = ""
     polish = bool(getattr(a, "polish", False))
     checks = not getattr(a, "no_check", False) and bid not in ("apple", *CLOUD_TTS)
     keep = getattr(JOB, "keep_models", False)        # in the app: the Speak page shares this engine
@@ -597,7 +615,8 @@ def cmd_speak(a, out: _Out) -> dict:
             from thundertalk.core import tts_verify
             params = tts.TtsParams(takes=speech.POLISH_TAKES) if polish else None
             r = eng.synthesize(text, voice, language=lang, speed=a.speed, progress=progress, clone_backend=clone_backend,
-                               params=params, verifier=tts_verify.make_verifier(asr), cancel=_cancel())
+                               params=params, verifier=tts_verify.make_verifier(asr), cancel=_cancel(),
+                               style=style or None, model=model or None)
         except tts.TtsModelMissing as exc:
             raise CliError("tts_missing", str(exc)) from exc
         except tts.TtsCancelled as exc:
@@ -622,7 +641,8 @@ def cmd_speak(a, out: _Out) -> dict:
     out.progress(1.0)
     return {"output": str(dest), "engine": bid, "voice": voice_id, "language": lang,
             "duration": round(r.duration, 2), "seconds": round(time.monotonic() - t0, 2),
-            "sample_rate": r.sample_rate, "warnings": r.warnings, "polish": polish,
+            "sample_rate": r.sample_rate, "warnings": [*r.warnings, *([style_note] if style_note else [])],
+            "polish": polish, **({"style": style} if style else {}), **({"model": model} if model else {}),
             "read_back": asr is not None, **({"effect": effect} if effect != "none" else {}),
             **({"subtitles": subtitles} if subtitles else {})}
 

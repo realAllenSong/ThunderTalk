@@ -474,6 +474,160 @@ def test_speech_engine_synthesizes_with_cloud(monkeypatch):
     assert json.loads(cap.calls[0].data)["voice"] == "any-new-voice"
 
 
+# ── delivery direction (speak --style) ───────────────────────────────────
+
+def _gemini_audio(seconds=0.4):
+    data = base64.b64encode(_wav(seconds, 24000)).decode()
+    return {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": data, "mime_type": "audio/wav"}]}]}
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"])
+def test_gemini_style_rides_on_the_text_as_speech_metadata(monkeypatch, model):
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio())
+    _use(monkeypatch, cap)
+    cloud.synthesize("gemini", "Hello there.", "Callirrhoe", model=model, style="  warm, upbeat, a little fast ")
+    body = json.loads(cap.calls[0].data)
+    assert body["model"] == model
+    assert body["generation_config"]["speech_config"] == [{"voice": "Callirrhoe"}]
+    part = body["input"][0]["content"][0]
+    assert part == {"type": "text", "text": "Hello there.",
+                    "annotations": [{"type": "speech_metadata", "style": "warm, upbeat, a little fast"}]}
+    assert cap.calls[0].get_header("X-goog-api-key") == SECRET       # the key goes in the header, never the body
+    assert SECRET not in cap.calls[0].data.decode()
+
+
+def test_gemini_without_style_sends_plain_text(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio())
+    _use(monkeypatch, cap)
+    cloud.synthesize("gemini", "Hello.", "Kore", style="   ")
+    assert json.loads(cap.calls[0].data)["input"][0]["content"][0] == {"type": "text", "text": "Hello."}
+
+
+def test_older_gemini_tts_model_gets_no_style(monkeypatch):
+    # gemini-2.x TTS answers HTTP 400 to speech_metadata: the style is dropped, the speech still made
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio())
+    _use(monkeypatch, cap)
+    assert not cloud.style_supported("gemini", "gemini-2.5-flash-preview-tts")
+    cloud.synthesize("gemini", "Hello.", "Kore", model="gemini-2.5-flash-preview-tts", style="calm")
+    assert "annotations" not in json.loads(cap.calls[0].data)["input"][0]["content"][0]
+
+
+def test_openai_style_is_instructions_only_on_gpt_tts(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    cap = _Capture(_wav(0.3, 24000))
+    _use(monkeypatch, cap)
+    cloud.synthesize("openai", "Hi", "marin", style="whisper it")
+    assert json.loads(cap.calls[0].data)["instructions"] == "whisper it"
+    cloud.synthesize("openai", "Hi", "marin", model="tts-1", style="whisper it")
+    assert "instructions" not in json.loads(cap.calls[1].data)
+
+
+def test_elevenlabs_has_no_style(monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", SECRET)
+    cap = _Capture((np.zeros(4800, dtype="<i2")).tobytes())
+    _use(monkeypatch, cap)
+    assert not cloud.style_supported("elevenlabs")
+    cloud.synthesize("elevenlabs", "hi", "abc123", style="excited")
+    assert json.loads(cap.calls[0].data) == {"text": "hi", "model_id": "eleven_multilingual_v2"}
+
+
+class _RateLimitedOnce(_Capture):
+    """First call: Google's free-tier 429 with a RetryInfo delay; then audio."""
+
+    def __call__(self, req, timeout=0):
+        if not self.calls:
+            self.calls.append(req)
+            import urllib.error
+            err = {"error": {"code": 429, "message": "Quota exceeded", "details": [
+                {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "21s"}]}}
+            raise urllib.error.HTTPError(req.full_url, 429, "err", {}, io.BytesIO(json.dumps(err).encode()))
+        return super().__call__(req, timeout)
+
+
+def test_per_minute_429_waits_as_told_and_retries_once(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    slept = []
+    monkeypatch.setattr(cloud.time, "sleep", slept.append)
+    cap = _RateLimitedOnce(_gemini_audio())
+    _use(monkeypatch, cap)
+    x = cloud.synthesize("gemini", "Hello.", "Kore")
+    assert len(cap.calls) == 2 and slept == [22.0] and len(x) > 0
+
+
+def test_429_with_a_long_wait_fails_at_once(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    monkeypatch.setattr(cloud.time, "sleep", lambda s: pytest.fail("must not wait"))
+    import urllib.error
+
+    def daily(req, timeout=0):
+        body = json.dumps({"error": {"details": [{"retryDelay": "3600s"}]}}).encode()
+        raise urllib.error.HTTPError(req.full_url, 429, "err", {}, io.BytesIO(body))
+    _use(monkeypatch, daily)
+    with pytest.raises(cloud.CloudError) as e:
+        cloud.synthesize("gemini", "Hello.", "Kore")
+    assert e.value.code == "cloud_quota"
+
+
+def test_speech_engine_sends_style_and_one_request_per_paragraph(monkeypatch):
+    from thundertalk.core import speech
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio(1.0))
+    _use(monkeypatch, cap)
+    text = ("ThunderTalk turns speech into text on your Mac. It runs offline and costs nothing. "
+            "It also reads text aloud in many voices, and it can follow a direction on how to say it.")
+    r = speech.SpeechEngine().synthesize(text, "gemini:Callirrhoe", language="english", style="bright, friendly")
+    assert len(cap.calls) == 1 and r.duration > 0.5                    # 3 sentences, one paragraph → one request
+    part = json.loads(cap.calls[0].data)["input"][0]["content"][0]
+    assert part["text"] == text and part["annotations"][0]["style"] == "bright, friendly"
+
+
+def test_cli_speak_gemini_style_end_to_end(monkeypatch, tmp_path):
+    from thundertalk import cli
+    from thundertalk.core import settings as settings_mod
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(settings_mod, "_PATH", tmp_path / ".thundertalk/settings.json")
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio(0.8))
+    _use(monkeypatch, cap)
+    events = []
+    monkeypatch.setattr(cli, "_Out", lambda: type("O", (), {
+        "emit": lambda self, **e: events.append(e), "stage": lambda self, l: None,
+        "progress": lambda self, v: None})())
+    out = tmp_path / "vo.wav"
+    rc = cli.main(["speak", "--text", "Hello from ThunderTalk.", "--engine", "gemini", "--voice", "gemini:Callirrhoe",
+                   "--style", "calm and warm", "--out", str(out)])
+    res = events[-1]
+    assert rc == 0 and res["ok"] and res["engine"] == "gemini" and res["style"] == "calm and warm"
+    assert res["voice"] == "gemini:Callirrhoe" and out.exists() and res["duration"] > 0.5
+    assert json.loads(cap.calls[0].data)["input"][0]["content"][0]["annotations"][0]["style"] == "calm and warm"
+    assert SECRET not in json.dumps(events)
+
+
+def test_cli_speak_model_is_per_request_and_cloud_only(monkeypatch, tmp_path):
+    from thundertalk import cli
+    from thundertalk.core import settings as settings_mod
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(settings_mod, "_PATH", tmp_path / ".thundertalk/settings.json")
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    cap = _Capture(_gemini_audio(0.5))
+    _use(monkeypatch, cap)
+    events = []
+    monkeypatch.setattr(cli, "_Out", lambda: type("O", (), {
+        "emit": lambda self, **e: events.append(e), "stage": lambda self, l: None,
+        "progress": lambda self, v: None})())
+    rc = cli.main(["speak", "--text", "Hi.", "--engine", "gemini", "--voice", "gemini:Kore", "--model",
+                   "gemini-2.5-flash-preview-tts", "--style", "calm", "--out", str(tmp_path / "a.wav")])
+    body = json.loads(cap.calls[0].data)
+    assert rc == 0 and body["model"] == "gemini-2.5-flash-preview-tts" and events[-1]["model"] == body["model"]
+    assert "annotations" not in body["input"][0]["content"][0]            # that model has no style: warned, dropped
+    assert "style" not in events[-1] and any("--style ignored" in w for w in events[-1]["warnings"])
+    rc = cli.main(["speak", "--text", "Hi.", "--engine", "apple", "--model", "x", "--out", str(tmp_path / "b.wav")])
+    assert rc == 1 and events[-1]["code"] == "bad_args"
+
+
 # ── keys ─────────────────────────────────────────────────────────────────
 
 def test_env_key_and_summary_never_show_it(monkeypatch):

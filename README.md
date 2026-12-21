@@ -299,7 +299,7 @@ Bring your own API key. Nothing is sent anywhere unless you choose one of these.
 - **Keys** are stored in the macOS Keychain (service “ThunderTalk Cloud”), never in settings or logs. Headless use can set `THUNDERTALK_OPENAI_API_KEY` (or `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`).
 - **Dictation** through a cloud engine asks once before audio leaves your Mac. Live preview is off for cloud engines, so only the finished recording is sent. If a request fails (key, quota, network), you see the provider's message and the recording is kept.
 - **Long files** are sent in pieces cut at pauses (at most 10 minutes each, FLAC), so they stay under upload limits. Subtitle timing comes from ThunderTalk's own speech detection.
-- **Command line:** `thundertalk cloud set-key openai` (reads the key from stdin), `cloud list`, `cloud test openai`, `cloud set custom --base-url http://127.0.0.1:8000/v1`; then `transcribe talk.mp4 --out talk.srt --engine openai:gpt-transcribe` or `speak --text … --out a.m4a --engine gemini --voice gemini:Kore`.
+- **Command line:** `thundertalk cloud set-key openai` (reads the key from stdin), `cloud list`, `cloud test openai`, `cloud set custom --base-url http://127.0.0.1:8000/v1`; then `transcribe talk.mp4 --out talk.srt --engine openai:gpt-transcribe` or `speak --text … --out a.m4a --engine gemini --voice gemini:Kore`. `speak --style "warm, upbeat, a little fast"` tells Gemini 3.8 TTS (and OpenAI `gpt-4o-mini-tts`) how to say it, using the key stored in ThunderTalk; other engines ignore it with a warning. MCP: `speak_text(style=)`.
 
 ## System requirements
 

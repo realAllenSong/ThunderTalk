@@ -122,3 +122,14 @@ def test_mcp_refuses_cloud_keys(monkeypatch):
     assert not calls
     server.studio_command("cloud", ["list"])
     assert calls == [("cloud", "list")]
+
+
+def test_speak_tools_pass_style(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "_cli", lambda *a, **kw: calls.append(a) or {"ok": True})
+    server.speak_text("Hi", "/tmp/a.wav", engine="gemini", voice="gemini:Callirrhoe", style=" warm ")
+    assert calls[-1][-2:] == ("--style", "warm") and "gemini:Callirrhoe" in calls[-1]
+    server.speak_text("Hi", "/tmp/a.wav", engine="gemini", model="gemini-3.8-flash-lite-tts")
+    assert calls[-1][-2:] == ("--model", "gemini-3.8-flash-lite-tts") and "--style" not in calls[-1]
+    server.speak_dialogue("A: hi\nB: hey", {"A": "kokoro:af_heart"}, "/tmp/d.wav", style="lively")
+    assert calls[-1][-2:] == ("--style", "lively")

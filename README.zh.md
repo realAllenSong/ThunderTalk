@@ -292,7 +292,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 - **密钥**保存在 macOS 钥匙串（服务名 “ThunderTalk Cloud”），不会写入设置或日志。无界面使用时可设置 `THUNDERTALK_OPENAI_API_KEY`（或 `OPENAI_API_KEY`、`GEMINI_API_KEY`、`GROQ_API_KEY`、`ELEVENLABS_API_KEY`）。
 - **听写**首次使用云端引擎时会先确认，因为录音会离开你的 Mac。云端引擎不使用实时预览，只发送完整录音。请求失败（密钥、额度、网络）时会显示服务商的提示，录音会保留。
 - **长文件**会在停顿处切成多段发送（每段最长 10 分钟，FLAC 格式），不会超过上传限制。字幕时间来自 ThunderTalk 自己的语音检测。
-- **命令行：**`thundertalk cloud set-key openai`（从标准输入读取密钥）、`cloud list`、`cloud test openai`、`cloud set custom --base-url http://127.0.0.1:8000/v1`；之后可用 `transcribe talk.mp4 --out talk.srt --engine openai:gpt-transcribe` 或 `speak --text … --out a.m4a --engine gemini --voice gemini:Kore`。
+- **命令行：**`thundertalk cloud set-key openai`（从标准输入读取密钥）、`cloud list`、`cloud test openai`、`cloud set custom --base-url http://127.0.0.1:8000/v1`；之后可用 `transcribe talk.mp4 --out talk.srt --engine openai:gpt-transcribe` 或 `speak --text … --out a.m4a --engine gemini --voice gemini:Kore`。`speak --style "温暖、有精神、语速稍快"` 用自然语言告诉 Gemini 3.8 TTS（以及 OpenAI `gpt-4o-mini-tts`）怎么读，密钥由 ThunderTalk 自己保管；其他引擎会忽略并给出一行警告。MCP：`speak_text(style=)`。
 
 ## 系统要求
 

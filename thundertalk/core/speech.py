@@ -611,7 +611,8 @@ class SpeechEngine:
 
     def _synthesize_polished(self, b: TtsBackend, text: str, voice: VoiceSel, lang: str, speed: float,
                              params: TtsParams, base_seed: int, progress: Optional[ProgressCB],
-                             cancel: Optional[threading.Event], verifier: Optional[Verifier]
+                             cancel: Optional[threading.Event], verifier: Optional[Verifier],
+                             base_ctx: Optional[dict] = None
                              ) -> tuple[list[np.ndarray], list[float], list[SegmentReport], dict]:
         """One piece per sentence, several takes each, then one take per
         sentence chosen for the whole text: read correctly first, then in
@@ -619,7 +620,7 @@ class SpeechEngine:
         from thundertalk.core.priority import DICTATION
         sr = b.sample_rate
         plan = plan_sentences(text, lang, b.chunk_scale(voice, lang, 1.0))
-        ctx: dict = {}
+        ctx: dict = dict(base_ctx or {})
         state = {"off": False}
         options: list[list[_Take]] = []
         used: list[int] = []
@@ -653,14 +654,20 @@ class SpeechEngine:
     def synthesize(self, text: str, voice: VoiceSel, language: Optional[str] = None, speed: float = 1.0,
                    params: Optional[TtsParams] = None, seed: Optional[int] = None,
                    progress: Optional[ProgressCB] = None, cancel: Optional[threading.Event] = None,
-                   verifier: Optional[Verifier] = None, clone_backend: Optional[str] = None) -> SynthResult:
+                   verifier: Optional[Verifier] = None, clone_backend: Optional[str] = None,
+                   style: Optional[str] = None, model: Optional[str] = None) -> SynthResult:
+        """``style``: a natural-language delivery direction ("calm, warm, a bit
+        fast"), used by engines that have one (cloud Gemini 3.8 and OpenAI
+        gpt-*-tts, see ``supports_style``); others ignore it. ``model``: a cloud
+        engine's TTS model for this request instead of the configured one."""
         text = text.strip()
         if not text:
             raise ValueError("Nothing to say — the text is empty.")
         bid = backend_id_for(voice, clone_backend)
         with self._running(), self._holding(backend(bid), cancel):
             b = self.load_backend(bid, cancel)
-            res = self._synthesize(b, text, voice, language, speed, params, seed, progress, cancel, verifier)
+            res = self._synthesize(b, text, voice, language, speed, params, seed, progress, cancel, verifier,
+                                   style=style, model=model)
             with self._mu:
                 if bid in self._loaded:
                     self._warm.add((bid, voice_key(voice)))
@@ -668,7 +675,9 @@ class SpeechEngine:
 
     def _synthesize(self, b: TtsBackend, text: str, voice: VoiceSel, language: Optional[str], speed: float,
                     params: Optional[TtsParams], seed: Optional[int], progress: Optional[ProgressCB],
-                    cancel: Optional[threading.Event], verifier: Optional[Verifier]) -> SynthResult:
+                    cancel: Optional[threading.Event], verifier: Optional[Verifier],
+                    style: Optional[str] = None, model: Optional[str] = None) -> SynthResult:
+        base_ctx = {k: v for k, v in (("style", (style or "").strip()), ("model", (model or "").strip())) if v}
         if (isinstance(voice, str) and not getattr(b, "open_voices", False)
                 and voice not in {v.id for v in b.voices()}):
             raise ValueError(f"Unknown voice: {voice}")
@@ -679,10 +688,10 @@ class SpeechEngine:
         t0 = time.monotonic()
         if params.takes > 1 and getattr(b, "stochastic", True):
             raw, pauses, reports, ctx = self._synthesize_polished(b, text, voice, lang, speed, params, base_seed,
-                                                                  progress, cancel, verifier)
+                                                                  progress, cancel, verifier, base_ctx)
             return self._finish([fade(p, sr=sr) for p in raw], pauses, reports, ctx, sr, speed, lang, t0)
         plan = plan_segments(text, lang, b.chunk_scale(voice, lang, params.chunk_scale))
-        ctx: dict = {}
+        ctx: dict = dict(base_ctx)
         reports: list[SegmentReport] = []
         pieces: list[np.ndarray] = []
         pauses: list[float] = []
