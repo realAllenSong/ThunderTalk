@@ -30,11 +30,15 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from thundertalk.core import netsource
+
 
 _API_URL = "https://api.github.com/repos/realAllenSong/ThunderTalk/releases/latest"
-# The same release, copied from GitHub to Cloudflare R2 by a Worker (core/netsource.py):
-# used when GitHub does not answer (often the case in mainland China).
+# The same release, copied from GitHub to Cloudflare R2 by a Worker and to ModelScope by
+# .github/workflows/modelscope.yml (core/netsource.py). Asked when GitHub does not answer;
+# in mainland China the download itself also goes to ModelScope first.
 _MIRROR_URL = "https://dl.entropinia.com/app/latest.json"
+_MS_MIRROR_URL = netsource.MS_RELEASES + "/latest.json"
 _USER_AGENT = "ThunderTalk-Updater"
 
 _CACHE_DIR = pathlib.Path.home() / "Library" / "Caches" / "thundertalk" / "updates"
@@ -48,6 +52,8 @@ class UpdateInfo:
     notes: str          # Markdown body of the release
     sha256: str = ""    # of the zip, as GitHub reports it (checked after download)
     mirror_url: str = ""  # the same zip on dl.entropinia.com
+    tag: str = ""         # e.g. "v1.1.0", for netsource.app_release_urls
+    asset: str = ""       # e.g. "ThunderTalk-v1.1.0-macOS.zip"
 
 
 # ── version comparison ────────────────────────────────────────────
@@ -107,25 +113,32 @@ def check_for_update(current_version: str) -> Optional[UpdateInfo]:
         notes=data.get("body", "") or "",
         sha256=sha,
         mirror_url=f"https://dl.entropinia.com/app/{tag}/{name_found}" if name_found else "",
+        tag=tag,
+        asset=name_found,
     )
 
 
 def _check_mirror(current_version: str) -> Optional[UpdateInfo]:
-    """The release as the R2 mirror describes it (no release notes there)."""
-    req = urllib.request.Request(_MIRROR_URL, headers={"User-Agent": _USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, context=ssl.create_default_context(), timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except Exception as exc:
-        print(f"[Updater] mirror check failed: {exc}")
-        return None
-    tag = data.get("tag") or ""
-    if not tag or not _is_newer(tag, current_version):
-        return None
-    for name, a in (data.get("assets") or {}).items():
-        if "macos" in name.lower() and name.lower().endswith(".zip"):
-            return UpdateInfo(version=tag.lstrip("vV"), zip_url=a["url"], release_url=data.get("html_url", ""),
-                              notes="", sha256=a.get("sha256", ""), mirror_url=a["url"])
+    """The release as our mirrors describe it (no release notes there): ModelScope first
+    in mainland China, R2 first elsewhere; the first one that answers is used."""
+    order = [_MS_MIRROR_URL, _MIRROR_URL] if netsource.in_mainland_china() else [_MIRROR_URL, _MS_MIRROR_URL]
+    for manifest_url in order:
+        req = urllib.request.Request(manifest_url, headers={"User-Agent": _USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, context=ssl.create_default_context(), timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            print(f"[Updater] mirror check failed ({manifest_url.split('/')[2]}): {exc}")
+            continue
+        tag = data.get("tag") or ""
+        if not tag or not _is_newer(tag, current_version):
+            continue    # this mirror may simply not have the new release yet
+        for name, a in (data.get("assets") or {}).items():
+            if "macos" in name.lower() and name.lower().endswith(".zip"):
+                return UpdateInfo(version=tag.lstrip("vV"), zip_url=a["url"],
+                                  release_url=data.get("html_url") or data.get("source", ""),
+                                  notes="", sha256=a.get("sha256", ""), mirror_url=a["url"],
+                                  tag=tag, asset=name)
     return None
 
 
@@ -138,7 +151,9 @@ def download_update(
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     target = _CACHE_DIR / f"ThunderTalk-v{info.version}-macOS.zip"
 
-    sources = [u for u in dict.fromkeys([info.zip_url, info.mirror_url]) if u]
+    # Every mirror serves the same zip; the order follows the region (netsource.app_release_urls).
+    ordered = netsource.app_release_urls(info.tag, info.asset) if info.tag and info.asset else []
+    sources = [u for u in dict.fromkeys([*ordered, info.zip_url, info.mirror_url]) if u]
     last: Optional[Exception] = None
     for url in sources:
         try:

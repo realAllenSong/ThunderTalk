@@ -8,15 +8,16 @@ all). Every download therefore has more than one source, tried in order:
 * GitHub release files and PyPI wheels: the original host, then our own mirror on
   Cloudflare R2 (``dl.entropinia.com``; a Worker copies GitHub releases there) or the
   TUNA / Aliyun PyPI mirrors.
+* ThunderTalk's own installers (app updates): also ModelScope, and in mainland China
+  (by time zone) ModelScope goes first (``app_release_urls``).
 
 Nothing from a mirror is trusted on its own: release files and wheels are checked
 against the sha256 the app ships with, and Hugging Face files fetched through a mirror
 against ``model_manifest.json`` (sizes and hashes read from huggingface.co when the
 app was built). A file that does not match is deleted and the next source is tried.
 
-Order: the user's choice in Settings ("auto", "official", "china"). In auto, a quick
-probe decides: if huggingface.co / github.com answer within a few seconds they go
-first, otherwise the mirrors do. The result is remembered for the session and redone
+Order: a quick probe decides: if huggingface.co / github.com answer within a few
+seconds they go first, otherwise the mirrors do. The result is remembered for the session and redone
 after a failure.
 """
 from __future__ import annotations
@@ -35,6 +36,9 @@ HF_OFFICIAL = "https://huggingface.co"
 HF_MIRROR = "https://hf-mirror.com"
 MODELSCOPE = "https://www.modelscope.cn"
 R2 = "https://dl.entropinia.com"
+# ThunderTalk's own installers on ModelScope's CDN inside mainland China, copied from
+# GitHub Releases by .github/workflows/modelscope.yml (tools/mirror_modelscope.py).
+MS_RELEASES = "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/resolve/master"
 PYPI_MIRRORS = ("https://pypi.tuna.tsinghua.edu.cn", "https://mirrors.aliyun.com/pypi")
 
 # GitHub files the app downloads, with the sha256 GitHub reports for them. The R2 mirror
@@ -101,6 +105,45 @@ def hf_endpoints() -> list[str]:
     return [HF_OFFICIAL, HF_MIRROR] if official_first("hf") else [HF_MIRROR, HF_OFFICIAL]
 
 
+# Mainland China time zones (IANA names macOS uses, plus old aliases).
+CN_TIMEZONES = {"Asia/Shanghai", "Asia/Chongqing", "Asia/Chungking", "Asia/Harbin",
+                "Asia/Urumqi", "Asia/Kashgar", "PRC"}
+
+
+def system_timezone() -> str:
+    """IANA name of the Mac's time zone, e.g. "Asia/Shanghai" ("" if unknown)."""
+    try:
+        target = os.readlink("/etc/localtime")
+    except OSError:
+        return os.environ.get("TZ", "")
+    return target.split("zoneinfo/", 1)[-1] if "zoneinfo/" in target else ""
+
+
+def in_mainland_china() -> bool:
+    """Whether to treat this Mac as being in mainland China, for ThunderTalk's own
+    installers. THUNDERTALK_REGION=cn|global overrides; otherwise the time zone decides."""
+    forced = os.environ.get("THUNDERTALK_REGION", "").strip().lower()
+    if forced in ("cn", "china"):
+        return True
+    if forced in ("global", "intl"):
+        return False
+    return system_timezone() in CN_TIMEZONES
+
+
+def app_release_urls(tag: str, name: str) -> list[str]:
+    """Where to download ThunderTalk's own release file ``name`` of ``tag``, best first.
+
+    Mainland China: ModelScope (CDN in China), then R2, then GitHub. Elsewhere: GitHub,
+    then R2, then ModelScope; mirrors first when github.com does not answer. Every source
+    serves the same bytes; callers check the sha256 and, for app updates, the signature.
+    """
+    gh = f"https://github.com/realAllenSong/ThunderTalk/releases/download/{tag}/{name}"
+    ms, r2 = f"{MS_RELEASES}/{tag}/{name}", f"{R2}/app/{tag}/{name}"
+    if in_mainland_china():
+        return [ms, r2, gh]
+    return [gh, r2, ms] if official_first("github") else [r2, ms, gh]
+
+
 def github_key(url: str) -> Optional[str]:
     """``owner/repo/tag/name`` for a GitHub release download URL, else None."""
     p = "https://github.com/"
@@ -114,8 +157,8 @@ def candidates(url: str) -> list[str]:
     """Every URL that serves the same bytes as ``url``, best first."""
     key = github_key(url)
     if key and key.startswith("realAllenSong/ThunderTalk/"):
-        tag_name = key.split("/", 2)[2]
-        alts = [f"{R2}/app/{tag_name}"]
+        tag, name = key.split("/", 2)[2].split("/", 1)
+        return app_release_urls(tag, name)
     elif key:
         alts = [f"{R2}/github/{key}"]
     elif url.startswith("https://codeload.github.com/"):

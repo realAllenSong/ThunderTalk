@@ -13,6 +13,7 @@ pytestmark = pytest.mark.mirrors
 @pytest.fixture(autouse=True)
 def _auto(monkeypatch):
     monkeypatch.delenv("HF_ENDPOINT", raising=False)
+    monkeypatch.setenv("THUNDERTALK_REGION", "global")     # results must not depend on this Mac's time zone
     ns._order.clear()
     yield
     ns._order.clear()
@@ -178,3 +179,43 @@ def test_when_every_source_fails_the_ui_gets_the_first_sources_own_error(monkeyp
     monkeypatch.setattr(models, "_curl_one", ms_down)
     with pytest.raises(models.DownloadIncomplete):
         models._hf_snapshot(repo, None, None, None, None, None)
+
+
+APP = "https://github.com/realAllenSong/ThunderTalk/releases/download/v1.27.0/ThunderTalk-v1.27.0-macOS.zip"
+APP_MS = "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/resolve/master/v1.27.0/ThunderTalk-v1.27.0-macOS.zip"
+APP_R2 = "https://dl.entropinia.com/app/v1.27.0/ThunderTalk-v1.27.0-macOS.zip"
+
+
+def test_app_installers_come_from_modelscope_first_in_mainland_china(monkeypatch):
+    monkeypatch.setenv("THUNDERTALK_REGION", "cn")
+    monkeypatch.setattr(ns, "_answers", lambda *a, **k: pytest.fail("no probe needed in China"))
+    assert ns.candidates(APP) == [APP_MS, APP_R2, APP]
+
+
+def test_app_installers_elsewhere_github_then_r2_then_modelscope(monkeypatch):
+    _official_reachable(monkeypatch, True)
+    assert ns.candidates(APP) == [APP, APP_R2, APP_MS]
+    ns._order.clear()
+    _official_reachable(monkeypatch, False)
+    assert ns.candidates(APP) == [APP_R2, APP_MS, APP]
+
+
+@pytest.mark.parametrize("tz,cn", [("Asia/Shanghai", True), ("Asia/Urumqi", True), ("PRC", True),
+                                   ("Asia/Hong_Kong", False), ("Asia/Taipei", False), ("America/New_York", False), ("", False)])
+def test_region_follows_the_time_zone_unless_overridden(monkeypatch, tz, cn):
+    monkeypatch.delenv("THUNDERTALK_REGION")
+    monkeypatch.setattr(ns, "system_timezone", lambda: tz)
+    assert ns.in_mainland_china() is cn
+    monkeypatch.setenv("THUNDERTALK_REGION", "global")
+    assert ns.in_mainland_china() is False
+    monkeypatch.setenv("THUNDERTALK_REGION", "cn")
+    assert ns.in_mainland_china() is True
+
+
+def test_model_downloads_ignore_the_time_zone(monkeypatch):
+    """Only ThunderTalk's own installers follow the region; models keep the probe order."""
+    monkeypatch.setenv("THUNDERTALK_REGION", "cn")
+    _official_reachable(monkeypatch, True)
+    gh = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2"
+    assert ns.candidates(gh)[0] == gh
+    assert ns.hf_endpoints()[0] == ns.HF_OFFICIAL
