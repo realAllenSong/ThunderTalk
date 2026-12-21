@@ -1,0 +1,49 @@
+name: Mirror release to ModelScope
+
+# Mainland China downloads come from ModelScope's CDN. See tools/mirror_modelscope.py.
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: "40 * * * *"   # catches releases published while a run failed
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (default: latest)"
+        required: false
+      force:
+        description: "Upload even if already mirrored"
+        type: boolean
+        default: false
+
+concurrency:
+  group: modelscope-mirror
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet modelscope
+      - name: Mirror
+        env:
+          MODELSCOPE_TOKEN: ${{ secrets.MODELSCOPE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$MODELSCOPE_TOKEN" ]; then
+            echo "::warning::MODELSCOPE_TOKEN is not set; skipping the ModelScope mirror."
+            exit 0
+          fi
+          args=()
+          tag="${{ github.event.release.tag_name || inputs.tag }}"
+          [ -n "$tag" ] && args+=(--tag "$tag")
+          [ "${{ inputs.force }}" = "true" ] && args+=(--force)
+          python tools/mirror_modelscope.py "${args[@]}"

@@ -1175,16 +1175,40 @@
     "use strict";
 
     /* Download buttons: the mirror's latest DMG; GitHub stays if the mirror can't be reached. */
-    fetch("https://dl.entropinia.com/app/latest.json", { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        if (!j || !j.assets) return;
-        var url = null;
-        Object.keys(j.assets).forEach(function (k) { if (!url && /\.dmg$/.test(k)) url = j.assets[k].url; });
-        if (!url || url.indexOf("https://dl.entropinia.com/") !== 0) return;
-        document.querySelectorAll("a[data-dl]").forEach(function (a) { a.href = url; });
-      })
-      .catch(function () {});
+    // Download links: mainland China (by time zone) gets ModelScope's in-China CDN first,
+    // everyone else R2 (dl.entropinia.com). A source counts only if its latest.json answers
+    // in time and lists a .dmg on that same host; otherwise the next one, and GitHub stays as the last resort.
+    (function () {
+      var tz = "";
+      try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+      var inChina = /^(Asia\/(Shanghai|Chongqing|Chungking|Harbin|Urumqi|Kashgar)|PRC)$/.test(tz);
+      var r2 = { json: "https://dl.entropinia.com/app/latest.json", host: "https://dl.entropinia.com/" };
+      var ms = { json: "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/resolve/master/latest.json",
+                 host: "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/" };
+      var order = inChina ? [ms, r2] : [r2];
+      function get(src) {
+        var ctl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
+        return fetch(src.json, { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) {
+            clearTimeout(timer);
+            var url = null;
+            if (j && j.assets) Object.keys(j.assets).forEach(function (k) {
+              if (!url && /\.dmg$/.test(k) && j.assets[k].sha256) url = j.assets[k].url;
+            });
+            return url && url.indexOf(src.host) === 0 ? url : null;
+          })
+          .catch(function () { clearTimeout(timer); return null; });
+      }
+      (function next(i) {
+        if (i >= order.length) return;
+        get(order[i]).then(function (url) {
+          if (!url) return next(i + 1);
+          document.querySelectorAll("a[data-dl]").forEach(function (a) { a.href = url; });
+        });
+      })(0);
+    })();
     var $ = function (s, r) { return (r || document).querySelector(s); };
     var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
     var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
