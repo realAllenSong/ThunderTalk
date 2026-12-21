@@ -2,6 +2,15 @@
 
 ThunderTalk 每个版本新增和修复的内容。带测量数据的完整说明见每个 [GitHub Release](https://github.com/realAllenSong/ThunderTalk/releases)。
 
+## v1.28.0（2026-12-21）
+
+- **中国大陆的应用更新优先从魔搭下载。** 每个版本会从 GitHub Releases 自动同步到魔搭（`oulasong/ThunderTalk-Releases`，国内 CDN）。Mac 时区为中国大陆时，应用内更新依次从魔搭、Cloudflare R2 镜像、GitHub 下载；其他地区 GitHub 优先，两个镜像随后（可用 `THUNDERTALK_REGION=cn|global` 指定）。GitHub 连不上时，检查更新也会读取魔搭上的 `latest.json`。各来源提供同一个文件，安装前照样校验 sha256 和代码签名。官网下载说明里列出了两个镜像。
+- **云端语音可以接受朗读要求。** `speak --style "<怎么读>"` 把一句自然语言要求随文字一起发出：给 Gemini 3.8 TTS 作为文字上的语音元数据，给 OpenAI 的 gpt TTS 模型作为 instructions。使用 ThunderTalk 已保存的密钥，需要带风格配音的脚本和 agent 不用读取或传递任何密钥。实测同样两句话、Callirrhoe 的声音：明快的要求 5.9 秒，缓慢低声的要求 10.3 秒；明快那条用 ThunderTalk 转写回来逐字一致。不支持朗读要求的引擎（本地语音、ElevenLabs、较早的 Gemini 模型）也接受这个选项，只打印一行警告并在结果的 `warnings` 里列出，调用不会因此失败；`dialogue --style` 同样处理。
+- **`speak --model` 为单次调用指定云端 TTS 模型**（例如 `gemini-3.8-flash-lite-tts`），不改动已保存的设置。用于本地引擎时返回 `bad_args`。
+- **MCP：** `speak_text` 新增 `style` 和 `model`，`speak_dialogue` 新增 `style`。
+- **云端语音每段只发一次请求。** 以前和本地语音一样，一两句一发；现在一整段一次发出，语气在句子之间连贯，免费额度的每分钟和每日配额也更耐用（三句话的一段：一次请求）。
+- **按分钟计的限流会等一次再试。** 服务商返回 429 且重试等待不超过 60 秒时（`Retry-After` 头或 Google 的 `retryDelay`），等待相应时间再加 1 秒后重试一次；更长的等待（每日配额）直接以 `cloud_quota` 失败。
+
 ## v1.27.0（2026-12-19）
 
 - **嘈杂环境里也能听到你。** 在火车上，Silero VAD 在识别模型能逐字识别的录音里判断为 0 秒人声，于是整段没有文字。使用 ThunderTalk ASR 和 Qwen3-ASR 0.6B 时，现在由编码器语音过滤器单独判断有没有人说话（实时预览、最终文字、恢复的听写）；其他模型仍用 Silero，并在它听不到时再经 150 Hz 高通滤波看一次。在 9,034 段测试音频上：AMI 进入识别的语音片段 485 → 499 / 500，Earnings-22 490 → 500，GigaSpeech 498 → 499，其他测试集不变；HushBench 音乐、噪声、静音仍为 0 段通过，非语言声音 125 段中 4 → 5。

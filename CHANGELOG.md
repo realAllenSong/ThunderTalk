@@ -2,6 +2,15 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.28.0 (2026-12-21)
+
+- **Updates in mainland China come from ModelScope first.** Each release is copied from GitHub Releases to ModelScope (`oulasong/ThunderTalk-Releases`, CDN inside China). When the Mac's time zone is a mainland China one, the in-app updater downloads from ModelScope, then the Cloudflare R2 mirror, then GitHub; elsewhere GitHub goes first and both mirrors follow (`THUNDERTALK_REGION=cn|global` overrides). The update check also reads ModelScope's `latest.json` when GitHub does not answer. Every source serves the same file, still checked against its sha256 and code signature before it is installed. The website's download note names both mirrors.
+- **Cloud voices take a delivery direction.** `speak --style "<how to read it>"` sends a plain-language direction with the text: to Gemini 3.8 TTS as speech metadata on the text, to OpenAI's gpt TTS models as instructions. It uses the key ThunderTalk already holds, so scripts and agents that want styled narration never read or pass a key. Measured with the same two sentences in Callirrhoe's voice: 5.9 s with a bright, quick direction, 10.3 s with a slow, hushed one; the bright take, transcribed back with ThunderTalk, matched word for word. Engines that cannot take a direction (local voices, ElevenLabs, older Gemini models) accept the option, print one warning line and list it under `warnings` in the result, so a call never fails because of it; `dialogue --style` does the same.
+- **`speak --model` picks a cloud TTS model for one call** (for example `gemini-3.8-flash-lite-tts`) without changing the saved setting. On a local engine it is refused with `bad_args`.
+- **MCP:** `speak_text` gains `style` and `model`, `speak_dialogue` gains `style`.
+- **Cloud voices read a paragraph per request.** They were cut like local voices, into a sentence or two per request; now one paragraph goes out at once, so the tone carries across sentences and a free tier's per-minute and daily quotas go further (a three-sentence paragraph: one request).
+- **A per-minute rate limit is waited out once.** When a provider answers 429 with a retry delay of 60 s or less (the `Retry-After` header or Google's `retryDelay`), the request waits that long plus a second and tries again once; longer delays (daily quota) fail at once with `cloud_quota`.
+
 ## v1.27.0 (2026-12-19)
 
 - **Dictation hears you in loud places.** In a train, Silero VAD heard 0 s of speech in takes the recognizer read word for word, so they ended empty. With ThunderTalk ASR and Qwen3-ASR 0.6B the encoder voice gate alone now decides whether anyone speaks (live preview, final text, recovered takes); other models keep Silero, with a second look through a 150 Hz high-pass. On 9,034 benchmark clips: AMI 485 → 499 of 500 speech clips reach the recognizer, Earnings-22 490 → 500, GigaSpeech 498 → 499, other sets unchanged; HushBench music, noise and silence still 0 passed, non-verbal 4 → 5 of 125.

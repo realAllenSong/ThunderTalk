@@ -41,12 +41,12 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.27
+## What's new in v1.28
 
-- **Dictation hears you in loud places**: in a train, takes that came back empty now give their text; the encoder voice gate decides whether anyone speaks (AMI 485 → 499 of 500 speech clips recognised, music and noise still never transcribed).
-- **Nothing is lost if the app goes away mid-dictation**: a take interrupted by a quit, update or crash is recovered into History on the next start. With the lid closed, Auto skips the MacBook mic.
+- **Tell a cloud voice how to read**: `thundertalk speak --engine gemini --style "warm, upbeat, a little fast"` passes a plain-language direction to Gemini 3.8 TTS (and OpenAI's gpt TTS models). In my test, the same two sentences in Callirrhoe's voice took 5.9 s with a bright, quick direction and 10.3 s with a slow, hushed one. The key stays inside ThunderTalk; scripts and agents never touch it. Other engines take the option and say they ignore it, so nothing breaks.
+- **Cloud voices read a paragraph in one go**: I now send one request per paragraph instead of one per sentence or two, so the tone carries from sentence to sentence and free quotas last longer. A per-minute rate limit is waited out once instead of failing the job.
 
-Last release (v1.26): no more invented sentences for music, laughter or noise; downloads work from any network, mainland China included.
+Last release (v1.27): dictation hears you in loud places; nothing is lost if the app goes away mid-dictation.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
