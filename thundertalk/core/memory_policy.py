@@ -66,6 +66,39 @@ def free_percent() -> int | None:
     return pct if pct is not None and 0 <= pct <= 100 else None
 
 
+def swap_used_mb() -> int | None:
+    """Swap in use (``vm.swapusage``), in MB; ``None`` when unknown or off macOS."""
+    if platform.system() != "Darwin":
+        return None
+    try:
+        import struct
+        libc = ctypes.CDLL(None, use_errno=True)
+        buf, size = ctypes.create_string_buffer(32), ctypes.c_size_t(32)
+        if libc.sysctlbyname(b"vm.swapusage", buf, ctypes.byref(size), None, 0):
+            return None
+        _total, _avail, used = struct.unpack("QQQ", buf.raw[:24])
+        return int(used >> 20)
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+SWAP_SHARE = 0.5   # swap a job may grow into: half the RAM (Rosetta's default budget; macOS grows swap on demand)
+
+
+def room_mb(total_mb: int, free: int | None = None) -> int | None:
+    """Memory a new job may still take without hurting the Mac, RAM and swap together, the
+    way Rosetta's "safe to use" figure counts it: RAM + a swap budget (half the RAM, never
+    below the swap already in use) minus what is in use (RAM not free + swap used).
+    ``None`` when the free percentage is unknown. ``free``: a reading already taken."""
+    free = free_percent() if free is None else free
+    if free is None or total_mb <= 0:
+        return None
+    swap = swap_used_mb() or 0
+    budget = max(int(total_mb * SWAP_SHARE), swap)
+    in_use = total_mb * (100 - free) / 100 + swap
+    return int(total_mb + budget - in_use)
+
+
 def pressure_level() -> int | None:
     """``kern.memorystatus_vm_pressure_level``: 1 normal, 2 warning, 4 critical."""
     return _sysctl_int("kern.memorystatus_vm_pressure_level") if platform.system() == "Darwin" else None

@@ -10,6 +10,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 - **MCP:** `speak_text` gains `style` and `model`, `speak_dialogue` gains `style`.
 - **Cloud voices read a paragraph per request.** They were cut like local voices, into a sentence or two per request; now one paragraph goes out at once, so the tone carries across sentences and a free tier's per-minute and daily quotas go further (a three-sentence paragraph: one request).
 - **A per-minute rate limit is waited out once.** When a provider answers 429 with a retry delay of 60 s or less (the `Retry-After` header or Google's `retryDelay`), the request waits that long plus a second and tries again once; longer delays (daily quota) fail at once with `cloud_quota`.
+- **Dialogue starts on a busy Mac.** Two-speaker dialogue (MOSS-TTSD, about 19 GB while it speaks) used to start only when 70 % of RAM was free, so on a 36 GB Mac with a browser and a few apps open it waited 15 minutes and gave up. It now counts RAM and swap together, the way Rosetta's "safe to use" figure does: RAM plus a swap budget of half the RAM, minus what is in use, must leave the job's need plus 1 GB. Other apps may be swapped out while it speaks; it still stops if that room falls under 0.5 GB twice or macOS reports critical memory pressure. Compose, Foley and Sound effects keep their own rules.
 
 ## v1.27.0 (2026-12-19)
 

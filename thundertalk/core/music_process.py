@@ -31,6 +31,9 @@ SUSPEND_GAP_S = 5.0               # a longer gap between two watch rounds means 
 CANCEL_GRACE_S = 10.0
 EXIT_GRACE_S = 10.0
 KILL_WAIT_S = 10.0
+SWAP_ADMIT_MARGIN_MB = 1024      # swap-aware jobs: start only with this much room left over
+SWAP_WARN_MB = 2048               # ... say memory is low below this much room
+SWAP_ABORT_MB = 512               # ... and stop below this (twice), or at critical pressure
 POLL_S = 0.05
 MEMORY_EVERY_S = 1.0
 
@@ -72,13 +75,21 @@ def _release_gpu() -> bool:
 
 
 def admit(ram_need_mb: int, total_mb: int, *, free_percent: int = ADMIT_FREE_PERCENT,
-          left_fraction: float = ADMIT_LEFT_FRACTION) -> None:
-    """Raise ``MusicError`` unless the job may load now (call under ``GPU_LOCK``)."""
+          left_fraction: float = ADMIT_LEFT_FRACTION, swap_ok: bool = False) -> None:
+    """Raise ``MusicError`` unless the job may load now (call under ``GPU_LOCK``).
+    ``swap_ok``: count swap like Rosetta's "safe to use" figure (``memory_policy.room_mb``)
+    instead of free RAM only; the job may then push other apps into swap."""
     if not _release_gpu():
         raise MusicError("model_busy")
     free = memory_policy.free_percent()
     if free is None:
         return                          # no gauge (tests off-mac): rely on the watchdog
+    if swap_ok:
+        room = memory_policy.room_mb(total_mb, free)
+        if (room is not None and room < ram_need_mb + SWAP_ADMIT_MARGIN_MB) or \
+                memory_policy.pressure_level() == memory_policy.PRESSURE_CRITICAL:
+            raise MusicError(f"music:memory:{free}")
+        return
     left_mb = total_mb * free / 100 - ram_need_mb
     if free < free_percent or (total_mb > 0 and left_fraction and left_mb < left_fraction * total_mb):
         raise MusicError(f"music:memory:{free}")
@@ -91,6 +102,8 @@ class MusicProcess:
     warn_free_percent = WARN_FREE_PERCENT
     abort_free_percent = ABORT_FREE_PERCENT
     admit_wait_s = 0.0              # > 0: wait this long for memory instead of failing at once
+    _total_mb = 0
+    swap_ok = False                 # True: admit and watch by RAM + swap room (memory_policy.room_mb)
     critical_readings = 1           # stop after this many critical-pressure readings in a row (1 per second)
 
     def __init__(self, clock=time.monotonic) -> None:
@@ -116,8 +129,8 @@ class MusicProcess:
             raise MusicError("model_busy")
         try:
             with self._lock:
-                connection = self._admit_and_spawn(request, on_event, cancel, ram_need_mb,
-                                                   total_mb or total_memory_mb())
+                self._total_mb = total_mb or total_memory_mb()
+                connection = self._admit_and_spawn(request, on_event, cancel, ram_need_mb, self._total_mb)
                 if connection is None:
                     return "cancelled"
                 self._clean = False
@@ -140,7 +153,7 @@ class MusicProcess:
             with GPU_LOCK:
                 try:
                     admit(ram_need_mb, total_mb, free_percent=self.admit_free_percent,
-                          left_fraction=self.admit_left_fraction)
+                          left_fraction=self.admit_left_fraction, swap_ok=self.swap_ok)
                 except MusicError as exc:
                     if not exc.code.startswith("music:memory:") or self._clock() >= deadline:
                         raise
@@ -189,13 +202,19 @@ class MusicProcess:
             if now >= next_memory:
                 next_memory = now + MEMORY_EVERY_S
                 free = memory_policy.free_percent()
-                low = low + 1 if free is not None and free < self.abort_free_percent else 0
+                if self.swap_ok:
+                    room = memory_policy.room_mb(self._total_mb, free) if free is not None else None
+                    short, thin = room is not None and room < SWAP_ABORT_MB, room is not None and room < SWAP_WARN_MB
+                else:
+                    short = free is not None and free < self.abort_free_percent
+                    thin = free is not None and free < self.warn_free_percent
+                low = low + 1 if short else 0
                 critical = critical + 1 if memory_policy.pressure_level() == memory_policy.PRESSURE_CRITICAL else 0
                 if low >= 2 or critical >= self.critical_readings:
                     raise MusicError(f"music:memory_low:{free if free is not None else '?'}",
                                      f"macOS memory pressure critical for {critical} s" if critical
                                      else f"only {free}% of memory free")
-                if free is not None and free < self.warn_free_percent:
+                if thin:
                     if not warned:
                         on_event(("memory_low_warn", free))
                     warned = True

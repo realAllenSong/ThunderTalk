@@ -462,3 +462,41 @@ def test_held_critical_pressure_still_stops_a_tolerant_job(env):
         _Tolerant(clock=lambda: env.now[0]).run("request", lambda e: None, threading.Event(),
                                                 ram_need_mb=12000, total_mb=65536)
     assert err.value.code.startswith("music:memory_low:") and "critical for 3 s" in err.value.detail
+
+
+def _run_swap(env, script, swap_mb, monkeypatch):
+    monkeypatch.setattr(memory, "swap_used_mb", lambda: swap_mb[0])
+    env.child = Child(script)
+    events = []
+    proc = mp.MusicProcess(clock=lambda: env.now[0])
+    proc.swap_ok = True
+    result = proc.run("request", events.append, threading.Event(), ram_need_mb=19000, total_mb=36864)
+    return result, events
+
+
+def test_swap_aware_job_keeps_running_where_free_ram_is_low(env, monkeypatch):
+    """Swap-aware (dialogue): 10 % free RAM with little swap is still room (36+18-32.4 GB), so no abort."""
+    env.free = [55, 10]
+    env.step = 1.0
+
+    def script(child):
+        if child.polls == 4:
+            child.emit("done")
+
+    result, events = _run_swap(env, script, [0], monkeypatch)
+    assert result == "done" and events == []
+
+
+def test_swap_aware_job_stops_when_room_runs_out(env, monkeypatch):
+    """... but once RAM and the swap budget are both used up (room < 512 MB twice) it stops."""
+    swap = [0]
+    env.free = [55, 3, 3, 3]
+    env.step = 1.0
+
+    def script(child):
+        swap[0] = 19 * 1024              # 36 + 19 - 34.9 - 19 = ~1.1 GB, then less
+        env.free[-1] = 1
+
+    with pytest.raises(mp.MusicError) as err:
+        _run_swap(env, script, swap, monkeypatch)
+    assert err.value.code.startswith("music:memory_low:")

@@ -195,8 +195,12 @@ def _process_class():
     from thundertalk.core.music_process import MusicProcess
 
     class _DialogueProcess(MusicProcess):
-        """The Compose/Foley process manager with the dialogue worker as the child."""
+        """The Compose/Foley process manager with the dialogue worker as the child.
+        Memory counts RAM and swap together (``swap_ok``): a 19 GB job on a 36 GB Mac
+        with a browser open would otherwise never start; other apps may be swapped out
+        while it speaks, and it stops if the room runs out or pressure turns critical."""
         admit_wait_s = 900.0
+        swap_ok = True
         critical_readings = 3
 
         def _spawn(self, request):
