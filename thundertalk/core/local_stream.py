@@ -91,6 +91,18 @@ class LocalStream:
         self._fp: Optional[int] = None
         self._token = None
         self._max_s = 0.0
+        self._done: list = []            # (samples covered, text so far, signature of that audio) per piece
+
+    def _still_valid(self, x: np.ndarray) -> tuple[str, int]:
+        """(text, samples covered) of the pieces whose audio is unchanged. "Only my
+        voice" can recognise late in a take that someone else was talking earlier;
+        the pieces it then changes are decoded again."""
+        from thundertalk.core.my_voice import audio_sig
+        for i in range(len(self._done), 0, -1):
+            upto, text, sig = self._done[i - 1]
+            if upto <= len(x) and audio_sig(x, upto) == sig:
+                return text, upto
+        return "", 0
 
     # ── recording lifecycle (UI thread) ──
     def start(self, window_s: Optional[float] = None) -> None:
@@ -135,6 +147,13 @@ class LocalStream:
         x = self._snapshot()
         if x is None or self.failed:
             return False
+        if self._done:
+            text, upto = self._still_valid(x)
+            if upto < self.upto:
+                print(f"[LocalStream] the audio changed after {upto / SR:.1f}s; decoding from there again")
+                with self._lock:
+                    self.text, self.upto = text, upto
+                    self._done = [d for d in self._done if d[0] <= upto]
         span = finished_span(x, SR, self.upto, self._max_s)
         if span is None:
             return False
@@ -162,8 +181,11 @@ class LocalStream:
             self.failed = "incomplete piece"
             print("[LocalStream] a piece came back incomplete; the final decodes all of it")
             return False
+        from thundertalk.core.my_voice import audio_sig
+        sig = audio_sig(x, end)
         with self._lock:
             self.text, self.upto = text, end
+            self._done.append((end, text, sig))
             self.pieces += 1
             self.decode_s += dt
         print(f"[LocalStream] piece {self.pieces}: {(end - start) / SR:.1f}s in {dt:.2f}s "
@@ -186,6 +208,8 @@ class LocalStream:
         with self._lock:
             ok = (done and not self.failed and 0 < self.upto <= len(samples) and self._fp is not None
                   and fingerprint(samples) == self._fp and self._token_of() == self._token)
-            out = (self.text, self.upto) if ok else None
+            out = self._still_valid(samples) if ok else None
+            if out is not None and not out[1]:
+                out = None
             self._fp = None              # a retry, or another clip, is decoded in full
             return out

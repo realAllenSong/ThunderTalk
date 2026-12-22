@@ -408,6 +408,12 @@ class AsrEngine:
         hotword_count = sum(1 for w in words if w.strip().lower() in self._hotword_set)
         return hotword_count >= len(words) * 0.8 and len(words) >= 2
 
+    @property
+    def labels_speakers(self) -> bool:
+        """Dictation writes down several speakers (MOSS with speaker labels on):
+        "only my voice" would defeat it, so it is not applied."""
+        return self._speaker_labels and self.active_backend == "mlx-moss"
+
     def set_speaker_labels(self, enabled: bool) -> None:
         """MOSS dictation: keep S01:/S02: speaker labels in the pasted
         text when the utterance contains two or more speakers."""

@@ -30,6 +30,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from thundertalk.core.gpu_lock import DICTATION_GPU
+from thundertalk.core.my_voice import audio_sig
 from thundertalk.core.priority import STUDIO
 from thundertalk.core.preview_guard import preview_is_looping
 
@@ -153,6 +154,7 @@ class LivePreview(QObject):
         self._idle.set()
         self._cancel = threading.Event()
         self._committed_text = ""
+        self._committed_sig = 0          # what that audio was (my_voice.audio_sig)
         self._committed_upto = 0         # samples already folded into committed text
         self._last_text = ""
         self._too_slow = False
@@ -293,6 +295,10 @@ class LivePreview(QObject):
         audio = self._snapshot()
         if audio is None:
             return None
+        if self._committed_upto and audio_sig(audio, self._committed_upto) != self._committed_sig:
+            # "Only my voice" found someone else in what was already shown: start over.
+            self._committed_text, self._committed_upto = "", 0
+            self.stats["restarts"] = self.stats.get("restarts", 0) + 1
         tail = audio[self._committed_upto:]
         if len(tail) < MIN_AUDIO_S * self._sr:
             return None
@@ -311,6 +317,7 @@ class LivePreview(QObject):
                     return None
                 self._committed_text = join_text(self._committed_text, piece)
                 self._committed_upto += cut
+                self._committed_sig = audio_sig(audio, self._committed_upto)
                 tail = tail[cut:]
                 self.stats["commits"] += 1
 

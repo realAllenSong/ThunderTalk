@@ -71,6 +71,7 @@ DEFAULTS: dict[str, Any] = {
     "overlay_follow_display": True,    # show the bar on the display being typed into, not where it last was
     "live_preview": True,
     "finish_while_speaking": True,     # local engines decode finished speech during the take (core/local_stream.py)
+    "my_voice_only": False,            # opt-in: silence other people's speech before recognition (core/my_voice)
     "fast_finish": False,              # opt-in: shorter pieces, less left to decode at stop, a little less context (#15)
     "context_hotwords": True,          # names in the box being typed into are checked like hotwords (read on this Mac only; nothing there, nothing done)
     "keep_recent_recordings": True,    # audio of the last 20; History keeps the text either way

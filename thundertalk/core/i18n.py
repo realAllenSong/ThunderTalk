@@ -398,6 +398,28 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Keep transcribed text on the clipboard after pasting. When off, restore the previous clipboard; on macOS, also request exclusion from clipboard history.",
         "zh": "粘贴后将转录文字保留在剪贴板。关闭后恢复原内容；在 macOS 上还会请求不记录到剪贴板历史。",
     },
+    "settings.my_voice.label": {"en": "Only my voice", "zh": "只识别我的声音"},
+    "settings.my_voice.desc": {
+        "en": "When people near you talk too (a train, an open office), only your words are written. "
+              "Your voiceprint is made from your own dictations and stays on this Mac. "
+              "Turn it off to dictate someone else's words or a recording you play.",
+        "zh": "身边有人说话时（火车上、开放办公室），只写下你说的话。声纹来自你自己的听写，只保存在这台 Mac 上。"
+              "要听写别人说的话或外放的录音时，先关掉它。",
+    },
+    "settings.my_voice.building": {"en": "Making your voiceprint from your recordings…", "zh": "正在用你的录音建立声纹…"},
+    "settings.my_voice.ready": {"en": "Voiceprint ready (from about {s} s of your voice)",
+                                "zh": "声纹已就绪（来自约 {s} 秒你的声音）"},
+    "settings.my_voice.learning": {"en": "Learning your voice: about {s} s more of dictation and it starts working",
+                                   "zh": "正在学习你的声音：再听写约 {s} 秒就开始生效"},
+    "settings.my_voice.none": {"en": "No voiceprint yet: it is learned from your next dictations",
+                               "zh": "还没有声纹：会从你接下来的听写中学习"},
+    "settings.my_voice.download": {"en": "Downloading the voice model ({mb} MB)…", "zh": "正在下载声纹模型（{mb} MB）…"},
+    "settings.my_voice.download_failed": {"en": "Could not download the voice model; it is tried again at the next dictation",
+                                          "zh": "声纹模型没能下载，下次听写时会再试"},
+    "settings.my_voice.labels": {"en": "Not applied now: your dictation model writes down every speaker (speaker labels are on)",
+                                 "zh": "当前不生效：你的听写模型开着「说话人标签」，会记下每一位说话人"},
+    "settings.my_voice.rebuild": {"en": "Rebuild from my recordings", "zh": "从我的录音重建"},
+    "settings.my_voice.delete": {"en": "Delete voiceprint", "zh": "删除声纹"},
     "settings.fast_finish.label": {"en": "Fast finish", "zh": "快速出字"},
     "settings.fast_finish.desc": {
         "en": "ThunderTalk already recognizes what you have said while you keep talking, so the wait after you "

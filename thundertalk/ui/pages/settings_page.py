@@ -288,6 +288,7 @@ class SettingsPage(QWidget):
     capture_started = Signal()
     capture_ended = Signal()
     run_setup_requested = Signal()
+    _voice_status = Signal(str)          # from the voiceprint thread
 
     def __init__(self, settings: "Settings") -> None:
         super().__init__()
@@ -521,6 +522,27 @@ class SettingsPage(QWidget):
         self._fast_toggle.toggled_signal.connect(lambda v: self._settings.set("fast_finish", bool(v)))
         card2.add_row("settings.fast_finish.label", "settings.fast_finish.desc", self._fast_toggle, sep=True)
 
+        # Only my voice: other people's speech is silenced before recognition
+        self._voice_toggle = theme.ToggleSwitch(self._settings.get("my_voice_only") is True)
+        self._voice_toggle.toggled_signal.connect(self._on_my_voice)
+        card2.add_row("settings.my_voice.label", "settings.my_voice.desc", self._voice_toggle, sep=True)
+        vrow = QHBoxLayout()
+        vrow.setContentsMargins(0, 0, 0, 0)
+        vrow.setSpacing(8)
+        self._voice_state = QLabel("")
+        self._voice_state.setWordWrap(True)
+        self._voice_state.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
+        vrow.addWidget(self._voice_state, stretch=1)
+        self._voice_rebuild = theme.make_button(t("settings.my_voice.rebuild"), "ghost", height=28, font_px=12)
+        self._voice_rebuild.clicked.connect(lambda: self._build_voiceprint(force=True))
+        self._voice_delete = theme.make_button(t("settings.my_voice.delete"), "ghost", height=28, font_px=12)
+        self._voice_delete.clicked.connect(self._delete_voiceprint)
+        vrow.addWidget(self._voice_rebuild)
+        vrow.addWidget(self._voice_delete)
+        card2.add_layout(vrow)
+        self._voice_status.connect(self._show_voice_state)
+        self._show_voice_state("")
+
         # Where the dictation bar appears (#14)
         self._bar_combo = self._combo(150)
         self._bar_combo.addItem(t("settings.bar.top"), "top")
@@ -618,6 +640,75 @@ class SettingsPage(QWidget):
             self._settings.set("language", code)
             set_language(code)
 
+    # ── only my voice ────────────────────────────────────────────────────
+    def _on_my_voice(self, on: bool) -> None:
+        self._settings.set("my_voice_only", bool(on))
+        if on:
+            from thundertalk.core import my_voice, speaker_check
+            if not speaker_check.available() or not my_voice.ready(my_voice.load_profile()):
+                self._build_voiceprint(force=False)
+                return
+        self._show_voice_state("")
+
+    def _build_voiceprint(self, force: bool) -> None:
+        """A profile from the recordings ThunderTalk kept (no new recording
+        needed); otherwise it builds up from the next dictations."""
+        import threading
+        from thundertalk.core import my_voice
+        self._show_voice_state("building")
+
+        def run() -> None:
+            from thundertalk.core import speaker_check
+            if not speaker_check.available():
+                self._voice_status.emit("download")
+                if not speaker_check.ensure():
+                    self._voice_status.emit("download_failed")
+                    return
+                self._voice_status.emit("building")
+            try:
+                prof = my_voice.make_profile(my_voice.history_takes(), source="history")
+                if prof is not None:
+                    old = None if force else my_voice.load_profile()
+                    if old is not None and old.prints:
+                        prof.prints = (prof.prints + list(old.prints))[:my_voice.MAX_PRINTS]
+                        prof.seconds += old.seconds
+                    prof.save()
+            except Exception as exc:
+                print(f"[MyVoice] building the voiceprint failed ({type(exc).__name__})")
+            self._voice_status.emit("")
+        threading.Thread(target=run, daemon=True, name="my-voice-build").start()
+
+    def _delete_voiceprint(self) -> None:
+        from thundertalk.core import my_voice
+        my_voice.delete_profile()
+        self._show_voice_state("")
+
+    def _show_voice_state(self, phase: str) -> None:
+        from thundertalk.core import my_voice
+        on = self._settings.get("my_voice_only") is True
+        prof = my_voice.load_profile()
+        busy = phase in ("building", "download")
+        if phase == "download":
+            text = t("settings.my_voice.download").format(mb=28)
+        elif phase == "download_failed":
+            text = t("settings.my_voice.download_failed")
+        elif on and self._settings.get("moss_speaker_labels") is True \
+                and "diarize" in str(self._settings.get("active_model_id") or ""):
+            text = t("settings.my_voice.labels")
+        elif phase == "building":
+            text = t("settings.my_voice.building")
+        elif my_voice.ready(prof):
+            text = t("settings.my_voice.ready").format(s=int(round(prof.seconds)))
+        elif prof is not None and prof.prints:
+            text = t("settings.my_voice.learning").format(
+                s=max(1, int(round(my_voice.MIN_ENROLL_S - prof.seconds))))
+        else:
+            text = t("settings.my_voice.none")
+        self._voice_state.setText(text)
+        self._voice_state.setVisible(on or prof is not None)
+        self._voice_rebuild.setVisible(on and not busy)
+        self._voice_delete.setVisible(prof is not None and not busy)
+
     def retranslate(self) -> None:
         self._header.set_title(t("settings.title"))
         self._header.set_subtitle(t("settings.subtitle"))
@@ -636,6 +727,9 @@ class SettingsPage(QWidget):
         self._open_btn.setText(t("settings.logs.open"))
         self._setup_btn.setText(t("onb.rerun"))
         self._mic_combo.setItemText(0, self._auto_label())
+        self._voice_rebuild.setText(t("settings.my_voice.rebuild"))
+        self._voice_delete.setText(t("settings.my_voice.delete"))
+        self._show_voice_state("")
         self._bar_combo.setItemText(0, t("settings.bar.top"))
         self._bar_combo.setItemText(1, t("settings.bar.bottom"))
         self._bar_combo.setItemText(2, t("settings.bar.custom"))

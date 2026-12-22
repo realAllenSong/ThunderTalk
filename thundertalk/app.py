@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import time
 import traceback
 
@@ -138,10 +139,11 @@ class AsrWorker(QThread):
     waiting = Signal()      # the GPU is busy with a Studio job; the clip is kept and decoded after
 
     def __init__(self, engine: AsrEngine, samples: np.ndarray, wait_before=None, lock=None,
-                 *, preview_text: str = "", initial=None) -> None:
+                 *, preview_text: str = "", initial=None, prepare=None) -> None:
         super().__init__()
         self._engine = engine
         self._samples = samples
+        self._prepare = prepare         # e.g. "only my voice": runs here, off the UI thread
         self._wait_before = wait_before
         self._lock = lock
         self._preview_text = preview_text
@@ -152,6 +154,8 @@ class AsrWorker(QThread):
         try:
             if self._wait_before is not None:
                 self._wait_before()     # let a live-preview decode finish first
+            if self._prepare is not None:
+                self._samples = self._prepare(self._samples)
             lock = self._lock if getattr(self._engine, "uses_gpu", False) else None
             if lock is not None and not lock.acquire(blocking=False):
                 # Studio jobs pause for dictation between units of work, so
@@ -182,14 +186,17 @@ class TranslationWorker(QThread):
     done = Signal(str, int, float, str, float)  # text, ms, dur, backend, rtf
     error = Signal(str)
 
-    def __init__(self, engine, samples: np.ndarray, tgt_lang: str) -> None:
+    def __init__(self, engine, samples: np.ndarray, tgt_lang: str, prepare=None) -> None:
         super().__init__()
         self._engine = engine
         self._samples = samples
         self._tgt_lang = tgt_lang
+        self._prepare = prepare
 
     def run(self) -> None:
         try:
+            if self._prepare is not None:
+                self._samples = self._prepare(self._samples)
             from thundertalk.core.priority import foreground_job
             with foreground_job():
                 result = self._engine.translate(self._samples, self._tgt_lang)
@@ -602,7 +609,34 @@ def main() -> None:
     # --- Live preview: words so far, shown under the indicator while recording.
     # The pasted text still comes from the full-clip recognition after stop.
 
-    live = LivePreview(pipe.recorder.snapshot,
+    # --- Only my voice: other people's stretches are silenced before any
+    # recognition (preview, finished pieces, cloud segments, the final).
+    from thundertalk.core import my_voice
+    _voice = {"t": None}
+
+    def _my_voice(x):
+        tr = _voice["t"]
+        return tr.filter(x) if tr is not None and x is not None else x
+
+    def _snapshot():
+        return _my_voice(pipe.recorder.snapshot())
+
+    def _learn_voice(recording) -> None:
+        """A finished take teaches the profile (it is the user speaking): a new
+        profile builds up from the first takes, an existing one follows new mics."""
+        tr = recording.get("voice") if recording else None
+        if tr is None or not settings.get("my_voice_only"):
+            return
+        samples = recording["samples"]
+
+        def run() -> None:
+            try:
+                my_voice.learn(my_voice.load_profile(), tr.take_print(samples))
+            except Exception as exc:
+                print(f"[MyVoice] learning skipped ({type(exc).__name__})")
+        threading.Thread(target=run, daemon=True, name="my-voice-learn").start()
+
+    live = LivePreview(_snapshot,
                        lambda s: pipe.asr.recognize(s, preview=True).text,
                        voice=lambda s, sr: heard_voice(pipe.asr, s, sr))
     live.text_changed.connect(lambda text: overlay.set_preview_text(text))
@@ -613,7 +647,7 @@ def main() -> None:
     # DICTATION_GPU for every engine: the live preview takes it without waiting too, so the two skip a
     # turn for each other instead of queueing (a preview that waits looks slow and switches itself off).
     from thundertalk.core.local_stream import DEFAULT_WINDOW_S, FAST_WINDOW_S, LocalStream
-    local_live = LocalStream(pipe.recorder.snapshot, pipe.asr.recognize_window,
+    local_live = LocalStream(_snapshot, pipe.asr.recognize_window,
                              lambda: pipe.asr.max_clip_seconds, pipe.asr.stream_token, lock=DICTATION_GPU)
     pipe.asr.attach_local_stream(local_live)
     local_live.on_piece = journal.note_text
@@ -623,7 +657,7 @@ def main() -> None:
     # cloud model while recording (sent once), so the preview is that model's
     # own text and the final only has to send the last few seconds.
     from thundertalk.core.cloud_stream import GROQ_SEGMENT_S, SEGMENT_S, CloudStream
-    cloud_live = CloudStream(pipe.recorder.snapshot,
+    cloud_live = CloudStream(_snapshot,
                              lambda x, prev: pipe.asr.cloud_segment(x, prev).text)
     pipe.asr.attach_stream(cloud_live)
     cloud_live.text_changed.connect(journal.note_preview)
@@ -880,7 +914,7 @@ def main() -> None:
             from thundertalk.core.asr import AsrResult
             recording["recovery_attempted"] = True
             recovery = AsrWorker(pipe.asr, recording["samples"], wait_before=live.wait_idle,
-                                 lock=DICTATION_GPU, preview_text=reference,
+                                 lock=DICTATION_GPU, preview_text=reference, prepare=_my_voice,
                                  initial=AsrResult(text, dur, ms, recording["model"], backend,
                                                    truncated=recording.get("truncated", False)))
 
@@ -923,6 +957,8 @@ def main() -> None:
                                  pipe.asr.current_model or "unknown", source,
                                  settings.get("keep_recent_recordings"))
             QTimer.singleShot(50, window.home_page.refresh)
+        if text:
+            _learn_voice(recording)
         _journal_done(journal, recording)
 
         if text:
@@ -1105,6 +1141,8 @@ def main() -> None:
             live.stop()             # no new preview decodes; final takes priority
             cloud_live.stop()       # no new segments; the final takes what was sent
             local_live.stop()       # no new pieces; the final takes what is decoded
+            if _voice["t"] is not None:
+                _voice["t"].stop()  # the final brings it up to date itself
             print(f"[Toggle] Stop requested, capturing {TAIL_GRACE_MS}ms tail...")
             overlay.show_transcribing()
             state.set_recording(st.REC_TRANSCRIBING)
@@ -1181,7 +1219,7 @@ def main() -> None:
                         overlay.show_error(t("overlay.no_translator"))
                         return
                     print(f"[Toggle] Starting Direct translation → {tgt} on {len(samples)} samples")
-                    worker = TranslationWorker(translator, samples, tgt)
+                    worker = TranslationWorker(translator, samples, tgt, prepare=_my_voice)
                     worker.done.connect(_done)
                     worker.error.connect(_error)
                     _track_worker(worker)
@@ -1210,7 +1248,7 @@ def main() -> None:
 
                 worker = AsrWorker(pipe.asr, samples,
                                    wait_before=_settle, lock=DICTATION_GPU,
-                                   preview_text=recording["preview"])
+                                   preview_text=recording["preview"], prepare=_my_voice)
                 worker.done.connect(_done)
                 worker.error.connect(_error)
                 if not cancelled:
@@ -1283,7 +1321,8 @@ def main() -> None:
                 "hotwords": list(settings.hotwords),
                 "keep": settings.get("keep_recent_recordings"),
                 "take": take,
-                "journal": journal.take_id}
+                "journal": journal.take_id,
+                "voice": _voice["t"]}
 
     @Slot()
     def on_escape() -> None:
@@ -1343,6 +1382,19 @@ def main() -> None:
         pipe._recording = True
         journal.begin(new_recording_id(), model=settings.active_model_id or pipe.asr.current_model or "unknown",
                       language=settings.transcription_language)
+        if _voice["t"] is not None:
+            _voice["t"].stop()
+        _voice["t"] = None
+        if settings.get("my_voice_only") and not pipe.asr.labels_speakers:
+            from thundertalk.core import speaker_check
+            if speaker_check.available():
+                prof = my_voice.load_profile()
+                # until the profile is ready nothing is silenced; the take still teaches it
+                _voice["t"] = my_voice.VoiceTracker(prof if my_voice.ready(prof) else None)
+                if my_voice.ready(prof):
+                    _voice["t"].follow(pipe.recorder.snapshot)
+            else:
+                threading.Thread(target=speaker_check.ensure, daemon=True, name="my-voice-model").start()
         state.set_recording(st.REC_RECORDING)
         live.reset()
         if pipe.asr.is_cloud:
@@ -1701,6 +1753,10 @@ def main() -> None:
 
         def _decode(x):
             from thundertalk.core.dictation import recover_final
+            if settings.get("my_voice_only") and not pipe.asr.labels_speakers:
+                prof = my_voice.load_profile()
+                if my_voice.ready(prof):
+                    x = my_voice.VoiceTracker(prof).filter(x)
             with DICTATION_GPU:
                 return recover_final(pipe.asr, x, "").text
 

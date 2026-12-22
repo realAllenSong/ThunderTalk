@@ -216,3 +216,37 @@ def test_engines_that_do_not_decode_in_windows_are_left_alone():
     assert not eng.streams_locally                           # nothing loaded
     eng._mlx_model = object(); eng._active_backend = "cloud"; eng._cloud = "openai:x"
     assert not eng.streams_locally
+
+
+def test_pieces_are_decoded_again_when_their_audio_changes():
+    """"Only my voice" recognises late that someone else talked earlier: their words must not stay."""
+    full, audio, log = _take(8), {}, []
+    stream = _stream(audio, _decoder(log)); stream.start(FAST_WINDOW_S); stream.stop()
+    for n in range(SR, 30 * SR, SR):
+        audio["x"] = full[:n]
+        stream.step()
+    assert "s1" in stream.text.split() and stream.pieces >= 2
+    clean = full.copy()
+    clean[int(6.6 * SR): int(13.2 * SR)] = 0          # the second sentence turns out to be someone else's
+    for n in range(30 * SR, len(clean) + 1, SR):
+        audio["x"] = clean[:n]
+        stream.step()
+    stream.stop()
+    text, upto = stream.take(clean)
+    assert "s1" not in text.split() and "s0" in text.split() and upto > 20 * SR
+
+
+def test_a_change_first_seen_at_stop_drops_only_the_pieces_it_touches():
+    full, audio = _take(8), {}
+    stream = _stream(audio, _decoder()); stream.start(FAST_WINDOW_S); stream.stop()
+    _record(stream, audio, full)
+    clean = full.copy()
+    clean[int(26.4 * SR): int(33.0 * SR)] = 0         # the fifth sentence
+    text, upto = stream.take(clean)
+    assert 0 < upto <= 27 * SR and "s4" not in text.split()
+
+    stream = _stream(audio, _decoder()); stream.start(FAST_WINDOW_S); stream.stop()
+    _record(stream, audio, full)
+    clean = full.copy()
+    clean[2048: 4 * SR] = 0                           # the very start: everything again
+    assert stream.take(clean) is None
