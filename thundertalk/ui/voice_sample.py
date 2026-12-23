@@ -35,6 +35,7 @@ def interrupt() -> None:
 class VoiceSample(QWidget):
     ready = Signal()                        # a voiceprint was saved
     changed = Signal()                      # the phase changed
+    resized = Signal()                      # a longer line may need more room
     _muted = Signal(object)
     _result = Signal(int, object)
 
@@ -69,6 +70,9 @@ class VoiceSample(QWidget):
         self._wave = Waveform(56, 28)
         ly.addWidget(self._wave)
         self._bar = ThinProgress()
+        keep = self._bar.sizePolicy()       # its place is kept while hidden: nothing moves when recording starts
+        keep.setRetainSizeWhenHidden(True)
+        self._bar.setSizePolicy(keep)
         ly.addWidget(self._bar)
         row = QHBoxLayout()
         row.setSpacing(12)
@@ -158,7 +162,7 @@ class VoiceSample(QWidget):
         if got > self._got:
             self._got, self._grew = got, now
         # a fast reader reaches the end before there is enough: say so instead of waiting in silence
-        self._status.setText(t("vs.more" if got > 5 and now - self._grew > PAUSE_S else "vs.recording"))
+        self._say(t("vs.more" if got > 5 and now - self._grew > PAUSE_S else "vs.recording"))
         if got >= voice_sample.TARGET_S or time.monotonic() - self._t0 >= voice_sample.MAX_S:
             self._finish()
 
@@ -226,6 +230,11 @@ class VoiceSample(QWidget):
         self.changed.emit()
 
     # ── what it says ──
+    def _say(self, text: str) -> None:
+        if text != self._status.text():
+            self._status.setText(text)
+            self.resized.emit()
+
     def retranslate(self) -> None:
         p = self.phase
         self._text.setText(f'<p style="line-height:26px; margin:0">{t("vs.text")}</p>')
@@ -240,8 +249,8 @@ class VoiceSample(QWidget):
             self._bar.set_value(0)
         text = t(f"vs.err.{self._why}") if p == FAILED else t(f"vs.{p}")
         color = theme.SUCCESS if p == DONE else theme.WARNING if p == FAILED else theme.TEXT_MUTED
-        self._status.setText(("✓ " if p == DONE else "") + text)
         self._status.setStyleSheet(f"color: {color}; font-size: 13px; background: transparent;")
+        self._say(("✓ " if p == DONE else "") + text)
 
 
 def _fetch_models() -> bool:
@@ -283,8 +292,19 @@ class VoiceSampleDialog(QDialog):
         self.sample.changed.connect(
             lambda: self._close.setText(t("vs.finish" if self.sample.phase == DONE else "vs.close")))
 
+        self.sample.changed.connect(self._fit)
+        self.sample.resized.connect(self._fit)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Grow with the text. It was measured once, when opened, and the text to read lost its last
+        line as soon as recording added the progress bar."""
+        ly = self.layout()
+        ly.invalidate()
         ly.activate()
-        self.resize(560, ly.heightForWidth(560))
+        need = ly.totalHeightForWidth(560)
+        if need > self.height() or not self.isVisible():
+            self.resize(560, need)
 
     def paintEvent(self, ev) -> None:
         paint_panel(self)

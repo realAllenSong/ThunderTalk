@@ -173,3 +173,33 @@ def test_every_text_exists_in_both_languages():
     keys |= {f"vs.{p}" for p in ("idle", "starting", "recording", "checking", "done", "more")}
     for k in keys:
         assert EXTRA[k]["en"] and EXTRA[k]["zh"], k
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_no_text_is_cut_in_any_state_of_the_window(qapp, monkeypatch, lang):
+    """2026-12-23: once recording started, the progress bar took 14 px from the text to read."""
+    from PySide6.QtWidgets import QLabel
+
+    from thundertalk.core import i18n
+    from thundertalk.ui import voice_sample as ui
+    monkeypatch.setattr(i18n, "LANG", lang)
+    d = ui.VoiceSampleDialog(None, {})
+    d.show()
+    s = d.sample
+    whys = [k[7:] for k in i18n._STRINGS if k.startswith("vs.err.")]
+    heights = []
+    for phase, why in [(p, "") for p in (ui.IDLE, ui.STARTING, ui.RECORDING, "more", ui.CHECKING, ui.DONE)] + [
+            (ui.FAILED, w) for w in whys]:
+        s._why = why
+        if phase == "more":
+            s._say(i18n.t("vs.more"))
+        else:
+            s._set(phase)
+        for _ in range(4):
+            qapp.processEvents()
+        heights.append(d.height())
+        for label in d.findChildren(QLabel):
+            assert label.height() >= label.heightForWidth(label.width()), (phase, why, label.text()[:30])
+    assert heights[2] == heights[0], "the window jumps when recording starts"
+    s.phase = ui.IDLE
+    d.close()
