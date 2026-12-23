@@ -169,13 +169,13 @@ def lay_out_dmg(app_path: str, out: str, volume: str) -> str:
         draft, once = f"{work}/draft.dmg", f"ThunderTalk {os.urandom(4).hex()}"
         subprocess.run([_uv(), "tool", "run", "--from", DMGBUILD, "dmgbuild", "-s", "tools/dmg_settings.py",
                         "-D", f"app={os.path.abspath(app_path)}", "-D", f"background={work}/dmg.png", once, draft], check=True)
-        subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readwrite", draft], check=True)
+        # By device, never by name: an older image of the same version may be open on this Mac.
+        said = subprocess.run(["hdiutil", "attach", "-nobrowse", "-readwrite", draft], check=True, capture_output=True, text=True)
+        disk = next(line.split()[0] for line in said.stdout.splitlines() if "/Volumes/" in line)
         try:
-            subprocess.run(["diskutil", "rename", f"/Volumes/{once}", volume], check=True, capture_output=True)
+            subprocess.run(["diskutil", "rename", disk, volume], check=True, capture_output=True)
         finally:
-            for name in (volume, once):
-                if subprocess.run(["hdiutil", "detach", "-quiet", f"/Volumes/{name}"]).returncode == 0:
-                    break
+            subprocess.run(["hdiutil", "detach", "-quiet", disk], check=True)
         if os.path.exists(out):
             os.remove(out)
         # LZFSE: 7% smaller than zlib, and the first open takes 7.4 s instead of 10.9
