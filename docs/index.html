@@ -1195,7 +1195,7 @@
             clearTimeout(timer);
             var url = null;
             if (j && j.assets) Object.keys(j.assets).forEach(function (k) {
-              if (!url && /\.dmg$/.test(k) && j.assets[k].sha256) url = j.assets[k].url;
+              if (!url && /-macOS\.dmg$/.test(k) && j.assets[k].sha256) url = j.assets[k].url;
             });
             return url && url.indexOf(src.host) === 0 ? url : null;
           })

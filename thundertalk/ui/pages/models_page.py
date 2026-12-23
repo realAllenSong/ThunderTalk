@@ -1189,8 +1189,13 @@ class ModelsPage(QWidget):
         self._sync_delete_buttons()
 
     # Public API used by the onboarding flow and app-level automation.
+    quitting = False
+
     def start_download(self, model_id: str) -> None:
         self._on_download(model_id)
+
+    def is_downloading(self, model_id: str = "") -> bool:
+        return model_id in self._workers if model_id else bool(self._workers)
 
     def cancel_download(self, model_id: str) -> None:
         self._on_cancel(model_id)
@@ -1259,6 +1264,7 @@ class ModelsPage(QWidget):
 
     def shutdown_downloads(self) -> None:
         """Cancel transfers and keep QThreads alive until they finish on quit."""
+        self.quitting = True           # not the user's cancel: the download resumes next launch
         self.cancel_all_downloads()
         for worker in list(self._workers.values()):
             worker.wait()

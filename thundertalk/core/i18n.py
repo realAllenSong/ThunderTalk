@@ -14,16 +14,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from thundertalk.core.first_language import first_language
+
 _SETTINGS_PATH = Path.home() / ".thundertalk" / "settings.json"
 
 
 def _read_language() -> str:
     try:
         with open(_SETTINGS_PATH, "r", encoding="utf-8") as f:
-            lang = json.load(f).get("language", "en")
-            return lang if lang in ("en", "zh") else "en"
+            lang = json.load(f).get("language")
     except Exception:
-        return "en"
+        lang = None
+    return lang if lang in ("en", "zh") else first_language()
 
 
 LANG = _read_language()

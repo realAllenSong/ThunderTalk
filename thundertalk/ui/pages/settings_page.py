@@ -720,6 +720,10 @@ class SettingsPage(QWidget):
         self._voice_delete.setVisible(prof is not None and not busy)
 
     def retranslate(self) -> None:
+        from thundertalk.core import i18n
+        self._ui_lang_combo.blockSignals(True)          # setup may have changed it
+        self._ui_lang_combo.setCurrentIndex(self._ui_lang_combo.findData(i18n.LANG))
+        self._ui_lang_combo.blockSignals(False)
         self._header.set_title(t("settings.title"))
         self._header.set_subtitle(t("settings.subtitle"))
         for lbl in self._section_labels:

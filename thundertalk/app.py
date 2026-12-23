@@ -45,6 +45,21 @@ from thundertalk.ui.tray import TrayIcon
 
 import numpy as np
 
+
+def _exit_within(seconds: float, code: int) -> None:
+    """Everything the user could lose is saved by now (aboutToQuit). What is left is
+    interpreter teardown, where PortAudio's Pa_Terminate can wait for ever on a CoreAudio
+    lock: 1.28.0 stayed behind as an invisible process, and an update could not replace it."""
+    import os
+
+    def leave() -> None:
+        print(f"[App] exit was stuck for {seconds:.0f} s; leaving", flush=True)
+        os._exit(code)
+    timer = threading.Timer(seconds, leave)
+    timer.daemon = True
+    timer.start()
+
+
 # Seconds of pure digital zeros before we call a microphone deaf.
 SILENT_MIC_S = 0.8
 
@@ -509,6 +524,9 @@ def main() -> None:
     _theme.force_light(app)          # the palette is light-only
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("ThunderTalk")
+    from thundertalk.core import relocate
+    if relocate.offer():             # opened from the disk image, and now moved to Applications
+        sys.exit(0)
     recover_system_audio()
     import atexit
     atexit.register(shutdown_system_audio)
@@ -1264,10 +1282,12 @@ def main() -> None:
             if not pipe.asr.is_loaded:
                 audio_diagnostic("hotkey_skipped", reason="model_unavailable",
                                  loading=state.model_status == st.MODEL_LOADING)
-                if state.model_status != st.MODEL_LOADING:
+                fetching = window.models_page.is_downloading(settings.get("pending_model") or "-")
+                if state.model_status != st.MODEL_LOADING and not fetching:
                     window.show_model_setup()
                 overlay.show_error(
                     t("status.loading") if state.model_status == st.MODEL_LOADING
+                    else t("onb.model.still_downloading") if fetching
                     else t("onb.model.required")
                 )
                 return
@@ -1678,7 +1698,30 @@ def main() -> None:
         # First model on a fresh install: switch it on for the user instead of
         # leaving them to find the Activate button.
         if state.model_status in (st.MODEL_NONE, st.MODEL_ERROR):
+            if model_id == settings.get("pending_model"):
+                _tell_when_ready["id"] = model_id
             window.models_page.activate_model(model_id)
+        if model_id == settings.get("pending_model"):
+            settings.set("pending_model", "")
+
+    # The model from first-run setup finishes in the background, maybe long after the
+    # window was closed: say so once it can really be used.
+    _tell_when_ready = {"id": ""}
+
+    def _on_first_model_ready() -> None:
+        if state.model_status == st.MODEL_READY and _tell_when_ready["id"] == state.model_id:
+            _tell_when_ready["id"] = ""
+            if not window.isActiveWindow():
+                from thundertalk.ui.keys import display_combo
+                tray.showMessage("ThunderTalk", t("onb.model.ready_notice").format(key=display_combo(state.hotkey)))
+
+    state.model_changed.connect(_on_first_model_ready)
+
+    def _on_pending_cancelled(model_id: str) -> None:
+        if model_id == settings.get("pending_model") and not window.models_page.quitting:
+            settings.set("pending_model", "")
+
+    window.models_page.download_cancelled.connect(_on_pending_cancelled)
 
     window.models_page.model_download_completed.connect(
         _on_model_download_completed
@@ -1709,7 +1752,16 @@ def main() -> None:
         if settings.active_model_id:
             settings.set("onboarding_done", True)
         else:
-            window.show_onboarding()
+            window.show_onboarding()       # resumes an unfinished download itself
+    else:
+        from thundertalk.core.models import find, is_downloaded
+        pending = settings.get("pending_model")
+        if pending and find(pending) is not None and not settings.active_model_id:
+            if is_downloaded(pending):
+                window.models_page.activate_model(pending)
+                settings.set("pending_model", "")
+            else:
+                window.models_page.start_download(pending)
 
     # Track the last running version in settings (used previously
     # to show a post-update permission hint dialog; the dialog was
@@ -1811,4 +1863,6 @@ def main() -> None:
     _sig_tick.timeout.connect(lambda: None)
     _sig_tick.start(500)
 
-    sys.exit(app.exec())
+    code = app.exec()
+    _exit_within(8.0, code)
+    sys.exit(code)

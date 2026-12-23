@@ -278,50 +278,29 @@ EXTRA: dict[str, dict[str, str]] = {
 
     # ── Onboarding ──────────────────────────────────────────────────
     "keys.right": {"en": "Right", "zh": "右侧"},
-    "onb.step": {"en": "Step {n} of {total}", "zh": "第 {n} 步，共 {total} 步"},
     "onb.next": {"en": "Continue", "zh": "继续"},
     "onb.back": {"en": "Back", "zh": "返回"},
-    "onb.skip": {"en": "Skip setup", "zh": "跳过设置"},
-    "onb.finish": {"en": "Finish", "zh": "完成"},
     "onb.continue_anyway": {"en": "Continue anyway", "zh": "仍然继续"},
-    "onb.start": {"en": "Get started", "zh": "开始设置"},
+    "onb.skip": {"en": "Skip", "zh": "跳过设置"},
+    "onb.finish": {"en": "Start using ThunderTalk", "zh": "开始使用"},
 
-    "onb.welcome.title": {"en": "Speak. It types.", "zh": "开口，即成文字。"},
-    "onb.welcome.sub": {
-        "en": "Voice-to-text for every app on your computer — private, instant, and free.",
-        "zh": "适用于电脑上所有应用的语音转文字——私密、即时、免费。",
+    "move.title": {"en": "Move ThunderTalk to Applications?", "zh": "把 ThunderTalk 放进“应用程序”？"},
+    "move.body": {
+        "en": "It is running from the disk image. In Applications it can update itself, and macOS remembers its permissions.",
+        "zh": "它现在是从安装包里直接打开的。放进“应用程序”后才能自动更新，macOS 也会记住它的权限。",
     },
-    "onb.feat.private.title": {"en": "100% on-device", "zh": "完全本地运行"},
-    "onb.feat.private.sub": {
-        "en": "Your voice never leaves this computer.",
-        "zh": "你的声音不会离开这台电脑。",
-    },
-    "onb.feat.fast.title": {"en": "Real-time", "zh": "实时转写"},
-    "onb.feat.fast.sub": {
-        "en": "Tuned for Apple Silicon (MLX) and regular CPUs.",
-        "zh": "针对 Apple 芯片（MLX）和普通 CPU 优化。",
-    },
-    "onb.feat.anywhere.title": {"en": "Works everywhere", "zh": "随处可用"},
-    "onb.feat.anywhere.sub": {
-        "en": "Types straight into any text field, in any app.",
-        "zh": "直接输入到任何应用的任何输入框。",
-    },
+    "move.yes": {"en": "Move and open", "zh": "放进去并打开"},
+    "move.no": {"en": "Not now", "zh": "暂时不用"},
 
-    "onb.perm.title": {"en": "Two quick permissions", "zh": "两项权限"},
-    "onb.perm.sub": {
-        "en": "macOS asks for these so ThunderTalk can hear you and type for you.",
-        "zh": "macOS 需要你授权，ThunderTalk 才能听到你并替你输入。",
-    },
+    "onb.lang.title": {"en": "Hello. Pick a language", "zh": "你好，先选个语言"},
+    "onb.lang.sub": {"en": "You can change it any time in Settings.", "zh": "之后随时可以在设置里改。"},
+
+    "onb.perm.title": {"en": "Let it hear, and let it type", "zh": "让它听见，也让它打字"},
+    "onb.perm.sub": {"en": "macOS asks you once for each.", "zh": "macOS 会各问你一次。"},
     "onb.perm.mic.title": {"en": "Microphone", "zh": "麦克风"},
-    "onb.perm.mic.why": {
-        "en": "To hear what you say. Audio is processed on your device.",
-        "zh": "用来听你说话，音频只在本机处理。",
-    },
+    "onb.perm.mic.why": {"en": "To hear you. Audio is processed on this Mac.", "zh": "听你说话。声音只在这台 Mac 上处理。"},
     "onb.perm.acc.title": {"en": "Accessibility", "zh": "辅助功能"},
-    "onb.perm.acc.why": {
-        "en": "To notice your hotkey and paste text where your cursor is.",
-        "zh": "用来监听快捷键，并把文字粘贴到光标所在处。",
-    },
+    "onb.perm.acc.why": {"en": "To notice your shortcut and place the text.", "zh": "识别快捷键，把文字放到光标处。"},
     "onb.perm.granted": {"en": "Granted", "zh": "已授权"},
     "onb.perm.allow": {"en": "Allow", "zh": "允许"},
     "onb.perm.open": {"en": "Open Settings", "zh": "打开系统设置"},
@@ -331,45 +310,36 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "macOS 无法重置此权限。请在系统设置中移除 ThunderTalk 后重新添加。",
     },
     "onb.perm.hint": {
-        "en": "System Settings → Privacy & Security → Microphone / Accessibility: turn on ThunderTalk. If it is missing from Accessibility, click + and choose ThunderTalk.app in Applications. If a switch is already on but access is denied, turn it off and on, then quit and reopen ThunderTalk.",
-        "zh": "系统设置 → 隐私与安全性 → 麦克风 / 辅助功能：开启 ThunderTalk。辅助功能中没有此应用时，点击 +，选择“应用程序”中的 ThunderTalk.app。若开关已开启但仍无权限，请关闭后再开启，然后退出并重新打开 ThunderTalk。",
+        "en": "Not in the list? Click + and choose ThunderTalk in Applications. Switch already on? Turn it off and on again.",
+        "zh": "列表里没有？点 +，选“应用程序”里的 ThunderTalk。开关已经开着？关掉再打开一次。",
+    },
+    "onb.perm.review_hint": {
+        "en": "ThunderTalk still needs Microphone and Accessibility. Go back two steps to allow them.",
+        "zh": "还缺麦克风或辅助功能权限，返回前两步打开即可。",
     },
 
-    "onb.model.title": {"en": "Pick your voice model", "zh": "选择语音模型"},
+    "onb.model.title": {"en": "Give it ears", "zh": "给它一双耳朵"},
     "onb.model.sub": {
-        "en": "We picked the best fit for this device. You can switch any time in Models.",
-        "zh": "已为这台设备选好最合适的模型，之后可随时在“模型”页更换。",
+        "en": "Speech is recognized on your Mac, so it needs a model first. Keep going while it downloads.",
+        "zh": "语音识别在你的 Mac 上完成，所以要先下载一个模型。你可以一边下载一边继续。",
     },
+    "onb.model.for": {"en": "Recommended for this Mac", "zh": "为这台 Mac 推荐"},
+    "onb.model.fact.size": {"en": "Size", "zh": "大小"},
+    "onb.model.fact.languages": {"en": "Languages", "zh": "语言"},
+    "onb.model.fact.network": {"en": "Download once", "zh": "下载一次"},
+    "onb.model.fact.offline": {"en": "Works offline", "zh": "离线可用"},
+    "onb.model.background": {"en": "Download in background", "zh": "后台下载并继续"},
+    "onb.model.in_use": {"en": "✓ In use: {name}", "zh": "✓ 正在使用：{name}"},
     "onb.model.download": {"en": "Download {size}", "zh": "下载 {size}"},
     "onb.model.use": {"en": "Use this model", "zh": "使用此模型"},
     "onb.model.other": {"en": "Choose a different model…", "zh": "选择其他模型…"},
-    "onb.model.download_complete": {"en": "Download complete", "zh": "下载完成"},
     "onb.model.ready": {"en": "Model ready", "zh": "模型已就绪"},
     "onb.model.loading": {"en": "Getting it ready…", "zh": "正在准备…"},
     "onb.model.failed": {
-        "en": "Download interrupted. Check your connection, then Retry. Hugging Face keeps partial downloads for retry; archive downloads restart. Nothing is downloaded until you choose Retry.",
-        "zh": "下载中断。请检查网络后点击“重试”。Hugging Face 下载会保留部分文件以便继续；压缩包下载会重新开始。只有点击“重试”才会再次下载。",
+        "en": "The download was interrupted. Check your connection and retry; most of what arrived is kept.",
+        "zh": "下载中断了。检查网络后重试，已下载的大部分内容会保留。",
     },
     "onb.model.retry": {"en": "Retry", "zh": "重试"},
-
-
-    "onb.start_download": {"en": "Download {size} & set up", "zh": "下载 {size} 并设置"},
-    "onb.welcome.download": {
-        "en": "Setup downloads {name} once. {detail} It can download while you grant permissions.",
-        "zh": "设置时将一次性下载 {name}。{detail} 授权期间可同时下载。",
-    },
-    "onb.model.estimate": {
-        "en": "About {size}; roughly {minutes}–{upper} min at 10 MB/s, depending on your connection.",
-        "zh": "约 {size}；以 10 MB/秒下载需约 {minutes}–{upper} 分钟，实际取决于网络。",
-    },
-    "onb.model.cpu": {
-        "en": "Runs on the CPU of any Mac: as accurate as the GPU version, faster, and half the download. 30 languages and 22 Chinese dialects. Switch any time in Models.",
-        "zh": "在任何 Mac 的 CPU 上运行：准确率与 GPU 版相当，速度更快，下载量只有一半。支持中英等 30 种语言和 22 种中文方言，可随时在“模型”页更换。",
-    },
-    "onb.model.gpu": {
-        "en": "Your Apple GPU and at least 16 GB of memory suit this fast 0.6B model. 30 languages and 22 Chinese dialects. Switch any time in Models.",
-        "zh": "你的 Apple GPU 和至少 16 GB 内存适合这款快速的 0.6B 模型。支持中英等 30 种语言和 22 种中文方言，可随时在“模型”页更换。",
-    },
     "onb.model.disk_full": {
         "en": "Not enough disk space. Free space on this Mac, then Retry. Allow extra space for temporary download files and extraction.",
         "zh": "磁盘空间不足。请释放此 Mac 的空间后重试，并为临时下载文件和解压预留额外空间。",
@@ -379,56 +349,86 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "模型无法启动。请关闭占用大量内存的应用后重试，或选择其他模型。已下载的文件会保留。",
     },
     "onb.model.required": {"en": "Choose Download or Activate in Models to start dictating.", "zh": "请在“模型”页选择下载或启用，即可开始听写。"},
-    "onb.perm.review": {"en": "Review permissions", "zh": "检查权限"},
-    "onb.perm.review_hint": {"en": "Go Back to Permissions and enable Microphone and Accessibility before trying the hotkey.", "zh": "请返回“权限”，开启麦克风和辅助功能后再试快捷键。"},
-    "onb.try.hold": {"en": "Hold {key}, say a sentence, then release. This box is already selected.", "zh": "按住 {key} 说一句话，再松开。输入框已选中。"},
-    "onb.try.ready": {"en": "Ready — say a short sentence with your hotkey.", "zh": "已就绪，请按快捷键说一句简短的话。"},
-    "onb.try.right_cmd": {"en": "The default Right ⌘ key is just to the right of Space.", "zh": "默认的右侧 ⌘ 键位于空格键右边。"},
-    "onb.try.later": {"en": "Try later", "zh": "稍后试用"},
-
-    "onb.try.title": {"en": "Try it out", "zh": "试一试"},
-    "onb.try.sub": {
-        "en": "Press {key}, say a sentence, then press {key} again. This box is already selected.",
-        "zh": "按 {key} 说一句话，再按一次 {key}。输入框已选中。",
+    "onb.model.still_downloading": {
+        "en": "The model is still downloading. Dictation works as soon as it is done.",
+        "zh": "模型还在下载，下载好就能听写。",
     },
+    "onb.model.ready_notice": {"en": "ThunderTalk is ready. Press {key} and speak.", "zh": "ThunderTalk 准备好了，按 {key} 就能说话。"},
+    "onb.line.downloading": {"en": "Downloading the model in the background", "zh": "正在后台下载模型"},
+    "onb.line.failed": {"en": "The model did not finish downloading", "zh": "模型没有下载完"},
+    "onb.line.load_failed": {"en": "The model could not start", "zh": "模型无法启动"},
+
+    "onb.tour.title": {"en": "What it can do", "zh": "它能做这些"},
+    "onb.tour.dictate.title": {"en": "Dictate anywhere", "zh": "在任何地方听写"},
+    "onb.tour.dictate.sub": {"en": "Chat, mail, documents: text lands at your cursor.", "zh": "微信、邮件、文档，光标在哪，字就到哪。"},
+    "onb.tour.mine.title": {"en": "Only my voice", "zh": "只识别我的声音"},
+    "onb.tour.mine.sub": {"en": "Leaves out other people. Turn on in Settings.", "zh": "旁边有人说话，也只写你说的。在设置里打开。"},
+    "onb.tour.files.title": {"en": "Recordings to text", "zh": "录音和视频转文字"},
+    "onb.tour.files.sub": {"en": "Drop a file into Studio for text and subtitles.", "zh": "拖进工作室，得到文字稿和字幕。"},
+    "onb.tour.voices.title": {"en": "Read text aloud", "zh": "把文字读出来"},
+    "onb.tour.voices.sub": {"en": "Pick a voice in Studio, or use your own.", "zh": "在工作室选一个声音，或者用你自己的。"},
+
+    "onb.art.lines": {
+        "en": "The meeting is at three tomorrow, bring the plan.|Tell Lin I will be ten minutes late.|Speak. It types.",
+        "zh": "明天下午三点开会，记得带上方案。|告诉小林，我晚到十分钟。|开口，即成文字。",
+    },
+    "onb.art.privacy": {"en": "Privacy & Security", "zh": "隐私与安全性"},
+    "onb.art.privacy_how": {"en": "In System Settings, turn on the switch next to ThunderTalk.", "zh": "在系统设置里，打开 ThunderTalk 旁边的开关。"},
+    "onb.art.privacy_done": {"en": "Both are on. That was the only setup macOS needs.", "zh": "都打开了，macOS 这边就全部设好了。"},
+    "onb.art.chat1": {"en": "Dinner tonight?", "zh": "今晚一起吃饭吗"},
+    "onb.art.chat2": {"en": "Yes, seven at the usual place", "zh": "好啊，七点老地方见"},
+    "onb.art.other1": {"en": "Next stop, Union Square", "zh": "下一站，人民广场"},
+    "onb.art.mine": {"en": "I'll call you when I arrive", "zh": "我到了给你打电话"},
+    "onb.art.other2": {"en": "Look at this, so funny", "zh": "你看这个，好好笑"},
+    "onb.art.script": {
+        "en": "Let's start with last week's numbers.|Growth came mostly from new users.|Next week we focus on retention.",
+        "zh": "我们先看上周的数据。|增长主要来自新用户。|那下周重点放在留存。",
+    },
+    "onb.art.voices": {"en": "Warm female voice|Calm male voice|Your own voice", "zh": "温柔女声|沉稳男声|你自己的声音"},
+
+    "onb.try.title": {"en": "Say something", "zh": "说一句试试"},
+    "onb.try.sub": {"en": "Press {key}, say a sentence, then press it again.", "zh": "按一下 {key}，说一句话，再按一下。"},
+    "onb.try.hold": {"en": "Hold {key}, say a sentence, then release.", "zh": "按住 {key} 说一句话，再松开。"},
+    "onb.try.right_cmd": {"en": "It is just to the right of Space.", "zh": "它就在空格键右边。"},
+    "onb.try.waiting": {
+        "en": "The model is still on its way. Carry on; we will tell you when it is ready.",
+        "zh": "模型还在路上，好了会告诉你。先点“继续”也没关系。",
+    },
+    "onb.try.no_model": {"en": "ThunderTalk needs a model before it can listen.", "zh": "要先有模型，ThunderTalk 才能听懂你说的话。"},
+    "onb.try.later": {"en": "Try later", "zh": "稍后试用"},
     "onb.try.placeholder": {"en": "Your words will appear here…", "zh": "你说的话会出现在这里…"},
     "onb.try.success": {"en": "It works — that's all there is to it.", "zh": "成功了——就是这么简单。"},
     "onb.try.tip": {
         "en": "Said the wrong thing? Press Esc while recording and nothing is typed.",
         "zh": "说错了？录音时按 Esc，什么都不会输入。",
     },
-    "onb.tips.title": {"en": "Four things worth knowing", "zh": "四件值得知道的事"},
-    "onb.tips.sub": {
-        "en": "You can dictate now. These are what people usually find weeks later.",
-        "zh": "现在就可以开始听写了。下面这几件事，很多人用了几周才发现。",
+
+    "onb.done.title": {"en": "You are ready", "zh": "可以开始了"},
+    "onb.done.almost": {"en": "Almost there", "zh": "快好了"},
+    "onb.done.ready": {
+        "en": "ThunderTalk lives in your menu bar. Press {key} in any text field and speak.",
+        "zh": "ThunderTalk 住在菜单栏里。在任何输入框按 {key} 就能说话。",
+    },
+    "onb.done.waiting": {
+        "en": "The model is still downloading. You can close this window: a notification tells you when it is ready.",
+        "zh": "模型还在后台下载，窗口可以关掉。下载好会通知你，按 {key} 就能说话。",
+    },
+    "onb.done.permissions": {
+        "en": "Microphone or Accessibility is still off. Home shows what is missing, one click from fixed.",
+        "zh": "麦克风或辅助功能还没打开。主页会提示缺哪一项，点一下就能去打开。",
+    },
+    "onb.done.no_model": {
+        "en": "There is no speech model yet. Choose one on the Models page to start dictating.",
+        "zh": "还没有语音模型。在“模型”页选一个，就能开始听写。",
     },
     "onb.tips.long.title": {"en": "Speak as long as you like", "zh": "想说多久就说多久"},
-    "onb.tips.long.sub": {
-        "en": "ThunderTalk recognizes what you have said while you keep talking, so the text arrives "
-              "within about a second of stopping, even after several minutes.",
-        "zh": "你说话的同时，前面说完的部分就已经在识别了。说上几分钟，停下后也在一秒左右出字。",
-    },
+    "onb.tips.long.sub": {"en": "Even after minutes, text arrives about a second after you stop.", "zh": "说上几分钟，停下后也在一秒左右出字。"},
     "onb.tips.esc.title": {"en": "Esc cancels", "zh": "按 Esc 取消"},
-    "onb.tips.esc.sub": {
-        "en": "Nothing is typed, and the text is still kept in History in case you wanted it.",
-        "zh": "什么都不会输入；文字仍会保存在「历史」里，万一还用得上。",
-    },
+    "onb.tips.esc.sub": {"en": "Nothing is typed. The text is still kept on Home.", "zh": "什么都不会输入，文字仍保存在主页。"},
     "onb.tips.bar.title": {"en": "Put the bar where you like", "zh": "听写条可以挪"},
-    "onb.tips.bar.sub": {
-        "en": "Drag the dictation bar anywhere and it stays there, or choose top or bottom in Settings. "
-              "With several displays it appears on the one you are typing on.",
-        "zh": "把听写条拖到顺手的位置，它就停在那里；也可以在设置里选顶部或底部。多个显示器时，它出现在你正在输入的那块屏幕上。",
-    },
+    "onb.tips.bar.sub": {"en": "Drag it anywhere and it stays there.", "zh": "拖到顺手的位置，它就停在那里。"},
     "onb.tips.names.title": {"en": "Teach it names", "zh": "教它认名字"},
-    "onb.tips.names.sub": {
-        "en": "A product, a colleague or a project it keeps spelling wrong? Add it under Hotwords. "
-              "Only that word changes, nothing else.",
-        "zh": "产品名、同事的名字、项目名老是写错？加到「热词」里。只会改这个词，别的字不动。",
-    },
-    "onb.tips.more": {
-        "en": "ThunderTalk stays in your menu bar. Hold-to-talk, translation and AI proofreading are in Settings.",
-        "zh": "ThunderTalk 会留在菜单栏里。按住说话、翻译和 AI 校对都在设置中。",
-    },
+    "onb.tips.names.sub": {"en": "Add names it gets wrong under Hotwords.", "zh": "老是写错的名字，加到「热词」里。"},
     "onb.rerun": {"en": "Run setup again", "zh": "重新运行设置向导"},
     "onb.rerun.desc": {
         "en": "Walk through permissions, model and a test dictation again.",

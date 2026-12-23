@@ -120,6 +120,7 @@ class _Hero(QWidget):
         self._title.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
         self._title.setContentsMargins(0, 0, 0, 8)     # room for descenders (margins, not QSS padding)
         self._title.setWordWrap(True)
+        self._title.setMinimumHeight(self._title.fontMetrics().height() + 8)      # never cut when the window is small
         col.addWidget(self._title)
 
         self._sub = QLabel("")

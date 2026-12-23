@@ -77,6 +77,8 @@ DEFAULTS: dict[str, Any] = {
     "keep_recent_recordings": True,    # audio of the last 20; History keeps the text either way
     # First-run setup flow (welcome → permissions → model → try it).
     "onboarding_done": False,
+    "onboarding_step": 0,              # where first-run setup was left, to carry on there
+    "pending_model": "",               # a model the user agreed to download, not finished yet
     # Studio ▸ Speak: last voice ("" = default), language and speed.
     "studio_voice": "",
     "studio_language": "auto",
@@ -116,7 +118,11 @@ _PATH = Path.home() / ".thundertalk" / "settings.json"
 class Settings:
     def __init__(self) -> None:
         self._data: dict[str, Any] = dict(DEFAULTS)
+        self._data["language"] = ""
         self.load()
+        if self._data.get("language") not in ("en", "zh"):      # nobody has chosen one yet
+            from thundertalk.core.first_language import first_language
+            self._data["language"] = first_language()
 
     def load(self) -> None:
         if _PATH.exists():

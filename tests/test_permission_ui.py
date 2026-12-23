@@ -8,7 +8,7 @@ from thundertalk.core import platform_utils as pu
 from thundertalk.core.i18n import t
 from thundertalk.core.settings import Settings
 from thundertalk.core.state import AppState
-from thundertalk.ui.onboarding import OnboardingOverlay
+from thundertalk.ui.onboarding import LANGUAGE, PERMISSIONS, OnboardingOverlay
 
 
 @pytest.fixture
@@ -22,7 +22,7 @@ def permissions(qapp, isolated_home, monkeypatch):
     overlay = OnboardingOverlay(parent, Settings(), state)
     parent.show()
     overlay.show()
-    overlay._go(1, animate=False)
+    overlay._go(PERMISSIONS, animate=False)
     yield overlay, state, status
     overlay._perm_timer.stop()
     parent.close()
@@ -48,7 +48,7 @@ def test_poll_turns_permissions_green_without_restart(permissions):
     assert state.permissions_ok and overlay._mic_row._is_granted and overlay._acc_row._is_granted
     assert overlay._next.text() == t("onb.next")
     assert not overlay._mic_row._reset_btn.isVisible()
-    overlay._go(0, animate=False)
+    overlay._go(LANGUAGE, animate=False)
     assert not overlay._perm_timer.isActive()
 
 

@@ -522,7 +522,8 @@ class MainWindow(QMainWindow):
     def show_model_setup(self) -> None:
         """Give a hotkey press without a model an actionable destination."""
         if self._onboarding is not None:
-            self._onboarding._go(2)
+            from thundertalk.ui.onboarding import MODEL
+            self._onboarding._go(MODEL)
         else:
             self.navigate("models")
         self.show()

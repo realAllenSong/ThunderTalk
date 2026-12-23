@@ -5,10 +5,11 @@ import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
 
-from thundertalk.core import i18n, models, platform_utils as pu, state as st
+from thundertalk.core import first_language, i18n, models, platform_utils as pu, state as st
 from thundertalk.core.i18n import t
 from thundertalk.core.settings import Settings
 from thundertalk.core.state import AppState
+from thundertalk.ui import onboarding as onb
 from thundertalk.ui.onboarding import OnboardingOverlay, recommended_model
 
 
@@ -41,6 +42,7 @@ def wizard(qapp, isolated_home, monkeypatch):
     monkeypatch.setattr(pu, "check_microphone", lambda: permissions.mic)
     monkeypatch.setattr(pu, "check_accessibility", lambda: permissions.acc)
     monkeypatch.setattr("thundertalk.ui.onboarding.is_downloaded", lambda mid: False)
+    i18n.set_language("en")
     host = QWidget()
     host.resize(1120, 780)
     page, settings, state = FakeModels(), Settings(), AppState()
@@ -51,6 +53,7 @@ def wizard(qapp, isolated_home, monkeypatch):
     yield overlay, page, permissions, state, settings
     overlay._perm_timer.stop()
     host.close()
+    i18n.set_language("en")
 
 
 @pytest.mark.parametrize("cpu,ram,platform,mlx,expected", [
@@ -65,30 +68,81 @@ def test_recommendation_tuned_on_apple_silicon(monkeypatch, cpu, ram, platform, 
     assert recommended_model(models.HardwareInfo(cpu, ram, cpu, platform)).id == expected
 
 
-def test_welcome_consent_overlaps_permissions_and_back_does_not_duplicate(wizard):
-    overlay, page, _, _, _ = wizard
-    assert not page.started
-    assert ("879 MB" if overlay._rec.id == "qwen3-asr-06b-int8" else "1.2 GB") in overlay._next.text()
+def allow(perm):
+    perm.mic, perm.acc = "authorized", True
+
+
+def test_language_comes_first_and_switches_everything_live(wizard):
+    overlay, _, _, _, settings = wizard
+    assert overlay._step == onb.LANGUAGE and overlay._langs[i18n.LANG].isChecked()
+    overlay._langs["zh"].click()
+    assert i18n.LANG == "zh" and settings.get("language") == "zh"
+    assert (overlay._l_title.text(), overlay._next.text()) == ("你好，先选个语言", "继续")
+    overlay._langs["en"].click()
+    assert settings.get("language") == "en" and overlay._next.text() == "Continue"
+
+
+@pytest.mark.parametrize("system,installer,saved,expected", [
+    (["zh-Hans-CN", "en-US"], None, None, "zh"), (["zh-Hant-TW"], None, None, "zh"),
+    (["en-US", "zh-Hans"], None, None, "en"), (["ja-JP"], None, None, "en"), ([], None, None, "en"),
+    (["en-US"], "zh", None, "zh"),            # chosen in the installer on an English Mac
+    (["en-US"], "nonsense", None, "en"),
+    (["zh-Hans-CN"], "zh", "en", "en"),       # a saved choice always wins
+])
+def test_first_language(tmp_path, monkeypatch, system, installer, saved, expected):
+    monkeypatch.setattr(i18n, "_SETTINGS_PATH", tmp_path / "settings.json")
+    monkeypatch.setattr(first_language, "SETUP_LANGUAGE", tmp_path / "setup-language")
+    monkeypatch.setattr(first_language, "system_languages", lambda: system)
+    if installer:
+        (tmp_path / "setup-language").write_text(installer + "\n")
+    if saved:
+        (tmp_path / "settings.json").write_text('{"language": "%s"}' % saved)
+    assert i18n._read_language() == expected
+
+
+def test_the_download_never_holds_anyone_up(wizard):
+    overlay, page, perm, state, settings = wizard
     overlay._next.click()
-    assert overlay._step == 1 and page.started == [overlay._rec.id]
+    assert overlay._step == onb.MODEL and not page.started and not overlay._line.isVisible()
+    assert overlay._next.text() == t("onb.model.background")
+    overlay._next.click()
+    assert overlay._step == onb.PERMISSIONS and page.started == [overlay._rec.id]
+    assert settings.get("pending_model") == overlay._rec.id
     overlay._on_dl_progress(overlay._rec.id, 40, "352 / 879 MB")
-    assert "40%" in overlay._p_download.text()
+    for step in range(onb.PERMISSIONS, onb.DONE):      # every remaining step opens while it downloads
+        assert overlay._step == step and overlay._line.isVisible() and overlay._next.isEnabled()
+        assert overlay._line.amount.text() == "352 / 879 MB"
+        overlay._next.click()
+    assert overlay._step == onb.DONE and overlay._k_sub.text() == t("onb.done.waiting")
+    state.set_model_ready(overlay._rec.id)
+    allow(perm)
+    overlay._perm_timer.timeout.emit()
+    assert overlay._k_title.text() == t("onb.done.title") and t("onb.model.ready") in overlay._line.label.text()
+
+
+def test_consent_is_asked_once_and_the_model_does_not_change_after_it(wizard):
+    overlay, page, _, _, _ = wizard
+    overlay._next.click()
+    overlay._next.click()
     original = overlay._rec.id
     page.hardware_detected.emit(models.HardwareInfo("M1", 8, "M1", "apple-silicon"))
     assert overlay._rec.id == original
     overlay._back.click()
+    assert overlay._next.text() == t("onb.next")
     overlay._next.click()
     assert page.started == [original]
 
 
 def test_cancel_blocks_retry_until_worker_exits_then_can_retry(wizard):
     overlay, page, _, _, _ = wizard
-    overlay._next.click()
-    overlay._on_model_cancel()
+    overlay._on_model_action()
+    overlay._line.button.click()
     assert overlay._dl_phase == "cancelling" and page.cancelled == [overlay._rec.id]
+    assert not overlay._line.button.isEnabled()
     overlay._on_model_action()
     assert len(page.started) == 1
     page.download_cancelled.emit(overlay._rec.id)
+    assert not overlay._line.isVisible()
     overlay._on_model_action()
     assert len(page.started) == 2
 
@@ -99,102 +153,136 @@ def test_cancel_blocks_retry_until_worker_exits_then_can_retry(wizard):
     ("curl: (23) Failed writing received data", "onb.model.disk_full"),
 ])
 @pytest.mark.parametrize("lang", ["en", "zh"])
-def test_download_failure_has_localized_recovery(wizard, monkeypatch, message, key, lang):
+def test_download_failure_has_localized_recovery(wizard, message, key, lang):
     overlay, page, _, _, _ = wizard
-    monkeypatch.setattr(i18n, "LANG", lang)
+    i18n.set_language(lang)
     overlay._on_model_action()
-    overlay._go(2, animate=False)
+    overlay._go(onb.MODEL, animate=False)
     page.download_failed.emit(overlay._rec.id, message)
-    assert overlay._m_status.text() == t(key)
-    assert overlay._m_action.text() == t("onb.model.retry")
-    assert overlay._m_other.isVisible()
+    assert overlay._m_status.text() == t(key) and overlay._m_other.isVisible()
+    overlay._go(onb.TOUR, animate=False)               # a failure is seen, and fixable, from any step
+    assert overlay._line.isVisible() and overlay._line.button.text() == t("onb.model.retry")
+    overlay._line.button.click()
+    assert len(page.started) == 2
 
 
 def test_load_failure_can_retry_local_files(wizard, monkeypatch):
     overlay, page, _, state, _ = wizard
     monkeypatch.setattr("thundertalk.ui.onboarding.is_downloaded", lambda mid: True)
     state.set_model_error(overlay._rec.id, "OOM")
-    overlay._go(2, animate=False)
+    overlay._go(onb.MODEL, animate=False)
     assert overlay._m_status.text() == t("onb.model.load_failed")
-    overlay._m_action.click()
+    overlay._line.button.click()
     assert page.activated == [overlay._rec.id] and not page.started
 
 
-def test_missing_or_revoked_permissions_return_to_permission_step(wizard):
+def test_permissions_can_wait_and_a_revoked_one_is_named(wizard):
     overlay, _, perm, state, _ = wizard
-    overlay._go(2, animate=False)
-    state.set_model_ready(overlay._rec.id)
-    assert overlay._next.isEnabled() and overlay._next.text() == t("onb.perm.review")
-    overlay._next.click()
-    assert overlay._step == 1
-    perm.mic, perm.acc = "authorized", True
+    overlay._go(onb.PERMISSIONS, animate=False)
+    assert overlay._next.isEnabled() and overlay._next.text() == t("onb.continue_anyway")
+    assert not overlay._perm_hint.isVisible()          # no wall of text before anything went wrong
+    allow(perm)
     overlay._perm_timer.timeout.emit()
-    overlay._next.click()
-    overlay._next.click()
-    assert overlay._step == 3
+    assert overlay._next.text() == t("onb.next") and overlay._art.mic and overlay._art.acc
+    overlay._go(onb.TRY, animate=False)
     perm.acc = False
     overlay._perm_timer.timeout.emit()
     assert overlay._t_status.text() == t("onb.perm.review_hint")
 
 
-def test_typed_text_is_not_dictation_and_finish_waits_for_recording(wizard):
+def test_help_appears_only_after_a_click_did_not_work(wizard, monkeypatch):
+    overlay, _, _, _, _ = wizard
+    monkeypatch.setattr(pu, "request_accessibility", lambda: None)
+    monkeypatch.setattr(pu, "open_accessibility_settings", lambda: None)
+    overlay._go(onb.PERMISSIONS, animate=False)
+    overlay._acc_row._btn.click()
+    assert overlay._perm_hint.isVisible() and overlay._acc_row._reset_btn.isVisible()
+
+
+def test_every_feature_has_its_scene(wizard):
+    overlay, _, _, _, _ = wizard
+    overlay._go(onb.TOUR, animate=False)
+    for i, item in enumerate(overlay._tour):
+        item.click()
+        assert overlay._art.scene == f"tour:{i}" and item.isChecked()
+    overlay._tour_next()
+    assert overlay._art.scene == "tour:0"
+
+
+def test_typed_text_is_not_dictation_and_next_waits_for_recording(wizard):
     overlay, _, perm, state, settings = wizard
-    perm.mic, perm.acc = "authorized", True
-    overlay._go(3, animate=False)
+    allow(perm)
+    state.set_model_ready(overlay._rec.id)
+    overlay._go(onb.TRY, animate=False)
     overlay._t_edit.setPlainText("Typed by hand")
     assert not overlay._trial_succeeded and overlay._next.text() == t("onb.try.later")
     state.set_recording(st.REC_RECORDING)
-    assert not overlay._next.isEnabled()
+    assert not overlay._next.isEnabled() and overlay._art.live
     state.set_recording(st.REC_TRANSCRIBING)
-    assert overlay._t_status.text() == t("status.transcribing")
+    assert overlay._t_status.text() == t("status.transcribing") and not overlay._art.live
     state.set_recording(st.REC_IDLE)
     assert not overlay.accept_dictation("")
     assert overlay.accept_dictation("Recognized sentence")
     assert overlay._t_edit.toPlainText() == "Recognized sentence"
     assert overlay._t_status.text().endswith(t("onb.try.success"))
-    assert overlay._next.text() == t("onb.next")
     overlay._next.click()
-    # The last step says what one dictation cannot show: long takes, Esc, the bar, hotwords.
-    assert overlay._step == 4 and not settings.get("onboarding_done")
-    assert [tip._a.text() for tip in overlay._tips] == [t(f"onb.tips.{k}.title") for k in ("long", "esc", "bar", "names")]
-    assert overlay._next.text() == t("onb.finish") and overlay._next.isEnabled() and not overlay._skip.isVisible()
-    overlay._back.click()
-    assert overlay._step == 3
-    overlay._next.click()
+    assert overlay._step == onb.DONE and overlay._art.scene == "tips" and not settings.get("onboarding_done")
+    assert overlay._next.text() == t("onb.finish") and not overlay._skip.isVisible()
     overlay._next.click()
     assert settings.get("onboarding_done")
 
 
-def test_hold_mode_and_retranslation(wizard, monkeypatch):
-    overlay, _, _, _, settings = wizard
+def test_try_offers_the_model_when_there_is_none(wizard):
+    overlay, page, _, _, _ = wizard
+    overlay._go(onb.TRY, animate=False)
+    assert overlay._t_get.isVisible() and overlay._t_sub.text() == t("onb.try.no_model")
+    overlay._t_get.click()
+    assert page.started and not overlay._t_get.isVisible() and overlay._t_sub.text() == t("onb.try.waiting")
+
+
+def test_hold_mode_and_retranslation(wizard):
+    overlay, _, _, state, settings = wizard
     settings.set("press_mode", "hold")
-    overlay._go(3, animate=False)
+    state.set_model_ready(overlay._rec.id)
+    overlay._go(onb.TRY, animate=False)
     assert "Hold" in overlay._t_sub.text()
-    monkeypatch.setattr(i18n, "LANG", "zh")
-    overlay.retranslate()
-    assert "按住" in overlay._t_sub.text()
-    assert overlay._feats[0]._a.text() == t("onb.feat.private.title")
-    assert overlay._tips[1]._a.text() == "按 Esc 取消" and "Esc" in overlay._t_tip.text()
+    i18n.set_language("zh")
+    assert "按住" in overlay._t_sub.text() and overlay._tour[1].text() == "只识别我的声音"
 
 
-def test_trying_later_still_shows_the_tips_before_finishing(wizard):
-    overlay, _, perm, _, settings = wizard
-    perm.mic, perm.acc = "authorized", True
-    overlay._go(3, animate=False)
-    assert overlay._next.text() == t("onb.try.later")
-    overlay._next.click()
-    assert overlay._step == 4 and not settings.get("onboarding_done")
-    overlay._next.click()
-    assert settings.get("onboarding_done")
-
-
-def test_skip_cancels_and_saves_but_back_does_not(wizard):
+def test_skip_keeps_the_agreed_download_and_back_saves_nothing(wizard):
     overlay, page, _, _, settings = wizard
     overlay._next.click()
+    overlay._next.click()
     overlay._back.click()
-    assert not page.cancelled and not settings.get("onboarding_done")
+    assert not settings.get("onboarding_done")
     overlay._skip.click()
-    assert settings.get("onboarding_done") and page.cancelled == [overlay._rec.id]
+    assert settings.get("onboarding_done") and not page.cancelled
+    assert settings.get("pending_model") == overlay._rec.id
+
+
+def test_setup_continues_where_it_was_left(wizard):
+    overlay, page, _, state, settings = wizard
+    overlay._next.click()
+    overlay._next.click()
+    again = OnboardingOverlay(overlay.parentWidget(), settings, state, FakeModels())
+    assert again._step == onb.PERMISSIONS and again._models.started == [again._rec.id]
+    settings.set("onboarding_done", True)              # "Run setup again" starts at the beginning
+    rerun = OnboardingOverlay(overlay.parentWidget(), settings, state, FakeModels())
+    assert rerun._step == onb.LANGUAGE and not rerun._models.started
+
+
+def test_a_stuck_exit_ends_by_itself():
+    import subprocess
+    import sys
+    import time
+    began = time.monotonic()
+    code = ("import atexit, sys, threading\n"
+            "from thundertalk.app import _exit_within\n"
+            "atexit.register(threading.Event().wait)\n"      # Pa_Terminate on a dead lock
+            "_exit_within(0.5, 3)\nsys.exit(3)\n")
+    assert subprocess.run([sys.executable, "-c", code], timeout=60, capture_output=True).returncode == 3
+    assert time.monotonic() - began < 55
 
 
 def test_disk_preflight_prevents_network(isolated_home, monkeypatch):
@@ -215,7 +303,7 @@ def test_hotkey_recovery_destination(qapp, isolated_home, monkeypatch, no_audio_
     assert window._stack.currentWidget() is window.models_page
     window.show_onboarding()
     window.show_model_setup()
-    assert window._onboarding._step == 2
+    assert window._onboarding._step == onb.MODEL
     window.models_page.shutdown_downloads()
     window.hide()
     window.deleteLater()
@@ -292,3 +380,19 @@ def test_right_hotkey_cap_is_localized(monkeypatch):
     from thundertalk.ui.keys import display_combo
     monkeypatch.setattr(i18n, "LANG", "zh")
     assert display_combo("cmd_r") == "右侧 ⌘"
+
+
+def test_no_string_is_defined_twice_and_every_setup_string_exists():
+    import ast
+    import re
+    from collections import Counter
+    from pathlib import Path
+    root = Path(i18n.__file__).parent
+    for f in root.glob("i18n*.py"):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Dict):
+                keys = Counter(k.value for k in node.keys if isinstance(k, ast.Constant))
+                assert not [k for k, n in keys.items() if n > 1], f.name
+    ui = root.parent / "ui"
+    used = set(re.findall(r'"(onb\.[a-z0-9_.]+[a-z0-9])"', (ui / "onboarding.py").read_text() + (ui / "setup_art.py").read_text()))
+    assert len(used) > 50 and not [k for k in used if t(k) == k]

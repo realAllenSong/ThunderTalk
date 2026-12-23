@@ -1,10 +1,12 @@
-"""First-run setup flow: welcome → permissions → model → try it.
+"""First-run setup: language → model → permissions → what it does → try it → done.
 
-A full-window overlay (child of the main window's central widget). Every
-step reflects the real system state — permissions are polled live, the model
-step drives the real downloader — so nothing here is a mock-up.
+A full-window overlay (child of the main window's central widget): what to do on the
+left, a moving picture of it on the right (ui/setup_art.py). Every step reflects the
+real system state: permissions are polled live and the model really downloads. The
+download never holds anyone up. It runs on behind the other steps, on a line along the
+bottom, and carries on after setup is closed (``pending_model`` resumes it next launch).
 
-Emits ``finished(completed)``; the caller persists ``onboarding_done``.
+Emits ``finished(completed)``; ``onboarding_done`` and ``onboarding_step`` are saved here.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QHBoxLayout,
     QLabel,
     QStackedWidget,
@@ -22,20 +25,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from thundertalk.core import i18n
 from thundertalk.core import state as st
 from thundertalk.core.i18n import t
 from thundertalk.core.models import BUILTIN_MODELS, is_downloaded
-from thundertalk.ui import theme
+from thundertalk.ui import motion, theme
 from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
-from thundertalk.ui.widgets import BrandMark, KeyCaps, ThinProgress, Waveform, paint_canvas
+from thundertalk.ui.setup_art import SetupArt
+from thundertalk.ui.widgets import BrandMark, ThinProgress, paint_canvas
 
 if TYPE_CHECKING:
     from thundertalk.core.settings import Settings
     from thundertalk.core.state import AppState
     from thundertalk.ui.pages.models_page import ModelsPage
 
-_STEPS = 5
+LANGUAGE, MODEL, PERMISSIONS, TOUR, TRY, DONE = range(6)
+_LAST = DONE
+_TOUR = ("dictate", "mine", "files", "voices")
+_TOUR_MS = 5200
 
 
 def _fmt_size(mb: int) -> str:
@@ -68,69 +76,151 @@ def _download_failure_key(message: str) -> str:
 
 # ── small pieces ─────────────────────────────────────────────────────────
 
-class _StepDots(QWidget):
-    """One short rule per step (done = ink, current = ink, ahead = hairline) and a
-    mono "02 / 05" counter."""
+class _Steps(QWidget):
+    """One short rule per step; the current one fills in."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._cur = 0
-        self.setFixedHeight(16)
-        self.setFixedWidth(_STEPS * 30 + 78)
+        self._cur, self._fill = 0, 1.0
+        self.setFixedSize(DONE * 32, 8)
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
 
     def set_current(self, i: int) -> None:
+        forward = i > self._cur
         self._cur = i
+        self._fill = 0.0 if forward and motion.enabled() else 1.0
+        if self._fill < 1.0:
+            self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        self._fill = min(1.0, self._fill + 0.04)
+        if self._fill >= 1.0:
+            self._timer.stop()
         self.update()
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
-        x = 0
-        for i in range(_STEPS):
-            c = QColor(theme.INK) if i <= self._cur else QColor(31, 30, 27, 40)
-            p.fillRect(QRectF(x, 6, 24, 2.5), c)
-            x += 30
-        p.setFont(theme.font_mono(11, bold=True))
-        p.setPen(QColor(theme.TEXT_MUTED))
-        p.drawText(QRectF(x + 6, 0, 70, 16), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                   f"{self._cur + 1:02d} / {_STEPS:02d}")
+        for i in range(DONE):
+            p.fillRect(QRectF(i * 32, 2, 26, 3), QColor(31, 30, 27, 34))
+            k = 1.0 if i < self._cur else motion.ease(self._fill) if i == self._cur else 0.0
+            p.fillRect(QRectF(i * 32, 2, 26 * k, 3), QColor(theme.INK))
         p.end()
 
 
-class _Sheet(QWidget):
-    """The content column. Deliberately unpainted — the page is the paper."""
+class _Option(QAbstractButton):
+    """A large single choice: name, a line under it, and a ring that fills."""
 
-    def paintEvent(self, ev) -> None:
-        return
-
-
-class _Feature(QWidget):
-    """A numbered point with a hairline underneath: 01  Title / sentence."""
-
-    def __init__(self, index: str, title: str, sub: str) -> None:
+    def __init__(self, title: str, sub: str) -> None:
         super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 14, 0, 14)
-        row.setSpacing(18)
-        num = QLabel(index)
-        num.setFont(theme.font_mono(12, bold=True))
-        num.setStyleSheet(f"color: {theme.TEXT_SUBTLE}; background: transparent;")
-        num.setFixedWidth(28)
-        row.addWidget(num, alignment=Qt.AlignmentFlag.AlignTop)
-        col = QVBoxLayout()
-        col.setSpacing(3)
-        self._a = QLabel(title)
-        self._a.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 14px; font-weight: 700; background: transparent;")
-        self._b = QLabel(sub)
-        self._b.setWordWrap(True)
-        self._b.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 13px; background: transparent;")
-        col.addWidget(self._a)
-        col.addWidget(self._b)
-        row.addLayout(col, stretch=1)
+        self._title, self._sub = title, sub
+        self.setText(title)
+        self.setAccessibleName(f"{title}, {sub}")
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setFixedHeight(72)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
-        p.setPen(QPen(theme._BORDER_SUBTLE_C, 1))
-        p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on = self.isChecked()
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.setBrush(QColor(theme.BG_CARD))
+        p.setPen(QPen(QColor(theme.INK), 2) if on else
+                 QPen(theme._BORDER_STRONG_C if self.underMouse() or self.hasFocus() else theme._BORDER_DEFAULT_C, 1))
+        p.drawRoundedRect(r, 10, 10)
+        p.setPen(QColor(theme.TEXT_PRIMARY))
+        p.setFont(theme.font_serif(18))
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        p.drawText(QRectF(20, 12, r.width() - 80, 26), left, self._title)
+        p.setPen(QColor(theme.TEXT_MUTED))
+        p.setFont(theme.font(12))
+        p.drawText(QRectF(20, 39, r.width() - 80, 20), left, self._sub)
+        ring = QRectF(r.right() - 40, r.center().y() - 10, 20, 20)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(theme.INK), 6) if on else QPen(theme._BORDER_STRONG_C, 1.5))
+        inset = 3 if on else 1
+        p.drawEllipse(ring.adjusted(inset, inset, -inset, -inset))
+        p.end()
+
+
+class _TourItem(QAbstractButton):
+    """A feature: its name, and one sentence while it is the one being shown."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__()
+        self._key = key
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.setFixedHeight(66)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.setText(t(f"onb.tour.{self._key}.title"))
+        self.setAccessibleName(self.text() + ". " + t(f"onb.tour.{self._key}.sub"))
+        self.update()
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        on = self.isChecked()
+        p.fillRect(QRectF(0, 4, 3, self.height() - 8), QColor(theme.INK) if on else QColor(31, 30, 27, 30))
+        p.setFont(theme.font_serif(16))
+        p.setPen(QColor(theme.TEXT_PRIMARY if on or self.underMouse() or self.hasFocus() else theme.TEXT_MUTED))
+        flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        p.drawText(QRectF(18, 8, self.width() - 18, 24), flags, self.text())
+        p.setFont(theme.font(12))
+        p.setPen(QColor(theme.TEXT_SECONDARY if on else theme.TEXT_SUBTLE))
+        p.drawText(QRectF(18, 34, self.width() - 18, 22), flags, t(f"onb.tour.{self._key}.sub"))
+        p.end()
+
+
+class _DownloadLine(QWidget):
+    """The model's progress along the bottom of every step: seen, never in the way."""
+
+    action = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedHeight(48)
+        ly = QHBoxLayout(self)
+        ly.setContentsMargins(28, 0, 20, 0)
+        ly.setSpacing(14)
+        self.label = QLabel("")
+        ly.addWidget(self.label)
+        self.bar = ThinProgress(4, theme.ACCENT_ORANGE)
+        ly.addWidget(self.bar, stretch=1)
+        self.gap = QWidget()
+        ly.addWidget(self.gap, stretch=1)
+        self.amount = QLabel("")
+        self.amount.setFont(theme.font_mono(11))
+        self.amount.setStyleSheet(f"color: {theme.TEXT_MUTED}; background: transparent;")
+        ly.addWidget(self.amount)
+        self.button = theme.make_button("", "ghost", 30, font_px=12)
+        self.button.clicked.connect(self.action)
+        ly.addWidget(self.button)
+        self.hide()
+
+    def show_state(self, text: str, color: str, bar: bool, button: str = "") -> None:
+        self.label.setText(text)
+        self.label.setStyleSheet(f"color: {color}; font-size: 12px; background: transparent;")
+        self.bar.setVisible(bar)
+        self.gap.setVisible(not bar)
+        self.amount.setVisible(bar)
+        self.button.setText(button)
+        self.button.setVisible(bool(button))
+        self.show()
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(theme.BG_BASE))
+        p.setPen(QPen(theme._BORDER_DEFAULT_C, 1))
+        p.drawLine(0, 0, self.width(), 0)
         p.end()
 
 
@@ -157,9 +247,10 @@ class _PermRow(theme.Card):
         ly.addLayout(col, stretch=1)
 
         self._granted = theme.badge(t("onb.perm.granted"), "green", upper=True)
+        self._granted.setFixedHeight(24)
         ly.addWidget(self._granted)
         self._btn = theme.make_button("", "primary", 32, font_px=12)
-        self._btn.setMinimumWidth(120)
+        self._btn.setMinimumWidth(84)
         self._btn.clicked.connect(self.action)
         ly.addWidget(self._btn)
         self._reset_btn = theme.make_button(t("onb.perm.reset"), "secondary", 32, font_px=12)
@@ -191,22 +282,29 @@ class _PermRow(theme.Card):
         p.end()
 
 
-def _title(text: str, size: int = 28) -> QLabel:
+def _title(text: str = "", size: int = 32) -> QLabel:
     lbl = QLabel(text)
     lbl.setFont(theme.font_display(size))
     lbl.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
-    lbl.setContentsMargins(0, 2, 0, 10)
-    lbl.setAlignment(Qt.AlignmentFlag.AlignLeft)
+    lbl.setContentsMargins(0, 0, 0, 6)
     lbl.setWordWrap(True)
     return lbl
 
 
-def _sub(text: str) -> QLabel:
+def _sub(text: str = "", px: int = 14, color: str = theme.TEXT_SECONDARY) -> QLabel:
     lbl = QLabel(text)
-    lbl.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 15px; background: transparent;")
-    lbl.setAlignment(Qt.AlignmentFlag.AlignLeft)
+    lbl.setStyleSheet(f"color: {color}; font-size: {px}px; background: transparent;")
     lbl.setWordWrap(True)
     return lbl
+
+
+def _page() -> tuple[QWidget, QVBoxLayout]:
+    w = QWidget()
+    ly = QVBoxLayout(w)
+    ly.setContentsMargins(0, 0, 0, 0)
+    ly.setSpacing(8)
+    ly.addStretch(1)
+    return w, ly
 
 
 # ── overlay ──────────────────────────────────────────────────────────────
@@ -221,73 +319,80 @@ class OnboardingOverlay(QWidget):
         self._settings = settings
         self._state = state
         self._models = models_page
-        self._step = 0
+        self._first_run = not settings.get("onboarding_done")
+        self._step = LANGUAGE
         self._hardware = getattr(models_page, "hardware", None)
         self._rec = recommended_model(self._hardware)
         self._failure_key = "onb.model.failed"
         self._trial_succeeded = False
         self._dl_phase = "idle"          # idle | downloading | cancelling | failed
-        self._acc_prompted = False
+        self._mic_prompted = self._acc_prompted = False
         self._closing = False
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(40, 56, 40, 40)
-        outer.addStretch(1)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        self._sheet = _Sheet()
-        self._sheet.setFixedSize(620, 600)
-        row.addWidget(self._sheet)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(1)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        panes = QHBoxLayout()
+        panes.setSpacing(0)
+        outer.addLayout(panes, stretch=1)
 
-        sl = QVBoxLayout(self._sheet)
-        sl.setContentsMargins(0, 8, 0, 8)
-        sl.setSpacing(0)
-
-        top = QHBoxLayout()
-        self._dots = _StepDots()
-        top.addWidget(self._dots)
-        top.addStretch()
-        sl.addLayout(top)
-        sl.addSpacing(26)
+        left = QWidget()
+        panes.addWidget(left, stretch=54)
+        self._art = SetupArt()
+        panes.addWidget(self._art, stretch=46)
+        row = QHBoxLayout(left)
+        row.setContentsMargins(52, 52, 44, 30)
+        column = QWidget()
+        column.setMaximumWidth(480)
+        row.addStretch(1)
+        row.addWidget(column, stretch=100)
+        row.addStretch(1)
+        ly = QVBoxLayout(column)
+        ly.setContentsMargins(0, 0, 0, 0)
+        ly.setSpacing(0)
+        self._dots = _Steps()
+        ly.addWidget(self._dots)
 
         self._stack = QStackedWidget()
         self._stack.setStyleSheet("background: transparent;")
-        self._stack.addWidget(self._build_welcome())
-        self._stack.addWidget(self._build_permissions())
-        self._stack.addWidget(self._build_model())
-        self._stack.addWidget(self._build_try())
-        self._stack.addWidget(self._build_tips())
-        sl.addWidget(self._stack, stretch=1)
+        for build in (self._build_language, self._build_model, self._build_permissions,
+                      self._build_tour, self._build_try, self._build_done):
+            self._stack.addWidget(build())
+        ly.addWidget(self._stack, stretch=1)
 
         foot = QHBoxLayout()
-        foot.setSpacing(10)
-        self._back = theme.make_button(t("onb.back"), "ghost", 40)
+        foot.setSpacing(6)
+        self._back = theme.make_button("", "ghost", 42)
         self._back.clicked.connect(self._on_back)
         foot.addWidget(self._back)
-        self._skip = theme.make_button(t("onb.skip"), "ghost", 40)
+        self._skip = theme.make_button("", "ghost", 42)
         self._skip.clicked.connect(lambda: self._finish(False))
         foot.addWidget(self._skip)
         foot.addStretch()
-        self._next = theme.make_button(t("onb.start"), "primary", 42, font_px=14)
-        self._next.setMinimumWidth(160)
+        self._next = theme.make_button("", "primary", 44, font_px=14)
+        self._next.setMinimumWidth(132)
         self._next.clicked.connect(self._on_next)
         foot.addWidget(self._next)
-        sl.addSpacing(10)
-        sl.addLayout(foot)
+        ly.addLayout(foot)
+
+        self._line = _DownloadLine()
+        self._line.action.connect(self._on_line_action)
+        outer.addWidget(self._line)
 
         # Live wiring
         self._perm_timer = QTimer(self)
         self._perm_timer.setInterval(900)
         self._perm_timer.timeout.connect(self._state.refresh_permissions)
+        self._tour_timer = QTimer(self)
+        self._tour_timer.setInterval(_TOUR_MS)
+        self._tour_timer.timeout.connect(self._tour_next)
         self._state.permissions_changed.connect(self._refresh_permissions)
         self._state.model_changed.connect(self._refresh_model)
         self._state.recording_changed.connect(self._refresh_try_status)
         self._state.level_changed.connect(self._on_level)
+        i18n.bus.language_changed.connect(self.retranslate)
         if self._models is not None:
             self._models.download_progress.connect(self._on_dl_progress)
             self._models.model_download_completed.connect(self._on_dl_done)
@@ -295,9 +400,12 @@ class OnboardingOverlay(QWidget):
             self._models.download_cancelled.connect(self._on_dl_cancelled)
             self._models.hardware_detected.connect(self._on_hardware)
 
-        self._refresh_recommendation()
-        self._refresh_model()
-        self._go(0, animate=False)
+        # Setup closed half way (macOS asks for a restart after some permissions): carry on there.
+        at = self._settings.get("onboarding_step") if self._first_run else LANGUAGE
+        self._step = at if isinstance(at, int) and LANGUAGE <= at <= _LAST else LANGUAGE
+        self.retranslate()
+        if self._first_run and self._settings.get("pending_model") == self._rec.id:
+            self._on_model_action()
 
     # ── painting ──
     def paintEvent(self, ev) -> None:
@@ -311,287 +419,254 @@ class OnboardingOverlay(QWidget):
     def keyPressEvent(self, ev) -> None:
         if ev.key() == Qt.Key.Key_Escape:
             return
+        if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._next.isEnabled():
+            self._next.click()
+            return
         super().keyPressEvent(ev)
 
     # ── steps ──
-    def _build_welcome(self) -> QWidget:
-        w = QWidget()
-        ly = QVBoxLayout(w)
-        ly.setContentsMargins(0, 0, 0, 0)
-        ly.setSpacing(6)
-        ly.addWidget(BrandMark(44), alignment=Qt.AlignmentFlag.AlignLeft)
+    def _build_language(self) -> QWidget:
+        w, ly = _page()
+        ly.addWidget(BrandMark(48), alignment=Qt.AlignmentFlag.AlignLeft)
         ly.addSpacing(14)
-        self._w_title = _title(t("onb.welcome.title"), 42)
-        ly.addWidget(self._w_title)
-        self._w_sub = _sub(t("onb.welcome.sub"))
-        ly.addWidget(self._w_sub)
-        ly.addSpacing(24)
-        self._feats = [
-            _Feature("01", t("onb.feat.private.title"), t("onb.feat.private.sub")),
-            _Feature("02", t("onb.feat.fast.title"), t("onb.feat.fast.sub")),
-            _Feature("03", t("onb.feat.anywhere.title"), t("onb.feat.anywhere.sub")),
-        ]
-        for f in self._feats:
-            ly.addWidget(f)
-        self._w_download = _sub("")
-        ly.addWidget(self._w_download)
-        ly.addStretch()
-        return w
-
-    def _build_permissions(self) -> QWidget:
-        w = QWidget()
-        ly = QVBoxLayout(w)
-        ly.setContentsMargins(0, 8, 0, 0)
-        ly.setSpacing(10)
-        self._p_title = _title(t("onb.perm.title"), 32)
-        ly.addWidget(self._p_title)
-        self._p_sub = _sub(t("onb.perm.sub"))
-        ly.addWidget(self._p_sub)
-        ly.addSpacing(18)
-        self._mic_row = _PermRow("mic", t("onb.perm.mic.title"), t("onb.perm.mic.why"))
-        self._mic_row.action.connect(self._on_mic_action)
-        self._mic_row.reset.connect(self._on_mic_reset)
-        ly.addWidget(self._mic_row)
-        self._acc_row = _PermRow("keyboard", t("onb.perm.acc.title"), t("onb.perm.acc.why"))
-        self._acc_row.action.connect(self._on_acc_action)
-        self._acc_row.reset.connect(self._on_acc_reset)
-        ly.addWidget(self._acc_row)
-        ly.addSpacing(6)
-        self._perm_hint = QLabel(t("onb.perm.hint"))
-        self._perm_hint.setWordWrap(True)
-        self._perm_hint.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self._perm_hint.setStyleSheet(f"color: {theme.WARNING}; font-size: 12px; background: transparent;")
-        self._perm_hint.hide()
-        ly.addWidget(self._perm_hint)
-        self._p_download = QLabel("")
-        self._p_download.setWordWrap(True)
-        self._p_download.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 12px;")
-        ly.addWidget(self._p_download)
-        self._p_cancel = theme.make_button(t("models.cancel"), "ghost", 30, font_px=12)
-        self._p_cancel.clicked.connect(self._on_model_cancel)
-        ly.addWidget(self._p_cancel, alignment=Qt.AlignmentFlag.AlignLeft)
-        ly.addStretch()
+        self._l_title = _title(size=34)
+        ly.addWidget(self._l_title)
+        self._l_sub = _sub()
+        ly.addWidget(self._l_sub)
+        ly.addSpacing(16)
+        # Each language is named in itself, so it is found whatever the screen says now.
+        self._langs = {"zh": _Option("中文", "简体中文"), "en": _Option("English", "United States")}
+        for code, option in self._langs.items():
+            option.clicked.connect(lambda _=False, c=code: self._on_language(c))
+            ly.addWidget(option)
+        ly.addStretch(1)
         return w
 
     def _build_model(self) -> QWidget:
-        w = QWidget()
-        ly = QVBoxLayout(w)
-        ly.setContentsMargins(0, 8, 0, 0)
-        ly.setSpacing(10)
-        self._m_title = _title(t("onb.model.title"), 32)
+        w, ly = _page()
+        self._m_title = _title()
         ly.addWidget(self._m_title)
-        self._m_sub = _sub(t("onb.model.sub"))
+        self._m_sub = _sub()
         ly.addWidget(self._m_sub)
         ly.addSpacing(14)
-
         self._m_card = theme.Card(radius=10)
-        self._m_card.setMinimumHeight(190)
         cl = QVBoxLayout(self._m_card)
-        cl.setContentsMargins(24, 22, 24, 22)
-        cl.setSpacing(8)
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        name = self._m_name = QLabel(self._rec.name)
-        name.setFont(theme.font_serif(22))
-        name.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
-        head.addWidget(name)
-        self._m_variant = theme.badge(self._rec.variant, "blue")
-        head.addWidget(self._m_variant)
-        self._m_size = theme.badge(_fmt_size(self._rec.size_mb), "muted")
-        head.addWidget(self._m_size)
-        head.addStretch()
-        cl.addLayout(head)
-        from thundertalk.ui.pages.models_page import _blurb
-        blurb = self._m_blurb = QLabel(f"{_blurb(self._rec)}  ·  {self._rec.language_count} {t('models.languages')}")
-        blurb.setWordWrap(True)
-        blurb.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 13px; background: transparent;")
-        cl.addWidget(blurb)
-        cl.addStretch()
-
-        self._m_status = QLabel("")
-        self._m_status.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 12px; background: transparent;")
-        self._m_status.setWordWrap(True)
-        cl.addWidget(self._m_status)
-        self._m_progress = ThinProgress(4)
-        cl.addWidget(self._m_progress)
-        btns = QHBoxLayout()
-        btns.setSpacing(10)
-        self._m_action = theme.make_button("", "primary", 42, font_px=14)
-        self._m_action.setMinimumWidth(200)
-        self._m_action.clicked.connect(self._on_model_action)
-        btns.addWidget(self._m_action)
-        self._m_cancel = theme.make_button(t("models.cancel"), "ghost", 42)
-        self._m_cancel.clicked.connect(self._on_model_cancel)
-        btns.addWidget(self._m_cancel)
-        btns.addStretch()
-        self._m_other = theme.make_button(t("onb.model.other"), "ghost", 34, font_px=12)
-        self._m_other.clicked.connect(self._on_other_model)
-        btns.addWidget(self._m_other)
-        cl.addLayout(btns)
+        cl.setContentsMargins(22, 18, 22, 18)
+        cl.setSpacing(4)
+        self._m_for = _sub(px=12, color=theme.TEXT_MUTED)
+        cl.addWidget(self._m_for)
+        self._m_name = QLabel("")
+        self._m_name.setFont(theme.font_serif(21))
+        self._m_name.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
+        self._m_name.setWordWrap(True)
+        cl.addWidget(self._m_name)
+        cl.addSpacing(10)
+        facts = QHBoxLayout()
+        facts.setSpacing(28)
+        self._m_facts = []
+        for _ in range(3):
+            col = QVBoxLayout()
+            col.setSpacing(1)
+            a = _sub(px=12, color=theme.TEXT_MUTED)
+            b = QLabel("")
+            b.setFont(theme.font_serif(15))
+            b.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
+            for x in (a, b):
+                x.setWordWrap(False)
+                col.addWidget(x)
+            facts.addLayout(col)
+            self._m_facts.append((a, b))
+        facts.addStretch()
+        cl.addLayout(facts)
         ly.addWidget(self._m_card)
-        ly.addStretch()
+        self._m_status = _sub(px=13)
+        ly.addWidget(self._m_status)
+        self._m_other = theme.make_button("", "ghost", 32, font_px=12)
+        self._m_other.clicked.connect(self._on_other_model)
+        ly.addWidget(self._m_other, alignment=Qt.AlignmentFlag.AlignLeft)
+        ly.addStretch(1)
+        return w
+
+    def _build_permissions(self) -> QWidget:
+        w, ly = _page()
+        self._p_title = _title()
+        ly.addWidget(self._p_title)
+        self._p_sub = _sub()
+        ly.addWidget(self._p_sub)
+        ly.addSpacing(14)
+        self._mic_row = _PermRow("mic", "", "")
+        self._mic_row.action.connect(self._on_mic_action)
+        self._mic_row.reset.connect(self._on_mic_reset)
+        ly.addWidget(self._mic_row)
+        self._acc_row = _PermRow("keyboard", "", "")
+        self._acc_row.action.connect(self._on_acc_action)
+        self._acc_row.reset.connect(self._on_acc_reset)
+        ly.addWidget(self._acc_row)
+        ly.addSpacing(4)
+        self._perm_hint = _sub(px=12, color=theme.TEXT_MUTED)
+        self._perm_hint.hide()
+        ly.addWidget(self._perm_hint)
+        ly.addStretch(1)
+        return w
+
+    def _build_tour(self) -> QWidget:
+        w, ly = _page()
+        self._f_title = _title()
+        ly.addWidget(self._f_title)
+        ly.addSpacing(8)
+        self._tour = [_TourItem(key) for key in _TOUR]
+        for i, item in enumerate(self._tour):
+            item.clicked.connect(lambda _=False, n=i: self._show_feature(n, chosen=True))
+            ly.addWidget(item)
+        self._tour[0].setChecked(True)
+        ly.addStretch(1)
         return w
 
     def _build_try(self) -> QWidget:
-        w = QWidget()
-        ly = QVBoxLayout(w)
-        ly.setContentsMargins(0, 8, 0, 0)
-        ly.setSpacing(10)
-        self._t_title = _title(t("onb.try.title"), 32)
+        w, ly = _page()
+        self._t_title = _title()
         ly.addWidget(self._t_title)
-        self._t_sub = _sub("")
+        self._t_sub = _sub()
         ly.addWidget(self._t_sub)
-        ly.addSpacing(6)
-        self._t_keys = KeyCaps(self._state.hotkey, height=38)
-        ly.addWidget(self._t_keys, alignment=Qt.AlignmentFlag.AlignLeft)
-        ly.addSpacing(4)
-
+        ly.addSpacing(10)
         self._t_edit = QTextEdit()
-        self._t_edit.setPlaceholderText(t("onb.try.placeholder"))
-        self._t_edit.setMinimumHeight(120)
+        self._t_edit.setFixedHeight(128)
         self._t_edit.setStyleSheet(
             f"QTextEdit {{ background: {theme.BG_CARD}; color: {theme.TEXT_PRIMARY};"
-            f" border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 8px; padding: 12px 14px;"
+            f" border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 10px; padding: 12px 14px;"
             f" font-size: 16px; selection-background-color: #F5D0B6; selection-color: {theme.TEXT_PRIMARY}; }}"
             f"QTextEdit:focus {{ border: 1px solid {theme.INK}; }}"
         )
         ly.addWidget(self._t_edit)
-
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self._t_wave = Waveform(bars=36, height=30, color=theme.ACCENT_ORANGE)
-        self._t_wave.setFixedWidth(160)
-        row.addWidget(self._t_wave)
-        self._t_status = QLabel("")
-        self._t_status.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
-        row.addWidget(self._t_status, stretch=1)
-        ly.addLayout(row)
-
-        self._t_tip = QLabel(t("onb.try.tip"))
-        self._t_tip.setWordWrap(True)
-        self._t_tip.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self._t_tip.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
-        ly.addWidget(self._t_tip)
-        ly.addStretch()
+        self._t_status = _sub(px=13, color=theme.TEXT_MUTED)
+        ly.addWidget(self._t_status)
+        self._t_get = theme.make_button("", "secondary", 34, font_px=12)
+        self._t_get.clicked.connect(self._on_model_action)
+        ly.addWidget(self._t_get, alignment=Qt.AlignmentFlag.AlignLeft)
+        ly.addStretch(1)
         return w
 
-    _TIPS = ("long", "esc", "bar", "names")
-
-    def _build_tips(self) -> QWidget:
-        """What a first dictation does not show: the things people otherwise find weeks later."""
-        w = QWidget()
-        ly = QVBoxLayout(w)
-        ly.setContentsMargins(0, 8, 0, 0)
-        ly.setSpacing(6)
-        self._k_title = _title(t("onb.tips.title"), 32)
+    def _build_done(self) -> QWidget:
+        w, ly = _page()
+        ly.addWidget(BrandMark(48), alignment=Qt.AlignmentFlag.AlignLeft)
+        ly.addSpacing(14)
+        self._k_title = _title(size=34)
         ly.addWidget(self._k_title)
-        self._k_sub = _sub(t("onb.tips.sub"))
+        self._k_sub = _sub()
         ly.addWidget(self._k_sub)
-        ly.addSpacing(10)
-        self._tips = [_Feature(f"{i:02d}", t(f"onb.tips.{key}.title"), t(f"onb.tips.{key}.sub"))
-                      for i, key in enumerate(self._TIPS, 1)]
-        for tip in self._tips:
-            ly.addWidget(tip)
-        self._k_more = _sub(t("onb.tips.more"))
-        ly.addWidget(self._k_more)
-        ly.addStretch()
+        ly.addStretch(1)
         return w
 
     # ── navigation ──
     def _go(self, step: int, animate: bool = True) -> None:
-        self._step = max(0, min(_STEPS - 1, step))
-        self._stack.setCurrentIndex(self._step)
-        self._dots.set_current(self._step)
-        if animate:
-            theme.fade_in(self._stack.currentWidget(), 220)
-        self._back.setVisible(self._step > 0)
-        self._skip.setVisible(self._step < _STEPS - 1)
+        step = max(LANGUAGE, min(_LAST, step))
+        forward = step >= self._step
+        moved = step != self._step
+        self._step = step
+        if animate and moved:
+            motion.swap(self._stack, self._show_step, QColor(theme.BG_BASE), 28 if forward else -28)
+        else:
+            self._show_step()
+        if moved and self._first_run and not self._closing:
+            self._settings.set("onboarding_step", step)
+
+    def _show_step(self) -> None:
+        s = self._step
+        self._stack.setCurrentIndex(s)
+        self._dots.set_current(s)
+        self._back.setVisible(s > LANGUAGE)
+        self._skip.setVisible(LANGUAGE < s < DONE)
+        self._art.set_scene({MODEL: "speak", PERMISSIONS: "permissions", TRY: "try", DONE: "tips"}.get(s, "speak"))
         self._perm_timer.stop()
-        if self._step in (1, 2, 3):
+        self._tour_timer.stop()
+        if s in (PERMISSIONS, TOUR, TRY, DONE):
             self._state.refresh_permissions()
             self._refresh_permissions()
             self._perm_timer.start()
-        if self._step == 2:
-            self._enter_model()
-        elif self._step == 3:
-            self._t_sub.setText(t("onb.try.hold" if self._settings.get("press_mode") == "hold" else "onb.try.sub").format(key=display_combo(self._state.hotkey)))
-            if self._state.hotkey == "cmd_r":
-                self._t_sub.setText(self._t_sub.text() + " " + t("onb.try.right_cmd"))
-            self._t_keys.set_combo(self._state.hotkey)
+        if s == TOUR:
+            self._show_feature(0)
+            if motion.enabled():
+                self._tour_timer.start()
+        elif s == TRY:
             self._refresh_try_status()
             self._t_edit.setFocus()
-        self._update_next()
+        if s != TRY:
+            self.setFocus()
+        self._refresh_model()
 
     def _on_back(self) -> None:
         self._go(self._step - 1)
 
     def _on_next(self) -> None:
-        if self._step == _STEPS - 1:
+        if self._step == DONE:
             self._finish(True)
-        elif self._step == 0:
+            return
+        if self._step == MODEL and self._state.model_status not in (st.MODEL_READY, st.MODEL_LOADING):
             self._on_model_action()
-            self._go(1)
-        elif self._step == 2 and not self._state.permissions_ok:
-            self._go(1)
-        else:
-            self._go(self._step + 1)
+        self._go(self._step + 1)
 
     def _update_next(self) -> None:
-        s = self._step
-        if s == 0:
-            theme.restyle_button(self._next, "primary", 42, 14)
-            self._next.setText(t("onb.start_download").format(size=_fmt_size(self._rec.size_mb))
-                               if self._dl_phase == "idle" and not is_downloaded(self._rec.id) else t("onb.start"))
-            self._next.setEnabled(True)
-        elif s == 1:
-            ok = self._state.permissions_ok
-            theme.restyle_button(self._next, "primary" if ok else "secondary", 42, 14)
-            self._next.setText(t("onb.next") if ok else t("onb.continue_anyway"))
-            self._next.setEnabled(True)
-        elif s == 2:
-            ready = self._state.model_status == st.MODEL_READY
-            theme.restyle_button(self._next, "primary", 42, 14)
-            self._next.setText(t("onb.next" if self._state.permissions_ok else "onb.perm.review"))
-            self._next.setEnabled(ready)
-        elif s == 3:
-            theme.restyle_button(self._next, "primary", 42, 14)
-            self._next.setText(t("onb.next" if self._trial_succeeded else "onb.try.later"))
-            self._next.setEnabled(self._state.recording == st.REC_IDLE)
-        else:
-            theme.restyle_button(self._next, "primary", 42, 14)
-            self._next.setText(t("onb.finish"))
-            self._next.setEnabled(True)
+        s, kind, enabled = self._step, "primary", True
+        text = t("onb.next")
+        if s == MODEL and self._state.model_status not in (st.MODEL_READY, st.MODEL_LOADING):
+            if self._dl_phase in ("idle", "failed"):
+                text = t("onb.model.use" if is_downloaded(self._rec.id) else "onb.model.background")
+        elif s == PERMISSIONS and not self._state.permissions_ok:
+            text, kind = t("onb.continue_anyway"), "secondary"
+        elif s == TRY:
+            enabled = self._state.recording == st.REC_IDLE
+            if self._can_try() and not self._trial_succeeded:
+                text, kind = t("onb.try.later"), "secondary"
+        elif s == DONE:
+            text = t("onb.finish")
+        theme.restyle_button(self._next, kind, 44, 14)
+        self._next.setText(text)
+        self._next.setEnabled(enabled)
 
     def _finish(self, completed: bool) -> None:
+        """Close setup. A download the user agreed to goes on in the background."""
         if self._closing:
             return
         self._closing = True
         self._perm_timer.stop()
-        if self._models is not None and self._dl_phase in ("downloading", "cancelling"):
-            self._models.cancel_download(self._rec.id)
+        self._tour_timer.stop()
         self._settings.set("onboarding_done", True)
+        self._settings.set("onboarding_step", LANGUAGE)
         self.finished.emit(completed)
+
+    # ── language ──
+    def _on_language(self, code: str) -> None:
+        if code == i18n.LANG:
+            return
+        self._settings.set("language", code)
+        # retranslate() runs from the bus, for this overlay and the window behind it.
+        motion.swap(self._stack, lambda: i18n.set_language(code), QColor(theme.BG_BASE), 0, 260)
+
+    # ── what it does ──
+    def _show_feature(self, i: int, chosen: bool = False) -> None:
+        self._tour[i].setChecked(True)
+        self._art.set_scene(f"tour:{i}")
+        if chosen:                      # they are looking at this one: stop moving on
+            self._tour_timer.stop()
+
+    def _tour_next(self) -> None:
+        i = next((n for n, item in enumerate(self._tour) if item.isChecked()), 0)
+        self._show_feature((i + 1) % len(self._tour))
 
     # ── permissions ──
     def _refresh_permissions(self) -> None:
         s = self._state
         mic = s.mic_status
-        if mic == "authorized":
-            self._mic_row.set_state(True, "")
-        elif mic == "not_determined":
-            self._mic_row.set_state(False, t("onb.perm.allow"))
-        else:
-            self._mic_row.set_state(False, t("onb.perm.open"))
-        if s.accessibility_ok:
-            self._acc_row.set_state(True, "")
-        else:
-            self._acc_row.set_state(False, t("onb.perm.allow"))
+        self._mic_row.set_state(mic == "authorized", t("onb.perm.allow" if mic == "not_determined" else "onb.perm.open"))
+        self._acc_row.set_state(s.accessibility_ok, t("onb.perm.allow"))
         self._mic_row._reset_btn.setVisible(mic == "denied")
         self._acc_row._reset_btn.setVisible(not s.accessibility_ok and self._acc_prompted)
-        self._perm_hint.setVisible(not s.permissions_ok)
-        if self._step in (1, 2, 3):
-            self._update_next()
-        if self._step == 3:
+        self._art.set_permissions(mic == "authorized", s.accessibility_ok)
+        # The long explanation only appears once a click did not lead straight to "Granted".
+        self._perm_hint.setVisible(not s.permissions_ok and (self._acc_prompted or mic in ("denied", "restricted")))
+        self._refresh_done()
+        self._update_next()
+        if self._step == TRY:
             self._refresh_try_status()
 
     def _on_mic_action(self) -> None:
@@ -600,7 +675,6 @@ class OnboardingOverlay(QWidget):
             pu.request_microphone()
         else:
             pu.open_microphone_settings()
-        self._perm_hint.show()
 
     def _on_acc_action(self) -> None:
         from thundertalk.core import platform_utils as pu
@@ -608,7 +682,6 @@ class OnboardingOverlay(QWidget):
         pu.request_accessibility()
         pu.open_accessibility_settings()
         self._refresh_permissions()
-        self._perm_hint.show()
 
     def _on_mic_reset(self) -> None:
         from thundertalk.core import platform_utils as pu
@@ -624,7 +697,7 @@ class OnboardingOverlay(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if self._step in (1, 2, 3) and not self._closing:
+        if self._step >= PERMISSIONS and not self._closing:
             self._state.refresh_permissions()
             self._perm_timer.start()
 
@@ -634,86 +707,78 @@ class OnboardingOverlay(QWidget):
 
     # ── model ──
     def _on_hardware(self, hardware) -> None:
-        if self._step != 0 or self._dl_phase != "idle":
+        if self._step > MODEL or self._dl_phase != "idle":
             return  # Never switch the model after consent or during a transfer.
         self._hardware = hardware
         self._rec = recommended_model(hardware)
         self._refresh_recommendation()
-        self._update_next()
+        self._refresh_model()
 
     def _refresh_recommendation(self) -> None:
-        from thundertalk.ui.pages.models_page import _blurb
         rec = self._rec
-        reason = t("onb.model.gpu" if rec.backend == "mlx" else "onb.model.cpu")
-        minutes = max(1, round(rec.size_mb / 600))
-        detail = t("onb.model.estimate").format(size=_fmt_size(rec.size_mb), minutes=minutes, upper=minutes + 1)
-        self._w_download.setText(t("onb.welcome.download").format(name=rec.name, detail=detail))
-        self._m_sub.setText(reason + " " + detail)
         self._m_name.setText(rec.name)
-        self._m_variant.setText(rec.variant)
-        self._m_size.setText(_fmt_size(rec.size_mb))
-        self._m_blurb.setText(f"{_blurb(rec)} · {rec.language_count} {t('models.languages')}")
+        facts = (("onb.model.fact.size", _fmt_size(rec.size_mb)),
+                 ("onb.model.fact.languages", str(rec.language_count)),
+                 ("onb.model.fact.network", t("onb.model.fact.offline")))
+        for (a, b), (key, value) in zip(self._m_facts, facts):
+            a.setText(t(key))
+            b.setText(value)
 
-    def _enter_model(self) -> None:
-        self._refresh_model()
+    def _can_try(self) -> bool:
+        return self._state.model_status == st.MODEL_READY and self._state.permissions_ok
 
     def _refresh_model(self) -> None:
         if self._closing:
             return
-        s = self._state
-        rec = self._rec
-        self._m_cancel.setVisible(self._dl_phase in ("downloading", "cancelling"))
-        self._m_cancel.setEnabled(self._dl_phase != "cancelling")
-        self._m_other.setVisible(self._dl_phase not in ("downloading", "cancelling") and s.model_status != st.MODEL_READY)
+        s, line = self._state, self._line
+        busy = self._dl_phase in ("downloading", "cancelling")
+        failed = ""
         if s.model_status == st.MODEL_READY:
-            self._m_status.setText("✓ " + t("onb.model.ready") + (f" — {s.model_name}" if s.model_name else ""))
-            self._m_status.setStyleSheet(f"color: {theme.SUCCESS}; font-size: 13px; font-weight: 600; background: transparent;")
-            self._m_progress.hide()
-            self._m_action.hide()
+            line.show_state("✓ " + t("onb.model.ready"), theme.SUCCESS, False)
         elif s.model_status == st.MODEL_LOADING:
-            self._m_status.setText(t("onb.model.loading"))
-            self._m_status.setStyleSheet(f"color: {theme.ACCENT_ORANGE_HOVER}; font-size: 12px; background: transparent;")
-            self._m_progress.show()
-            self._m_progress.set_indeterminate(True)
-            self._m_action.hide()
-        elif self._dl_phase in ("downloading", "cancelling"):
-            self._m_progress.show()
-            self._m_action.hide()
+            line.show_state(t("onb.model.loading"), theme.TEXT_SECONDARY, True)
+            line.amount.setText("")
+            line.bar.set_indeterminate(True)
+        elif busy:
+            line.show_state(t("onb.line.downloading" if self._dl_phase == "downloading" else "models.cancelling"),
+                            theme.TEXT_SECONDARY, True, t("models.cancel"))
+            line.button.setEnabled(self._dl_phase == "downloading")
         elif s.model_status == st.MODEL_ERROR or self._dl_phase == "failed":
-            self._m_status.setText(t("onb.model.load_failed" if s.model_status == st.MODEL_ERROR else self._failure_key))
-            self._m_status.setStyleSheet(f"color: {theme.ERROR}; font-size: 12px; background: transparent;")
-            self._m_progress.hide()
-            self._m_action.show()
-            self._m_action.setText(t("onb.model.retry"))
+            failed = t("onb.model.load_failed" if s.model_status == st.MODEL_ERROR else self._failure_key)
+            line.show_state(t("onb.line.load_failed" if s.model_status == st.MODEL_ERROR else "onb.line.failed"),
+                            theme.ERROR, False, t("onb.model.retry"))
+            line.button.setEnabled(True)
         else:
-            self._m_status.setText("")
-            self._m_progress.hide()
-            self._m_action.show()
-            if is_downloaded(rec.id):
-                self._m_action.setText(t("onb.model.use"))
-            else:
-                self._m_action.setText(t("onb.model.download").format(size=_fmt_size(rec.size_mb)))
-        self._p_download.setText(self._m_status.text())
-        self._p_cancel.setVisible(self._dl_phase in ("downloading", "cancelling"))
-        self._p_cancel.setEnabled(self._dl_phase != "cancelling")
+            line.hide()
+        in_use = s.model_status == st.MODEL_READY and s.model_name
+        self._m_status.setText(failed or (t("onb.model.in_use").format(name=s.model_name) if in_use else ""))
+        self._m_status.setStyleSheet(f"color: {theme.ERROR if failed else theme.SUCCESS}; font-size: 13px; background: transparent;")
+        self._m_status.setVisible(bool(self._m_status.text()))
+        self._m_other.setVisible(not busy and s.model_status not in (st.MODEL_READY, st.MODEL_LOADING))
+        self._refresh_try_status()
+        self._refresh_done()
         self._update_next()
 
+    def _on_line_action(self) -> None:
+        if self._dl_phase == "downloading":
+            self._on_model_cancel()
+        else:
+            self._on_model_action()
+
     def _on_model_action(self) -> None:
-        if self._models is None:
+        if self._models is None or self._dl_phase in ("downloading", "cancelling"):
             return
         rec = self._rec
-        if self._dl_phase in ("downloading", "cancelling"):
-            return
         if rec.backend == "onnx" and self._hardware and 0 < self._hardware.memory_gb < 16:
             self._settings.set("memory_mode", "low")
         if is_downloaded(rec.id):
+            self._dl_phase = "idle"
             self._models.activate_model(rec.id)
             return
+        self._settings.set("pending_model", rec.id)
         self._dl_phase = "downloading"
-        self._m_status.setText(t("models.connecting"))
-        self._m_status.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 12px; background: transparent;")
-        self._m_progress.show()
-        self._m_progress.set_indeterminate(True)
+        self._line.amount.setText("")
+        self._line.bar.set_indeterminate(True)
         self._models.start_download(rec.id)
         self._refresh_model()
 
@@ -721,7 +786,6 @@ class OnboardingOverlay(QWidget):
         if self._models is not None:
             self._models.cancel_download(self._rec.id)
         self._dl_phase = "cancelling"
-        self._m_status.setText(t("models.cancelling"))
         self._refresh_model()
 
     def _on_other_model(self) -> None:
@@ -731,29 +795,24 @@ class OnboardingOverlay(QWidget):
     def _on_dl_progress(self, model_id: str, pct: int, msg: str) -> None:
         if model_id != self._rec.id or self._dl_phase != "downloading":
             return
-        if msg == "Done":
-            msg = t("onb.model.download_complete")
-        elif msg.startswith(("Extracting", "Connecting", "Starting")):
-            msg = t("models.extracting" if msg.startswith("Extracting") else "models.connecting")
+        if msg.startswith("Extracting"):
+            msg = t("models.extracting")
+        elif msg.startswith(("Connecting", "Starting")):
+            msg = t("models.connecting")
+        elif msg == "Done":
+            msg = ""
+        self._line.amount.setText(msg)
         if pct < 0:
-            self._m_progress.set_indeterminate(True)
-            self._m_status.setText(msg)
+            self._line.bar.set_indeterminate(True)
         else:
-            self._m_progress.set_indeterminate(False)
-            self._m_progress.set_value(pct)
-            self._m_status.setText(f"{msg} · {pct}%")
-        self._p_download.setText(self._m_status.text())
+            self._line.bar.set_value(pct)
 
     def _on_dl_done(self, model_id: str) -> None:
-        if model_id != self._rec.id:
-            return
-        self._dl_phase = "idle"
-        self._refresh_model()
-
-    def _on_dl_cancelled(self, model_id: str) -> None:
         if model_id == self._rec.id:
             self._dl_phase = "idle"
             self._refresh_model()
+
+    _on_dl_cancelled = _on_dl_done
 
     def _on_dl_failed(self, model_id: str, _msg: str) -> None:
         if model_id != self._rec.id:
@@ -764,66 +823,87 @@ class OnboardingOverlay(QWidget):
 
     # ── try it ──
     def _refresh_try_status(self, *_a) -> None:
-        r = self._state.recording
-        if r == st.REC_RECORDING:
-            self._t_status.setText(t("status.listening"))
-            self._t_status.setStyleSheet(f"color: {theme.ACCENT_ORANGE_HOVER}; font-size: 13px; font-weight: 600; background: transparent;")
-            self._t_wave.set_idle(False)
-        elif r == st.REC_TRANSCRIBING:
-            self._t_status.setText(t("status.transcribing"))
-            self._t_status.setStyleSheet(f"color: {theme.ACCENT_BLUE}; font-size: 13px; font-weight: 600; background: transparent;")
-            self._t_wave.set_idle(True)
+        s, r = self._state, self._state.recording
+        key = display_combo(s.hotkey)
+        self._art.key = key
+        self._art.live = r == st.REC_RECORDING
+        self._art.update()
+        waiting = self._dl_phase in ("downloading", "cancelling") or s.model_status == st.MODEL_LOADING
+        missing = not waiting and s.model_status != st.MODEL_READY
+        self._t_get.setVisible(missing)
+        self._t_get.setText(t("onb.model.use") if is_downloaded(self._rec.id)
+                            else t("onb.model.download").format(size=_fmt_size(self._rec.size_mb)))
+        if missing:
+            how = t("onb.try.no_model")
+        elif waiting:
+            how = t("onb.try.waiting")
         else:
-            if not self._state.permissions_ok:
-                self._t_status.setText(t("onb.perm.review_hint"))
-            elif self._trial_succeeded:
-                self._t_status.setText("✓ " + t("onb.try.success"))
-            else:
-                self._t_status.setText(t("onb.try.ready" if self._state.permissions_ok else "onb.perm.review_hint"))
-            self._t_wave.set_idle(True)
-        if self._step == 3:
+            how = t("onb.try.hold" if self._settings.get("press_mode") == "hold" else "onb.try.sub").format(key=key)
+            if s.hotkey == "cmd_r":
+                how += " " + t("onb.try.right_cmd")
+        self._t_sub.setText(how)
+        text, color = t("onb.try.tip"), theme.TEXT_MUTED
+        if r == st.REC_RECORDING:
+            text, color = t("status.listening"), theme.ACCENT_ORANGE_HOVER
+        elif r == st.REC_TRANSCRIBING:
+            text, color = t("status.transcribing"), theme.ACCENT_BLUE
+        elif not s.permissions_ok:
+            text, color = t("onb.perm.review_hint"), theme.WARNING
+        elif self._trial_succeeded:
+            text, color = "✓ " + t("onb.try.success"), theme.SUCCESS
+        self._t_status.setText(text)
+        self._t_status.setStyleSheet(f"color: {color}; font-size: 13px; background: transparent;")
+        if self._step == TRY:
             self._update_next()
 
     def _on_level(self, rms: float) -> None:
-        if self._step == 3 and self._state.recording == st.REC_RECORDING:
-            self._t_wave.push(min(1.0, rms * 9.0))
+        if self._step == TRY and self._state.recording == st.REC_RECORDING:
+            self._art.push_level(min(1.0, rms * 9.0))
 
     def accept_dictation(self, text: str) -> bool:
         """Show only a real recognition result as success, without OS paste races."""
-        if self._step != 3 or self._closing or not text.strip():
+        if self._step != TRY or self._closing or not text.strip():
             return False
         self._trial_succeeded = True
         self._t_edit.setPlainText(text)
-        self._t_status.setText("✓ " + t("onb.try.success"))
-        self._t_status.setStyleSheet(f"color: {theme.SUCCESS}; font-size: 13px; font-weight: 600; background: transparent;")
-        self._update_next()
+        self._refresh_try_status()
         return True
 
+    # ── done ──
+    def _refresh_done(self) -> None:
+        s = self._state
+        if s.model_status == st.MODEL_READY and s.permissions_ok:
+            kind = "ready"
+        elif s.model_status == st.MODEL_READY:
+            kind = "permissions"
+        elif self._dl_phase in ("downloading", "cancelling") or s.model_status == st.MODEL_LOADING:
+            kind = "waiting"
+        else:
+            kind = "no_model"
+        self._k_title.setText(t("onb.done.title" if kind == "ready" else "onb.done.almost"))
+        self._k_sub.setText(t(f"onb.done.{kind}").format(key=display_combo(s.hotkey)))
+
     def retranslate(self) -> None:
-        self._w_title.setText(t("onb.welcome.title"))
-        self._w_sub.setText(t("onb.welcome.sub"))
+        if self._closing:
+            return
+        self._langs[i18n.LANG].setChecked(True)
+        self._l_title.setText(t("onb.lang.title"))
+        self._l_sub.setText(t("onb.lang.sub"))
+        self._m_title.setText(t("onb.model.title"))
+        self._m_sub.setText(t("onb.model.sub"))
+        self._m_for.setText(t("onb.model.for"))
+        self._m_other.setText(t("onb.model.other"))
+        self._refresh_recommendation()
         self._p_title.setText(t("onb.perm.title"))
         self._p_sub.setText(t("onb.perm.sub"))
         self._perm_hint.setText(t("onb.perm.hint"))
         self._mic_row.retranslate(t("onb.perm.mic.title"), t("onb.perm.mic.why"))
         self._acc_row.retranslate(t("onb.perm.acc.title"), t("onb.perm.acc.why"))
-        self._m_title.setText(t("onb.model.title"))
-        self._refresh_recommendation()
+        self._f_title.setText(t("onb.tour.title"))
+        for item in self._tour:
+            item.retranslate()
         self._t_title.setText(t("onb.try.title"))
-        for feature, key in zip(self._feats, ("private", "fast", "anywhere")):
-            feature._a.setText(t(f"onb.feat.{key}.title"))
-            feature._b.setText(t(f"onb.feat.{key}.sub"))
-        self._m_cancel.setText(t("models.cancel"))
-        self._p_cancel.setText(t("models.cancel"))
-        self._m_other.setText(t("onb.model.other"))
         self._t_edit.setPlaceholderText(t("onb.try.placeholder"))
-        self._t_tip.setText(t("onb.try.tip"))
-        self._k_title.setText(t("onb.tips.title"))
-        self._k_sub.setText(t("onb.tips.sub"))
-        self._k_more.setText(t("onb.tips.more"))
-        for tip, key in zip(self._tips, self._TIPS):
-            tip._a.setText(t(f"onb.tips.{key}.title"))
-            tip._b.setText(t(f"onb.tips.{key}.sub"))
         self._back.setText(t("onb.back"))
         self._skip.setText(t("onb.skip"))
-        self._go(self._step, animate=False)
+        self._show_step()

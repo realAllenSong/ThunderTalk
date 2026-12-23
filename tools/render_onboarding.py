@@ -12,7 +12,8 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from thundertalk.core import i18n, platform_utils
@@ -39,18 +40,23 @@ def main():
     speak_tab.AUTO_PRELOAD = False
     if not hasattr(MainWindow, "accept_onboarding_dictation"):
         MainWindow._setup_macos_titlebar = lambda self: None
+    if sys.platform == "darwin" and QGuiApplication.platformName() != "offscreen":
+        # Real Mac fonts and sizes, without a window, a Dock icon or taking focus.
+        from AppKit import NSApplication
+        NSApplication.sharedApplication().setActivationPolicy_(2)
     app = QApplication([])
     theme.force_light(app)
     began = time.perf_counter()
     timings = []
     for language in ("en", "zh"):
-        i18n.LANG = language
-        for width, height in ((1120, 780), (1200, 800)):
+        i18n.set_language(language)
+        for width, height in ((1120, 780), (900, 620)):
             settings, state = Settings(), AppState()
             history = HistoryStore()
             history.clear()
             window = MainWindow(settings, history, state)
             window.resize(width, height)
+            window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             window.show()
             window.show_onboarding()
             app.processEvents()
@@ -58,22 +64,33 @@ def main():
             app.processEvents()
             timings.append(time.perf_counter() - began)
             overlay = window._onboarding
-            for step, name in enumerate(("welcome", "permissions", "model", "try")):
-                if step == 3:
-                    state.set_model_ready(overlay._rec.id)
-                    platform_utils.check_microphone = lambda: "authorized"
-                    platform_utils.check_accessibility = lambda: True
-                    state.refresh_permissions()
-                overlay._go(step, animate=False)
+            shots = [("language", 0, None), ("model", 1, None), ("permissions", 2, None)]
+            shots += [(f"tour{i + 1}", 3, i) for i in range(4)] + [("try-waiting", 4, None), ("done-waiting", 5, None)]
+            def shoot(name):
                 app.processEvents()
                 window.grab().save(str(args.output / f"{language}-{width}x{height}-{name}.png"))
                 text = [label.text() for label in overlay.findChildren(QLabel) + overlay.findChildren(QPushButton)
                         if label.isVisible() and label.text()]
                 (args.output / f"{language}-{width}x{height}-{name}.txt").write_text("\n".join(text))
-            if hasattr(overlay, "accept_dictation"):
-                overlay.accept_dictation("Hello, ThunderTalk. 你好，语音输入。")
-                app.processEvents()
-                window.grab().save(str(args.output / f"{language}-{width}x{height}-success.png"))
+            for name, step, feature in shots:
+                if step == 2 and overlay._dl_phase == "idle":
+                    overlay._dl_phase = "downloading"        # drawn, not downloaded
+                overlay._go(step, animate=False)
+                overlay._on_dl_progress(overlay._rec.id, 34, "412 / 1212 MB")
+                if feature is not None:
+                    overlay._show_feature(feature)
+                shoot(name)
+            overlay._dl_phase = "idle"
+            state.set_model_ready(overlay._rec.id)
+            platform_utils.check_microphone = lambda: "authorized"
+            platform_utils.check_accessibility = lambda: True
+            state.refresh_permissions()
+            for name, step in (("granted", 2), ("try", 4), ("done", 5)):
+                overlay._go(step, animate=False)
+                shoot(name)
+            overlay._go(4, animate=False)
+            overlay.accept_dictation("你好，这是我说的第一句话。" if language == "zh" else "Hello, this is my first sentence.")
+            shoot("success")
             history.add("Hello, ThunderTalk. 你好，语音输入。", 3.6, 637, overlay._rec.id)
             window.home_page.refresh()
             overlay._finish(True)
