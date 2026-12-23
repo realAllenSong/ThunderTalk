@@ -4,10 +4,12 @@ mover/Mover.swift moves the app into Applications and opens it. Standard library
 frozen app runs hand_over() before it loads anything else."""
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -42,6 +44,41 @@ def hand_over(app: Optional[Path] = None, argv: Optional[list] = None, become=os
             become(str(mover), [str(mover)])
         except OSError as exc:
             print(f"[Move] {exc}")
+
+
+class BusyLock:
+    """Held while there is something to lose, so an installer waits instead of quitting the app
+    in the middle of it (isLocked in mover/Mover.swift). The system drops it with the process."""
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self.path = path or Path.home() / "Library/Caches/thundertalk/busy.lock"
+        self._fd: Optional[int] = None
+
+    def set(self, busy: bool) -> None:
+        if busy == (self._fd is not None):
+            return
+        if not busy:
+            os.close(self._fd)
+            self._fd = None
+            return
+        fd = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0), 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self._fd = fd
+        except OSError:                       # another copy holds it (or no disk): it says busy already
+            if fd is not None:
+                os.close(fd)
+
+
+def being_replaced(app: Path) -> bool:
+    """Our installer window has its copy ready beside this app and asked it to quit."""
+    try:
+        return any(time.time() - p.stat().st_mtime < 900 or time.time() - p.stat().st_ctime < 900
+                   for p in app.parent.glob(".ThunderTalk-moving-*.app"))
+    except OSError:
+        return False
 
 
 def put_away_images(volumes: Path = Path("/Volumes"), eject=None, read_only=None) -> list[Path]:

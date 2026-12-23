@@ -6,9 +6,11 @@
 // puts the disk image away. Nothing is downloaded. A copy macOS runs from a hidden place (opened
 // in Downloads, say) gets the same window, but asks first: drag the icon across, or click.
 //
-// Built into the app by build_macos.py add_mover(). Checks: --into <folder> [--headless], --render, --film.
+// Built into the app by build_macos.py add_mover(). Checks: --into <folder> [--headless]
+// [--old <pid> --lock <file>] (a stand-in for the open ThunderTalk), --render, --film.
 
 import AppKit
+import CoreAudio
 import Security
 import SwiftUI
 
@@ -29,9 +31,9 @@ let words: [String: [String]] = [
     "checking": ["Checking the copy", "正在核对"],
     "done": ["Installed", "装好了"],
     "opening": ["Opening ThunderTalk…", "正在打开 ThunderTalk…"],
-    "almost": ["Almost there", "还差一步"],
-    "running": ["ThunderTalk is open. Quit it to finish installing.", "ThunderTalk 正在运行，退出后才能完成安装。"],
-    "quitinstall": ["Quit it and install", "退出并安装"],
+    "almost": ["Ready when you are", "等你忙完就好"],
+    "busy": ["ThunderTalk is recording or working. The new version goes in by itself when it is done.", "ThunderTalk 正在录音或处理任务，结束后会自动换上新版。"],
+    "dontwait": ["Don't wait", "不等了，现在就装"],
     "notyet": ["Not installed yet", "还没有装好"],
     "retry": ["Try again", "重试"],
     "quit": ["Quit", "退出"],
@@ -45,7 +47,36 @@ let words: [String: [String]] = [
 func say(_ key: String, _ zh: Bool) -> String { (words[key] ?? [key, key])[zh ? 1 : 0] }
 
 enum Trouble: String, Error { case space, trust, running, copy }
-enum Phase: Equatable { case welcome, copying, checking, askQuit, done, failed(String) }
+enum Phase: Equatable { case welcome, copying, checking, waiting, done, failed(String) }
+
+// MARK: - Is the open ThunderTalk in the middle of something?
+
+/// macOS says whether a process is taking sound in; this works for every version of ThunderTalk.
+func isRecording(_ pid: pid_t) -> Bool {
+    func at(_ s: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: s, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    }
+    var pid = pid, process = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
+    var find = at(kAudioHardwarePropertyTranslatePIDToProcessObject), input = at(kAudioProcessPropertyIsRunningInput)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &find, UInt32(MemoryLayout<pid_t>.size), &pid, &size, &process) == noErr,
+          process != 0 else { return false }
+    var on = UInt32(0)
+    size = 4
+    return AudioObjectGetPropertyData(process, &input, 0, nil, &size, &on) == noErr && on != 0
+}
+
+/// 1.29 and later hold a lock on this file while they dictate, transcribe or make sound
+/// (BusyLock in thundertalk/core/relocate.py). The lock goes with the process, so it is never stale.
+nonisolated(unsafe) var busyLock = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/thundertalk/busy.lock").path
+func isLocked(_ path: String) -> Bool {
+    let f = open(path, O_RDONLY)
+    guard f >= 0 else { return false }
+    defer { close(f) }
+    if flock(f, LOCK_SH | LOCK_NB) == 0 { flock(f, LOCK_UN); return false }
+    return errno == EWOULDBLOCK
+}
+
+func working(_ apps: [NSRunningApplication]) -> Bool { apps.contains { isRecording($0.processIdentifier) } || isLocked(busyLock) }
 
 // MARK: - Files
 
@@ -139,8 +170,13 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
     }
 
     var target: URL { folder.appendingPathComponent("ThunderTalk.app") }
+    /// "Don't wait": the user would rather have the new version than the recording or job.
+    var dontWait = false
+    var old: NSRunningApplication?                    // checks only
     var running: [NSRunningApplication] {
-        quiet ? [] : NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { $0.processIdentifier != getpid() }
+        if let old { return old.isTerminated ? [] : [old] }
+        return quiet ? [] : NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
+            $0.processIdentifier != getpid() && $0.activationPolicy != .prohibited }          // not an agent's hidden --mcp or --cli
     }
 
     func start() async {
@@ -150,17 +186,20 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
             if let open = running.first { open.activate(); return leave() }
             return await open()
         }
-        if !running.isEmpty { phase = .askQuit; return }
         await place()
     }
 
-    /// The user's own click: ThunderTalk quits the way it does from its menu.
-    func quitAndPlace() async {
-        phase = .copying
+    /// The double-click was the yes: an open ThunderTalk quits the way it does from its menu, with
+    /// nothing to click. Only a dictation or a job is waited for.
+    private func quitOld() async throws {
+        while !dontWait, !running.isEmpty, working(running) {
+            if phase != .waiting { phase = .waiting; if quiet { print("waiting") } }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        phase = .checking
         running.forEach { $0.terminate() }
-        for _ in 0..<60 where !running.isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
-        if !running.isEmpty { phase = .failed("e.running"); return }
-        await place()
+        for _ in 0..<150 where !running.isEmpty { try? await Task.sleep(nanoseconds: 200_000_000) }
+        if !running.isEmpty { throw Trouble.running }
     }
 
     private func place() async {
@@ -193,6 +232,7 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
                     return isOurs(staged)
                 }.value
                 guard good else { throw Trouble.trust }
+                try await quitOld()                       // last, so the old one is away for a moment only
                 do {
                     if FileManager.default.fileExists(atPath: target.path) {
                         _ = try FileManager.default.replaceItemAt(target, withItemAt: staged)       // the old one stays if this fails
@@ -424,7 +464,7 @@ struct Pane: View {
         let (title, line): (String, String) = {
             switch it.phase {
             case .done: return (w("done"), w("opening"))
-            case .askQuit: return (w("almost"), w("sub"))
+            case .waiting: return (w("almost"), w("sub"))
             case .failed: return (w("notyet"), w("sub"))
             default: return dropped || it.fromImage ? (w("installing"), w("sub")) : (w("title"), w("drag"))
             }
@@ -534,9 +574,9 @@ struct Pane: View {
                 }
             case .copying, .checking:
                 Text(w(it.phase == .copying ? "copying" : "checking")).font(.system(size: 13)).foregroundColor(.muted).transition(.opacity)
-            case .askQuit:
-                note(w("running"), .ink) {
-                    Button(w("quitinstall")) { Task { await it.quitAndPlace() } }.buttonStyle(InkButton()).keyboardShortcut(.defaultAction)
+            case .waiting:
+                note(w("busy"), .ink) {
+                    Button(w("dontwait")) { it.dontWait = true }.buttonStyle(InkButton(quiet: true))
                 }
             case .failed(let key):
                 note(w(key), .bad) {
@@ -609,6 +649,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 Task {
                     let it = Mover(app: here, folder: into ?? FileManager.default.temporaryDirectory)
                     print("image:", it.image ?? "none")
+                    if let lock = value("--lock") { busyLock = lock }
+                    if let pid = value("--old").flatMap({ pid_t($0) }) { it.old = NSRunningApplication(processIdentifier: pid) }
                     await it.start()
                     print(it.phase == .done ? "installed \(version(it.target)) \(it.done)/\(it.total)" : "\(it.phase)")
                     exit(it.phase == .done ? 0 : 1)
@@ -642,9 +684,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 @MainActor func render(_ folder: String, _ app: URL) async {
     for zh in [true, false] {
-        for (name, phase) in [("1-welcome", Phase.welcome), ("2-copying", .copying), ("3-running", .askQuit), ("4-failed", .failed("e.copy")), ("5-done", .done)] {
+        for (name, phase) in [("1-welcome", Phase.welcome), ("2-copying", .copying), ("3-waiting", .waiting), ("4-failed", .failed("e.copy")), ("5-done", .done)] {
             let it = Mover(app: app, folder: URL(fileURLWithPath: folder), zh: zh)
-            it.phase = phase; it.total = 690; it.done = phase == .askQuit ? 0 : 300; it.fromImage = false
+            it.phase = phase; it.total = 690; it.done = 300; it.fromImage = false
             let view = NSHostingView(rootView: Pane(it: it, shown: true))
             view.frame = NSRect(origin: .zero, size: paneSize)
             let w = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)

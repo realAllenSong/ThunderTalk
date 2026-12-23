@@ -18,6 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from thundertalk.core import app_activity
 from thundertalk.core import updater
+from thundertalk.core.relocate import being_replaced
 
 IDLE, CHECKING, DOWNLOADING, READY, INSTALLING = "idle", "checking", "downloading", "ready", "installing"
 
@@ -108,7 +109,7 @@ class AutoUpdater(QObject):
         if self.state != READY or self._installed or self._new_app is None or not self._new_app.is_dir():
             return
         app = self._app_path()
-        if app is None:
+        if app is None or being_replaced(app):   # an installer the user opened is putting its copy there
             return
         try:
             self._install(self._new_app, app, relaunch=False)

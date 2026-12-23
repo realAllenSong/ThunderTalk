@@ -151,3 +151,56 @@ def test_an_incomplete_disk_image_stops_the_build(tmp_path):
         build_macos._check_dmg(str(app), image("empty", lambda d: None))
     with pytest.raises(subprocess.CalledProcessError):
         build_macos._check_dmg(str(app), image("other", lambda d: bundle(d, "y")))
+
+
+# ── the double-click is the yes: an open ThunderTalk is replaced without another click ──
+def test_the_installer_has_no_question_about_quitting():
+    assert "quitinstall" not in SRC and "askQuit" not in SRC
+    copied, asked = SRC.index("copy(app, staged)"), SRC.index("try await quitOld()")
+    assert copied < SRC.index("throw Trouble.trust", copied) < asked < SRC.index("replaceItemAt")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
+def test_a_copy_that_fails_its_check_leaves_the_open_app_alone(tool, tmp_path):
+    new, apps = bundle(tmp_path / "vol", "new"), tmp_path / "apps"
+    apps.mkdir()
+    old = subprocess.Popen(["/bin/sleep", "60"])
+    try:
+        r = subprocess.run([str(tool), "--app", str(new), "--into", str(apps), "--headless", "--old", str(old.pid)],
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == 1 and "e.trust" in r.stdout and old.poll() is None
+    finally:
+        old.kill()
+
+
+def test_busy_lock_is_seen_by_others_and_goes_with_its_owner(tmp_path):
+    path = tmp_path / "c/busy.lock"
+    probe = ("import fcntl,os,sys\nf=os.open(sys.argv[1],os.O_RDONLY)\n"
+             "try: fcntl.flock(f,fcntl.LOCK_SH|fcntl.LOCK_NB); print('free')\nexcept OSError: print('busy')")
+
+    def seen():
+        return subprocess.run([sys.executable, "-c", probe, str(path)], capture_output=True, text=True).stdout.strip()
+    lock = relocate.BusyLock(path)
+    lock.set(False)
+    assert not path.exists()
+    lock.set(True)
+    lock.set(True)
+    other = relocate.BusyLock(path)
+    other.set(True)                                   # a second copy of the app: no error, still one owner
+    assert seen() == "busy"
+    lock.set(False)
+    assert seen() == "free"
+    holder = subprocess.Popen([sys.executable, "-c", "import sys; from pathlib import Path; from thundertalk.core.relocate import BusyLock\n"
+                               "l=BusyLock(Path(sys.argv[1])); l.set(True); print('up', flush=True); sys.stdin.read()", str(path)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=ROOT)
+    assert holder.stdout.readline().strip() == "up" and seen() == "busy"
+    holder.kill()
+    holder.wait()
+    assert seen() == "free"
+
+
+def test_no_update_on_quit_while_an_installer_is_putting_its_copy_there(tmp_path):
+    app = bundle(tmp_path / "apps", "old")
+    assert not relocate.being_replaced(app)
+    (tmp_path / "apps/.ThunderTalk-moving-42.app").mkdir()
+    assert relocate.being_replaced(app)

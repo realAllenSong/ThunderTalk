@@ -1803,6 +1803,11 @@ def main() -> None:
                 or bool(getattr(pipe, "dictation_active", False))
                 or window.studio_page.busy())
     app_activity.register(dictation_or_studio)
+    # A newer copy double-clicked from its disk image quits this one by itself, but not mid-sentence.
+    from thundertalk.core.relocate import BusyLock
+    busy_lock, busy_poll = BusyLock(), QTimer(app)
+    busy_poll.timeout.connect(lambda: busy_lock.set(app_activity.busy()))
+    busy_poll.start(1000)
     auto_update = AutoUpdater(thundertalk.__version__, parent=app)
     window.bind_updater(auto_update)
     tray.bind_updater(auto_update)

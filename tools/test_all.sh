@@ -7,7 +7,7 @@ part() { ls tests/test_*.py | awk -v n="$1" 'NR % 4 == n' | xargs nice -n 19 "$P
 (part 0; part 2) & (part 1; part 3) & wait
 bad=0
 for n in 0 1 2 3; do
-  grep -E "^(FAILED|ERROR)" "$OUT/$n"; tail -1 "$OUT/$n"
+  grep -E "^(FAILED|ERROR)" "$OUT/$n"; tail -1 "$OUT/$n" | tee -a "${TEST_TOTALS:-/dev/null}"
   [ "$(cat "$OUT/$n.rc")" = 0 ] || bad=1
 done
 exit $bad
