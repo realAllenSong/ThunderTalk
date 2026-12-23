@@ -266,11 +266,6 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Start ThunderTalk when you log in.",
         "zh": "登录时自动启动 ThunderTalk。",
     },
-    "settings.silent_launch": {"en": "Silent launch", "zh": "静默启动"},
-    "settings.silent_launch_desc": {
-        "en": "Start without showing the main window.",
-        "zh": "启动时不显示主窗口。",
-    },
     "settings.show_in_dock": {"en": "Show in Dock", "zh": "在程序坞显示"},
     "settings.show_in_dock_desc": {
         "en": "Display icon in the macOS Dock (restart required).",
@@ -497,11 +492,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "zh": "登录系统时自动启动 ThunderTalk。",
     },
     "settings.startup.silent.label": {
-        "en": "Start Minimized", "zh": "静默启动",
+        "en": "Silent launch", "zh": "静默启动",
     },
     "settings.startup.silent.desc": {
-        "en": "Open to system tray without showing the main window.",
-        "zh": "启动到状态栏，不打开主窗口。",
+        "en": "At login it stays in the menu bar, no window. Opening it yourself always shows the window.",
+        "zh": "开机自动启动时只待在状态栏，不弹窗口；你自己打开时照常显示。",
     },
     "settings.logs.enable.label": {
         "en": "Enable Logging", "zh": "启用日志",

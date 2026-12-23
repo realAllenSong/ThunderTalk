@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "language": "en",
     "launch_at_startup": False,
     "silent_launch": True,
+    "last_start_at": 0,       # tells the first start after a login from later ones (core/launch.py)
     "transcription_language": "auto",
     "save_to_clipboard": True,
     "hotwords": [],

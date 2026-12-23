@@ -1754,8 +1754,28 @@ def main() -> None:
     tray.quit_action.triggered.connect(app.quit)
     tray.show()
 
-    window.show()
-    window.raise_()
+    # Opened by the Mac at login with Silent launch on: the menu bar only, no window to close.
+    from thundertalk import __version__ as _version
+    from thundertalk.core import launch
+    _autostart, _last_start = settings.get("launch_at_startup"), float(settings.get("last_start_at") or 0)
+    settings.set("last_start_at", launch.now())
+
+    def _first_show(marked: bool) -> None:
+        login = launch.by_login(marked, launch.now(), launch.login_time(), _last_start, _autostart)
+        quiet = launch.stays_quiet(settings, login, _version)
+        print(f"[Launch] login item: {marked}, at login: {login}, window: {not quiet}")
+        if quiet:
+            from thundertalk.core.platform_utils import set_accessory_app
+            set_accessory_app()                      # no Dock icon either, as after closing the window
+            return
+        window.show()
+        window.raise_()
+
+    if launch.stays_quiet(settings, True, _version):
+        app._launched = launch.when_launched(_first_show)
+    else:
+        window.show()
+        window.raise_()
 
     # First run → guided setup. Anyone who already has a model (i.e. every
     # existing user) is marked done silently so upgrades don't nag.
