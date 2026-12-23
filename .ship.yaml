@@ -1,0 +1,17 @@
+# Release gate for this app: `rosetta ship check` before tagging, `rosetta ship verify` after.
+# The Rosetta skill ship-app explains each field.
+version_file: pyproject.toml
+open_source: true
+checks:            # every command must exit 0; the release needs N/N
+  - tools/test_all.sh
+  - .venv/bin/python tools/release_security.py --app dist/ThunderTalk.app
+artifact: dist/ThunderTalk-v*-macOS.zip   # built app/dmg/zip, audited by release-hardening's release_check.py
+updater: thundertalk/core/updater.py
+quiet_launch: ""   # env var or flag that launches the app without taking the screen (agents test with it)
+mirror_feed: https://dl.entropinia.com/app/latest.json
+brew_cask: realAllenSong/homebrew-tap/Casks/thundertalk.rb
+site_urls:
+  - https://thundertalk.entropinia.com/
+llms_txt: docs/llms.txt
+allow_paths: []    # globs of tracked files allowed to contain /Users/<you>/ paths
+waive: {}          # id: "why, who decided, date" — only with the user's decision
