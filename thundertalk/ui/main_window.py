@@ -370,7 +370,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_status(self) -> None:
         s = self._state
-        name = s.model_name
+        name = s.model_name if s.model_name.startswith("Apple") else s.model_name.split(" · ")[0]     # the build is on Models
         if s.recording == st.REC_RECORDING:
             self._status.apply(theme.ACCENT_ORANGE, True, t("status.listening"),
                                name, s.hotkey, True)

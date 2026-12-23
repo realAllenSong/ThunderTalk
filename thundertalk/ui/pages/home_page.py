@@ -315,6 +315,7 @@ class _HistoryRow(QWidget):
         row.setContentsMargins(0, 14, 4, 15)
         row.setSpacing(18)
 
+        model = (entry.model or "").strip()
         meta = QVBoxLayout()
         meta.setSpacing(3)
         meta.setContentsMargins(0, 1, 0, 0)
@@ -333,6 +334,10 @@ class _HistoryRow(QWidget):
         meta_w.setFixedWidth(56)
         meta_w.setStyleSheet("background: transparent;")
         meta_w.setLayout(meta)
+        if model and model != "unknown":                      # which model wrote it: there when asked for
+            from thundertalk.core.models import find
+            info = find(model)
+            meta_w.setToolTip(info.name if info is not None else model)
         row.addWidget(meta_w, alignment=Qt.AlignmentFlag.AlignTop)
 
         body = QVBoxLayout()
@@ -356,7 +361,6 @@ class _HistoryRow(QWidget):
         self._more.clicked.connect(self._toggle)
         body.addWidget(self._more, alignment=Qt.AlignmentFlag.AlignLeft)
 
-        model = (entry.model or "").strip()
         source = getattr(entry, "recognition_source", "final")
         if source in ("preview", "failed", "partial", "cancelled", "interrupted"):
             key = {"preview": "home.preview_recovered", "failed": "home.recognition_failed",
@@ -366,24 +370,6 @@ class _HistoryRow(QWidget):
             notice.setWordWrap(True)
             notice.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; background: transparent;")
             body.addWidget(notice)
-        from pathlib import Path
-        if getattr(entry, "recording_path", "") and Path(entry.recording_path).is_file():
-            # (only the latest takes are kept on disk; older entries keep just their text)
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
-            recording_button = QPushButton(t("home.open_recording"))
-            recording_button.setFlat(True)
-            recording_button.setCursor(Qt.CursorShape.PointingHandCursor)
-            recording_button.setToolTip(entry.recording_path)
-            recording_button.clicked.connect(lambda: QDesktopServices.openUrl(
-                QUrl.fromLocalFile(str(Path(entry.recording_path).parent))))
-            body.addWidget(recording_button, alignment=Qt.AlignmentFlag.AlignLeft)
-        if model and model != "unknown":
-            m_lbl = QLabel(model)
-            m_lbl.setFont(theme.font_mono(11))
-            m_lbl.setStyleSheet(f"color: {theme.TEXT_SUBTLE}; background: transparent;")
-            body.addWidget(m_lbl)
-
         if entry.translation:
             tr_row = QHBoxLayout()
             tr_row.setContentsMargins(0, 4, 0, 0)
@@ -401,10 +387,20 @@ class _HistoryRow(QWidget):
             tr_copy.clicked.connect(lambda: self.copy_requested.emit(entry.translation))
             tr_row.addWidget(tr_copy, alignment=Qt.AlignmentFlag.AlignTop)
             body.addLayout(tr_row)
+        body.addStretch()
         row.addLayout(body, stretch=1)
 
         actions = QHBoxLayout()
         actions.setSpacing(0)
+        from pathlib import Path
+        if getattr(entry, "recording_path", "") and Path(entry.recording_path).is_file():
+            # (only the latest takes are kept on disk; older entries keep just their text)
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            folder = IconButton("folder", 30, t("home.open_recording"))
+            folder.clicked.connect(lambda: QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(Path(entry.recording_path).parent))))
+            actions.addWidget(folder)
         self._copy_btn = IconButton("copy", 30, t("home.copy"))
         self._copy_btn.clicked.connect(lambda: self.copy_requested.emit(entry.text))
         actions.addWidget(self._copy_btn)

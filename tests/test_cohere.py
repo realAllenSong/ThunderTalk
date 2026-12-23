@@ -260,7 +260,8 @@ def test_models_page_card_offers_no_hotwords_and_no_badge(qapp, isolated_home, c
         texts = [w.text() for w in row.findChildren(QLabel)]
         assert t("models.feature.hotwords") not in texts
         assert t("models.best_for_you") not in texts and row._status_badge is None
-        assert row._blurb.text() == t(f"model.blurb.{COHERE}")
+        assert row._blurb.text() == t(f"model.blurb.{COHERE}.short")
+        assert row._blurb.toolTip() == t(f"model.blurb.{COHERE}")      # the whole text is on hover
         assert not row._del_btn.isHidden()                     # downloaded and not in use: Delete is offered
     finally:
         page.wait_background()

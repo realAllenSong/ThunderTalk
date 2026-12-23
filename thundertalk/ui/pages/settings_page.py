@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from thundertalk.core.i18n import bus as i18n_bus, set_language, t
 from thundertalk.ui import theme
 from thundertalk.ui.keys import split_combo
-from thundertalk.ui.widgets import FormCard, IconButton, KeyCaps, PageHeader, SectionLabel, column_scroll
+from thundertalk.ui.widgets import FormCard, IconButton, KeyCaps, PageHeader, SegmentedControl, column_scroll
 
 if TYPE_CHECKING:
     from thundertalk.core.settings import Settings
@@ -295,7 +295,6 @@ class SettingsPage(QWidget):
         self._settings = settings
         self.dictating = lambda: False       # main_window sets it: a sample waits for a dictation
         self._cards: list[FormCard] = []
-        self._section_labels: list[SectionLabel] = []
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -304,12 +303,21 @@ class SettingsPage(QWidget):
 
         self._header = PageHeader(t("settings.title"), t("settings.subtitle"))
         self._col.addWidget(self._header)
-        self._col.addSpacing(6)
+        self._tabs = SegmentedControl(self._tab_labels(), "dictation")
+        self._tabs.changed.connect(self.show_tab)
+        self._col.addWidget(self._tabs, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._scroll = scroll
+        self._tab_cards: dict[str, list] = {k: [] for k in self._tab_keys}
 
+        self._tab = "dictation"
         self._build_hotkey()
-        self._build_audio()
         self._build_transcription()
+        self._tab = "voice"
+        self._build_voice()
+        self._build_audio()
+        self._tab = "general"
         self._build_general()
+        self.show_tab("dictation")
         self._col.addStretch()
 
         i18n_bus.language_changed.connect(self.retranslate)
@@ -319,16 +327,23 @@ class SettingsPage(QWidget):
         from thundertalk.core.device_watcher import get_watcher
         get_watcher().devices_changed.connect(self._apply_device_names)
 
-    # ── helpers ──
-    def _section(self, icon: str, key: str) -> None:
-        self._col.addSpacing(8)
-        lbl = SectionLabel(icon, key)
-        self._section_labels.append(lbl)
-        self._col.addWidget(lbl)
+    # ── tabs ──
+    _tab_keys = ("dictation", "voice", "general")
+
+    def _tab_labels(self) -> list[tuple[str, str]]:
+        return [(k, t(f"settings.tab.{k}")) for k in self._tab_keys]
+
+    def show_tab(self, key: str) -> None:
+        self._tabs.set_current(key)
+        for k, cards in self._tab_cards.items():
+            for c in cards:
+                c.setVisible(k == key)
+        self._scroll.verticalScrollBar().setValue(0)
 
     def _card(self, title_key: str | None = None, badge: QWidget | None = None) -> FormCard:
         card = FormCard(title_key, badge)
         self._cards.append(card)
+        self._tab_cards[self._tab].append(card)
         self._col.addWidget(card)
         return card
 
@@ -342,7 +357,6 @@ class SettingsPage(QWidget):
 
     # ── Hotkey ──
     def _build_hotkey(self) -> None:
-        self._section("keyboard", "settings.tab_hotkey")
         card = self._card("settings.section.activation_hotkey")
         self._hotkey_capture = HotkeyCapture(self._settings.hotkey)
         self._hotkey_capture.key_captured.connect(self._on_hotkey_changed)
@@ -422,10 +436,41 @@ class SettingsPage(QWidget):
         for w in getattr(self, "_hold_delay_row", []):
             w.setVisible(visible)
 
+    # ── Only my voice ──
+    def _build_voice(self) -> None:
+        card2 = self._card(None)
+        # Only my voice: other people's speech is silenced before recognition
+        self._voice_toggle = theme.ToggleSwitch(self._settings.get("my_voice_only") is True)
+        self._voice_toggle.toggled_signal.connect(self._on_my_voice)
+        card2.add_row("settings.my_voice.label", "settings.my_voice.desc", self._voice_toggle)
+        vbox = QVBoxLayout()                 # the line first, what you can do about it below
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(8)
+        vrow = QHBoxLayout()
+        vrow.setContentsMargins(0, 0, 0, 0)
+        vrow.setSpacing(8)
+        self._voice_state = QLabel("")
+        self._voice_state.setWordWrap(True)
+        self._voice_state.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
+        vbox.addWidget(self._voice_state)
+        vbox.addLayout(vrow)
+        self._voice_rebuild = theme.make_button(t("settings.my_voice.rebuild"), "ghost", height=28, font_px=12)
+        self._voice_rebuild.clicked.connect(lambda: self._build_voiceprint(force=True))
+        self._voice_delete = theme.make_button(t("settings.my_voice.delete"), "ghost", height=28, font_px=12)
+        self._voice_delete.clicked.connect(self._delete_voiceprint)
+        self._voice_record = theme.make_button(t("settings.my_voice.record"), "secondary", height=28, font_px=12)
+        self._voice_record.clicked.connect(self._record_voice)
+        vrow.addWidget(self._voice_record)
+        vrow.addWidget(self._voice_rebuild)
+        vrow.addWidget(self._voice_delete)
+        vrow.addStretch(1)
+        card2.add_layout(vbox)
+        self._voice_status.connect(self._show_voice_state)
+        self._show_voice_state("")
+
     # ── Audio ──
     def _build_audio(self) -> None:
-        self._section("mic", "settings.tab_audio")
-        card = self._card("settings.section.input_device")
+        card = self._card("settings.mic.label")
 
         mic_ctl = QWidget()
         mic_ctl.setStyleSheet("background: transparent;")
@@ -440,12 +485,16 @@ class SettingsPage(QWidget):
         rescan = IconButton("refresh", 34, t("settings.mic.rescan"))
         rescan.clicked.connect(lambda: self._refresh_mic_list(force_rescan=True))
         h.addWidget(rescan)
-        card.add_row("settings.mic.label", "settings.mic.desc", mic_ctl)
+        card.add_row("settings.mic.from", "settings.mic.desc", mic_ctl)
 
-        card2 = self._card("settings.section.recording")
         self._mute_toggle = theme.ToggleSwitch(self._settings.get("mute_speakers"))
         self._mute_toggle.toggled_signal.connect(lambda v: self._settings.set("mute_speakers", v))
-        card2.add_row("settings.mute.label", "settings.mute.desc", self._mute_toggle)
+        card.add_row("settings.mute.label", "settings.mute.desc", self._mute_toggle, sep=True)
+        self._recordings_toggle = theme.ToggleSwitch(self._settings.get("keep_recent_recordings"))
+        self._recordings_toggle.toggled_signal.connect(
+            lambda v: self._settings.set("keep_recent_recordings", v))
+        card.add_row("settings.keep_recent_recordings.label",
+                     "settings.keep_recent_recordings.desc", self._recordings_toggle, sep=True)
 
     def _refresh_mic_list(self, *, force_rescan: bool = False) -> None:
         """Rebuild the mic dropdown from AudioRecorder's executor-backed
@@ -498,9 +547,7 @@ class SettingsPage(QWidget):
 
     # ── Transcription ──
     def _build_transcription(self) -> None:
-        self._section("waveform", "settings.tab_transcription")
-
-        card = self._card("settings.section.language")
+        card = self._card("settings.section.words")
         self._lang_combo = self._combo(190)
         self._lang_codes = ["auto", "en", "zh", "ja", "ko", "es", "fr", "de", "ar", "hi", "it", "pt", "ru", "nl", "tr"]
         for code in self._lang_codes:
@@ -511,46 +558,16 @@ class SettingsPage(QWidget):
         self._lang_combo.currentIndexChanged.connect(self._on_lang_changed)
         card.add_row("settings.recog.label", "settings.recog.desc", self._lang_combo)
 
-        card2 = self._card("settings.section.output")
+        card2 = self._card("settings.section.bar")
         ct = theme.ToggleSwitch(self._settings.get("save_to_clipboard"))
         ct.toggled_signal.connect(lambda v: self._settings.set("save_to_clipboard", v))
-        card2.add_row("settings.clipboard.label", "settings.clipboard.desc", ct)
+        clipboard = ct
         self._live_toggle = theme.ToggleSwitch(self._settings.get("live_preview"))
         self._live_toggle.toggled_signal.connect(lambda v: self._settings.set("live_preview", v))
-        card2.add_row("settings.live_preview.label", "settings.live_preview.desc",
-                      self._live_toggle, sep=True)
+        card2.add_row("settings.live_preview.label", "settings.live_preview.desc", self._live_toggle)
         self._fast_toggle = theme.ToggleSwitch(self._settings.get("fast_finish") is True)
         self._fast_toggle.toggled_signal.connect(lambda v: self._settings.set("fast_finish", bool(v)))
-        card2.add_row("settings.fast_finish.label", "settings.fast_finish.desc", self._fast_toggle, sep=True)
-
-        # Only my voice: other people's speech is silenced before recognition
-        self._voice_toggle = theme.ToggleSwitch(self._settings.get("my_voice_only") is True)
-        self._voice_toggle.toggled_signal.connect(self._on_my_voice)
-        card2.add_row("settings.my_voice.label", "settings.my_voice.desc", self._voice_toggle, sep=True)
-        vbox = QVBoxLayout()                 # the line first, what you can do about it below
-        vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.setSpacing(8)
-        vrow = QHBoxLayout()
-        vrow.setContentsMargins(0, 0, 0, 0)
-        vrow.setSpacing(8)
-        self._voice_state = QLabel("")
-        self._voice_state.setWordWrap(True)
-        self._voice_state.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
-        vbox.addWidget(self._voice_state)
-        vbox.addLayout(vrow)
-        self._voice_rebuild = theme.make_button(t("settings.my_voice.rebuild"), "ghost", height=28, font_px=12)
-        self._voice_rebuild.clicked.connect(lambda: self._build_voiceprint(force=True))
-        self._voice_delete = theme.make_button(t("settings.my_voice.delete"), "ghost", height=28, font_px=12)
-        self._voice_delete.clicked.connect(self._delete_voiceprint)
-        self._voice_record = theme.make_button(t("settings.my_voice.record"), "secondary", height=28, font_px=12)
-        self._voice_record.clicked.connect(self._record_voice)
-        vrow.addWidget(self._voice_record)
-        vrow.addWidget(self._voice_rebuild)
-        vrow.addWidget(self._voice_delete)
-        vrow.addStretch(1)
-        card2.add_layout(vbox)
-        self._voice_status.connect(self._show_voice_state)
-        self._show_voice_state("")
+        card.add_row("settings.fast_finish.label", "settings.fast_finish.desc", self._fast_toggle, sep=True)
 
         # Where the dictation bar appears (#14)
         self._bar_combo = self._combo(150)
@@ -567,13 +584,8 @@ class SettingsPage(QWidget):
 
         self._tidy_toggle = theme.ToggleSwitch(self._settings.get("tidy_dictation") is not False)
         self._tidy_toggle.toggled_signal.connect(lambda v: self._settings.set("tidy_dictation", v))
-        card2.add_row("settings.tidy.label", "settings.tidy.desc", self._tidy_toggle, sep=True)
-
-        self._recordings_toggle = theme.ToggleSwitch(self._settings.get("keep_recent_recordings"))
-        self._recordings_toggle.toggled_signal.connect(
-            lambda v: self._settings.set("keep_recent_recordings", v))
-        card2.add_row("settings.keep_recent_recordings.label",
-                      "settings.keep_recent_recordings.desc", self._recordings_toggle, sep=True)
+        card.add_row("settings.tidy.label", "settings.tidy.desc", self._tidy_toggle, sep=True)
+        card.add_row("settings.clipboard.label", "settings.clipboard.desc", clipboard, sep=True)
 
     def _on_lang_changed(self, idx: int) -> None:
         code = self._lang_combo.itemData(idx)
@@ -583,9 +595,7 @@ class SettingsPage(QWidget):
 
     # ── General ──
     def _build_general(self) -> None:
-        self._section("sliders", "settings.tab_general")
-
-        card = self._card("settings.section.appearance")
+        card = self._card("settings.section.app")
         self._ui_lang_combo = self._combo(170)
         self._ui_lang_combo.addItem("English", "en")
         self._ui_lang_combo.addItem("中文", "zh")
@@ -594,7 +604,7 @@ class SettingsPage(QWidget):
         self._ui_lang_combo.currentIndexChanged.connect(self._on_ui_lang_changed)
         card.add_row("settings.language", "settings.language_desc", self._ui_lang_combo)
 
-        card2 = self._card("settings.section.startup")
+        card2 = card
         t1 = theme.ToggleSwitch(self._settings.get("launch_at_startup"))
 
         def _on_launch_toggled(v: bool) -> None:
@@ -605,12 +615,12 @@ class SettingsPage(QWidget):
                 print(f"[Settings] autostart.set_enabled({v}) failed: {err}")
 
         t1.toggled_signal.connect(_on_launch_toggled)
-        card2.add_row("settings.startup.launch.label", "settings.startup.launch.desc", t1)
+        card2.add_row("settings.startup.launch.label", "settings.startup.launch.desc", t1, sep=True)
         t2 = theme.ToggleSwitch(self._settings.get("silent_launch"))
         t2.toggled_signal.connect(lambda v: self._settings.set("silent_launch", v))
         card2.add_row("settings.startup.silent.label", "settings.startup.silent.desc", t2, sep=True)
 
-        perf = self._card("settings.section.performance")
+        perf = self._card("settings.section.upkeep")
         self._mem_combo = self._combo(230)
         self._mem_combo.addItem(t("settings.memory.high"), "high")
         self._mem_combo.addItem(t("settings.memory.low"), "low")
@@ -628,20 +638,20 @@ class SettingsPage(QWidget):
         self._mem_restart_hint.hide()
         perf.add_widget(self._mem_restart_hint)
 
-        logs = self._card("settings.section.logs")
+        logs = perf
         lt = theme.ToggleSwitch(self._settings.get("log_enabled"))
         lt.toggled_signal.connect(lambda v: self._settings.set("log_enabled", v))
-        logs.add_row("settings.logs.enable.label", "settings.logs.enable.desc", lt)
+        logs.add_row("settings.logs.enable.label", "settings.logs.enable.desc", lt, sep=True)
         self._open_btn = theme.make_button(t("settings.logs.open"), "secondary", 34, font_px=12)
         self._open_btn.setMinimumWidth(120)
         self._open_btn.clicked.connect(self._open_log_dir)
         logs.add_row("settings.logs.dir", "", self._open_btn, sep=True)
 
-        setup = self._card("onb.rerun")
-        self._setup_btn = theme.make_button(t("onb.rerun"), "secondary", 34, font_px=12)
-        self._setup_btn.setMinimumWidth(170)
+        setup = perf
+        self._setup_btn = theme.make_button(t("onb.rerun.go"), "secondary", 34, font_px=12)
+        self._setup_btn.setMinimumWidth(120)
         self._setup_btn.clicked.connect(self.run_setup_requested)
-        setup.add_row("onb.rerun", "onb.rerun.desc", self._setup_btn)
+        setup.add_row("onb.rerun", "onb.rerun.desc", self._setup_btn, sep=True)
 
     def _on_ui_lang_changed(self, idx: int) -> None:
         code = self._ui_lang_combo.itemData(idx)
@@ -745,8 +755,7 @@ class SettingsPage(QWidget):
         self._ui_lang_combo.blockSignals(False)
         self._header.set_title(t("settings.title"))
         self._header.set_subtitle(t("settings.subtitle"))
-        for lbl in self._section_labels:
-            lbl.retranslate()
+        self._tabs.set_options(self._tab_labels())
         for card in self._cards:
             card.retranslate()
         self._hotkey_capture.retranslate()
@@ -758,7 +767,7 @@ class SettingsPage(QWidget):
         self._mem_combo.setItemText(1, t("settings.memory.low"))
         self._mem_restart_hint.setText(t("settings.memory.restart_hint"))
         self._open_btn.setText(t("settings.logs.open"))
-        self._setup_btn.setText(t("onb.rerun"))
+        self._setup_btn.setText(t("onb.rerun.go"))
         self._mic_combo.setItemText(0, self._auto_label())
         self._voice_record.setText(t("settings.my_voice.record"))
         self._voice_rebuild.setText(t("settings.my_voice.rebuild"))

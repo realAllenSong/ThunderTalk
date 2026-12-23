@@ -709,7 +709,8 @@ class FormCard(theme.Card):
         left.addWidget(name)
         desc: Optional[QLabel] = None
         if key_desc:
-            desc = QLabel(self._t(key_desc))
+            desc = QLabel()
+            self._describe(name, desc, key_desc)
             desc.setWordWrap(True)
             desc.setMinimumWidth(0)
             desc.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
@@ -720,6 +721,14 @@ class FormCard(theme.Card):
         self._ly.addLayout(row)
         self._rows.append((name, desc, key_name, key_desc))
         return row
+
+    def _describe(self, name: QLabel, desc: QLabel, key: str) -> None:
+        """One short line; where there is more to say, all of it is on hover."""
+        full, short = self._t(key), self._t(key + ".short")
+        has_short = short != key + ".short"
+        desc.setText(short if has_short else full)
+        for w in (name, desc):
+            w.setToolTip(full if has_short else "")
 
     def add_widget(self, w: QWidget) -> None:
         self._ly.addWidget(w)
@@ -733,7 +742,7 @@ class FormCard(theme.Card):
         for name, desc, kn, kd in self._rows:
             name.setText(self._t(kn))
             if desc is not None and kd:
-                desc.setText(self._t(kd))
+                self._describe(name, desc, kd)
 
 
 class SectionLabel(QWidget):

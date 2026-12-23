@@ -46,7 +46,7 @@ from thundertalk.core.models import (
 )
 from thundertalk.ui import theme
 from thundertalk.ui.icons import paint_icon
-from thundertalk.ui.model_facts import facts_label, facts_text, language_tags
+from thundertalk.ui.model_facts import facts_label, facts_text, keep_chip, language_tags
 from thundertalk.ui.widgets import PageHeader, SegmentedControl, Spinner, StatusDot, ThinProgress, column_scroll
 
 _FAMILY_COLORS = {
@@ -101,8 +101,32 @@ def _fmt_bytes(n: int) -> str:
 
 
 def _facts(info: ModelInfo) -> str:
-    return facts_text(info.params, info.size_mb, info.runs_on_cpu, info.speed,
-                      cpu_gpu=info.backend == "seamless-torch", ane=info.built_in)
+    """Size, speed, weights; the build and the chip it was measured on are on hover."""
+    bits = []
+    if info.size_mb:
+        bits.append(f"{info.size_mb / 1000:.1f} GB" if info.size_mb >= 1000 else f"{info.size_mb} MB")
+    if info.speed != "unmeasured":
+        bits.append(keep_chip(t(f"models.speed.{info.speed}")).split(" · ")[0].split("\u00a0·")[0])      # the chip it was measured on is on hover
+    if info.params:
+        bits.append(t("models.params").format(n=info.params))
+    return " · ".join(bits)
+
+
+def _group(info: ModelInfo) -> str:
+    """The family a model is listed under: Parakeet v2 and v3 are one, Qwen3-ASR 0.6B and 1.7B too."""
+    return next((g for g in ("Qwen3-ASR", "Parakeet", "SenseVoice", "MOSS", "Fun-ASR", "Cohere", "Apple")
+                 if info.family.startswith(g)), info.family)
+
+
+def _facts_full(info: ModelInfo) -> str:
+    return _variant(info) + "\n" + facts_text(info.params, info.size_mb, info.runs_on_cpu, info.speed,
+                                             cpu_gpu=info.backend == "seamless-torch", ane=info.built_in)
+
+
+def _row_name(info: ModelInfo) -> str:
+    """The build is named only where two builds of the same model would look alike."""
+    twins = [m for m in BUILTIN_MODELS if m.name == info.name]
+    return f"{info.name} ({'CPU' if info.runs_on_cpu else 'GPU'})" if len(twins) > 1 else info.name
 
 
 def _variant(info: ModelInfo) -> str:
@@ -110,6 +134,12 @@ def _variant(info: ModelInfo) -> str:
 
 
 def _blurb(info: ModelInfo) -> str:
+    key = f"model.blurb.{info.id}.short"
+    text = t(key)
+    return _blurb_full(info) if text == key else text
+
+
+def _blurb_full(info: ModelInfo) -> str:
     key = f"model.blurb.{info.id}"
     text = t(key)
     text = info.notes if text == key else text
@@ -414,8 +444,9 @@ class VariantRow(QWidget):
         left.setContentsMargins(0, 0, 0, 0)
         name_row = QHBoxLayout()
         name_row.setSpacing(8)
-        vlabel = _NameLabel(f"{info.name} · {_variant(info)}")
+        vlabel = _NameLabel(_row_name(info))
         self._vlabel = vlabel
+        vlabel.setToolTip(_variant(info))
         vlabel.setFont(theme.font(14, bold=True))
         vlabel.setStyleSheet(
             f"color: {theme.TEXT_PRIMARY if compatible else theme.TEXT_MUTED}; background: transparent;")
@@ -428,22 +459,25 @@ class VariantRow(QWidget):
             name_row.addWidget(self._status_badge, alignment=Qt.AlignmentFlag.AlignTop)
         name_row.addStretch()
         left.addLayout(name_row)
+        self._blurb = QLabel(_blurb(info))
+        self._blurb.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 13px; background: transparent;")
+        self._blurb.setWordWrap(True)
+        self._blurb.setMinimumWidth(0)
+        self._blurb.setToolTip(_blurb_full(info))
+        left.addWidget(self._blurb)
         self._facts = facts_label(_facts(info))
+        self._facts.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
         left.addWidget(self._facts)
         tags = language_tags(info.languages, complete=info.languages_complete,
                              hotwords=info.hotword_support, speakers=info.speaker_labels,
                              clone=info.voice_cloning, timestamps=info.timestamps)
         if info.family.startswith("Qwen3-ASR"):
             tags.setToolTip(tags.toolTip() + "\n" + t("models.qwen_dialects"))
+        self._facts.setToolTip(_facts_full(info))
         self._tags = tags
         self._left = left
+        left.addSpacing(3)
         left.addWidget(tags)
-
-        self._blurb = QLabel(_blurb(info))
-        self._blurb.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
-        self._blurb.setWordWrap(True)
-        self._blurb.setMinimumWidth(0)
-        left.addWidget(self._blurb)
         row.addLayout(left, stretch=1)
 
         # Right: while downloading, one compact unit in the button's place:
@@ -539,17 +573,20 @@ class VariantRow(QWidget):
         info = self.info
         self._del_btn.setText(t("models.delete"))
         self._set_cancel_text()
-        self._vlabel.setText(f"{info.name} · {_variant(info)}")
+        self._vlabel.setText(_row_name(info))
+        self._vlabel.setToolTip(_variant(info))
         self._facts.setText(_facts(info))
         tags = language_tags(info.languages, complete=info.languages_complete,
                              hotwords=info.hotword_support, speakers=info.speaker_labels,
                              clone=info.voice_cloning, timestamps=info.timestamps)
         if info.family.startswith("Qwen3-ASR"):
             tags.setToolTip(tags.toolTip() + "\n" + t("models.qwen_dialects"))
+        self._facts.setToolTip(_facts_full(info))
         self._left.replaceWidget(self._tags, tags)
         self._tags.hide()
         self._tags.deleteLater()
         self._tags = tags
+        self._blurb.setToolTip(_blurb_full(info))
         self._blurb.setText(_blurb(info))
 
     # ── painting ──
@@ -746,20 +783,19 @@ class FamilyCard(theme.Card):
         layout.setContentsMargins(24, 22, 24, 12)
         layout.setSpacing(10)
 
-        first = variants[0]
+        self._title_key = f"models.group.{family}"            # our groups have a text, a family its own name
         top = QHBoxLayout()
         top.setSpacing(10)
-        name = QLabel(first.name)
+        name = self._name = QLabel(self._title())
         name.setFont(theme.font_serif(20))
         name.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
         top.addWidget(name)
         top.addStretch()
         layout.addLayout(top)
 
-        rec_id = get_recommended_id(family) if family == _BEST_FAMILY else None   # one pick on the page
-        variants = sorted(variants, key=lambda v: v.id != rec_id)                 # the pick leads its family
+        rec_id = get_recommended_id(_BEST_FAMILY)        # one pick on the page
         for v in variants:
-            row = VariantRow(v, active_id, is_recommended=(v.id == rec_id),
+            row = VariantRow(v, active_id, is_recommended=(v.id == rec_id and family != "best"),
                              compatible=is_variant_compatible(v))
             row.activate_clicked.connect(self.activate_clicked)
             row.download_clicked.connect(self.download_clicked)
@@ -767,6 +803,20 @@ class FamilyCard(theme.Card):
             row.delete_clicked.connect(self.delete_clicked)
             layout.addWidget(row)
             self._rows[v.id] = row
+
+    def _title(self) -> str:
+        text = t(self._title_key)
+        return self._family if text == self._title_key else text
+
+    def retranslate(self) -> None:
+        self._name.setText(self._title())
+        for row in self._rows.values():
+            row.retranslate()
+
+    def add_after(self, model_id: str, row_layout) -> None:
+        """An option that belongs to one model, right under its row."""
+        layout = self.layout()
+        layout.insertLayout(layout.indexOf(self._rows[model_id]) + 1, row_layout)
 
     def add_option_widget(self, widget) -> None:
         """Append a per-family block below the variant rows (e.g. translation settings)."""
@@ -908,6 +958,11 @@ class ModelsPage(QWidget):
         self._hw_card = _HardwareCard()
         self._layout.addWidget(self._hw_card)
 
+        self._tabs = SegmentedControl(self._tab_labels(), "dictation")
+        self._tabs.changed.connect(self.show_tab)
+        self._layout.addWidget(self._tabs, alignment=Qt.AlignmentFlag.AlignLeft)
+        self._scroll = scroll
+
         self._banner = _Banner()
         self._layout.addWidget(self._banner)
 
@@ -919,21 +974,31 @@ class ModelsPage(QWidget):
             self._mode_card.mode_changed.connect(self._on_mode_changed)
 
         refresh_system_models()
-        for family, variants in get_families().items():
+        best = get_recommended_id(_BEST_FAMILY)
+        every = [m for group in get_families().values() for m in group]
+        groups = {"best": [m for m in every if m.id == best]}
+        for m in every:                                      # then by family, versions together
+            if m.id != best:
+                groups.setdefault("translate" if m.backend == "seamless-torch" else _group(m), []).append(m)
+        for family, variants in groups.items():
+            if not variants:
+                continue
             card = FamilyCard(family, variants, self._active_model)
             card.activate_clicked.connect(self._on_activate)
             card.download_clicked.connect(self._on_download_requested)
             card.cancel_clicked.connect(self._on_cancel)
             card.delete_clicked.connect(self._on_delete_requested)
-            if family == "MOSS-Transcribe-Diarize" and self._settings is not None:
+            moss = next((m.id for m in variants if m.id.startswith("moss-transcribe")), None)
+            if moss and self._settings is not None:
                 row, _ = theme.setting_row(t("models.moss.labels"), t("models.moss.labels_desc"))
                 tg = theme.ToggleSwitch(bool(self._settings.get("moss_speaker_labels")))
                 tg.toggled_signal.connect(self._on_speaker_labels_toggled)
                 row.addWidget(tg)
-                card.add_option_row(row)
+                row.setContentsMargins(18, 0, 0, 12)
+                card.add_after(moss, row)
             self._layout.addWidget(card)
             self._family_cards[family] = card
-            if family == "SeamlessM4T-v2" and self._mode_card is not None:
+            if family == "translate" and self._mode_card is not None:
                 card.add_option_widget(self._mode_card)      # how translation is used, inside its model's card
 
         self._cloud_card = None
@@ -946,10 +1011,25 @@ class ModelsPage(QWidget):
 
         self._layout.addStretch()
         self._sync_delete_buttons()
+        self.show_tab("dictation")
 
         self._hw_worker = _HardwareWorker()
         self._hw_worker.detected.connect(self._on_hw_detected)
         self._hw_worker.start()
+
+    # ── tabs ──
+    _tab_keys = ("dictation", "translate", "cloud")
+
+    def _tab_labels(self) -> list[tuple[str, str]]:
+        return [(k, t(f"models.tab.{k}")) for k in self._tab_keys]
+
+    def show_tab(self, key: str) -> None:
+        self._tabs.set_current(key)
+        for name, card in self._family_cards.items():
+            card.setVisible(("translate" if name == "translate" else "dictation") == key)
+        if self._cloud_card is not None:
+            self._cloud_card.setVisible(key == "cloud")
+        self._scroll.verticalScrollBar().setValue(0)
 
     def wait_background(self, timeout_ms: int = 5000) -> None:
         """Block until the hardware probe thread has finished (tests / shutdown)."""
@@ -1272,8 +1352,8 @@ class ModelsPage(QWidget):
 
     def retranslate(self) -> None:
         for card in self._family_cards.values():
-            for row in card._rows.values():
-                row.retranslate()
+            card.retranslate()
+        self._tabs.set_options(self._tab_labels())
         self._refresh_all_rows()
         self._header.set_title(t("models.title"))
         self._header.set_subtitle(self._subtitle())

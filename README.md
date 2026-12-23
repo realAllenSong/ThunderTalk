@@ -41,13 +41,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.29
+## What's new in v1.30
 
 - **Only my voice**: on a train or in an open office, only what you say is written. What others say in your pauses is silenced, and when they talk over you, a small model I trained lifts your voice out. Read a few lines aloud (about 30 seconds) and it knows your voice, or let it learn from your dictations; the voiceprint stays on your Mac. Off by default, in **Settings**.
-- **It installs itself**: open the download, double-click the icon, and ThunderTalk moves into Applications and opens. A rebuilt first-run setup starts with your language and downloads the model in the background.
-- **Updates arrive on their own**: they download quietly and go in when you click **Restart to Update** or quit, never during a dictation.
+- **It installs itself**: double-click the icon, from the disk image or from Downloads, and ThunderTalk moves into Applications and opens.
+- **Settings and Models in tabs**: one line per setting, the recommended model first, the others by family with what each is good for.
 
-Last release (v1.28): cloud voices take a direction on how to read; updates in mainland China come from ModelScope first.
+Last release (v1.29): Only my voice; quiet updates with **Restart to Update**, never during a dictation.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 

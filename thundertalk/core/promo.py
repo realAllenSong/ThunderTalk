@@ -144,7 +144,7 @@ WHATS_NEW: dict[str, tuple[str, ...]] = {
     "1.27.0": ("whatsnew.loud_places", "whatsnew.take_safe", "whatsnew.lid"),
     "1.28.0": ("whatsnew.cn_updates", "whatsnew.dialogue_busy"),
     "1.29.0": ("whatsnew.my_voice", "whatsnew.auto_update"),
-    "1.30.0": ("whatsnew.voice_sample",),
+    "1.30.0": ("whatsnew.voice_sample", "whatsnew.tabs"),
 }
 MAX_NOTES = 6           # several releases skipped: newest first, this many at most
 CHANGELOG_URL = REPO_URL + "/blob/main/CHANGELOG{suffix}.md"
