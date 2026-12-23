@@ -77,18 +77,43 @@ def _is_newer(remote: str, local: str) -> bool:
 
 
 def check_for_update(current_version: str) -> Optional[UpdateInfo]:
-    """Hit GitHub Releases API. Returns UpdateInfo if a newer macOS
-    release is published, else None. Never raises — network errors
-    are reported via stderr and resolved as None so background polls
-    don't crash the app."""
+    """The newest release that GitHub, the R2 mirror or ModelScope knows of, if it is newer
+    than ``current_version``; else None. All three are asked (a mirror may lag behind, or
+    GitHub may not answer from mainland China). For the same version GitHub's description
+    wins (it carries the release notes). Never raises: background polls must not crash the app."""
+    from concurrent.futures import ThreadPoolExecutor
+    checks = [_check_github, *[(lambda v, u=u: _check_manifest(u, v)) for u in _manifest_order()]]
+    with ThreadPoolExecutor(max_workers=len(checks)) as pool:
+        found = [f.result() for f in [pool.submit(_safe, c, current_version) for c in checks]]
+    best: Optional[UpdateInfo] = None
+    for info in found:                       # GitHub first: it keeps ties
+        if info is not None and (best is None or _is_newer(info.version, best.version)):
+            best = info
+    return best
+
+
+def _safe(check, current_version: str) -> Optional[UpdateInfo]:
+    try:
+        return check(current_version)
+    except Exception as exc:                 # noqa: BLE001
+        print(f"[Updater] check failed: {exc}")
+        return None
+
+
+def _manifest_order() -> list[str]:
+    return [_MS_MIRROR_URL, _MIRROR_URL] if netsource.in_mainland_china() else [_MIRROR_URL, _MS_MIRROR_URL]
+
+
+def _check_github(current_version: str) -> Optional[UpdateInfo]:
+    """GitHub Releases' latest release, if newer and it has the macOS zip."""
     req = urllib.request.Request(_API_URL, headers={"User-Agent": _USER_AGENT})
     try:
         ctx = ssl.create_default_context()
         with urllib.request.urlopen(req, context=ctx, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
-        print(f"[Updater] GitHub check failed ({exc}); asking the mirror")
-        return _check_mirror(current_version)
+        print(f"[Updater] GitHub check failed ({exc})")
+        return None
 
     tag = data.get("tag_name") or ""
     if not tag or not _is_newer(tag, current_version):
@@ -120,25 +145,32 @@ def check_for_update(current_version: str) -> Optional[UpdateInfo]:
 
 def _check_mirror(current_version: str) -> Optional[UpdateInfo]:
     """The release as our mirrors describe it (no release notes there): ModelScope first
-    in mainland China, R2 first elsewhere; the first one that answers is used."""
-    order = [_MS_MIRROR_URL, _MIRROR_URL] if netsource.in_mainland_china() else [_MIRROR_URL, _MS_MIRROR_URL]
-    for manifest_url in order:
-        req = urllib.request.Request(manifest_url, headers={"User-Agent": _USER_AGENT})
-        try:
-            with urllib.request.urlopen(req, context=ssl.create_default_context(), timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            print(f"[Updater] mirror check failed ({manifest_url.split('/')[2]}): {exc}")
-            continue
-        tag = data.get("tag") or ""
-        if not tag or not _is_newer(tag, current_version):
-            continue    # this mirror may simply not have the new release yet
-        for name, a in (data.get("assets") or {}).items():
-            if "macos" in name.lower() and name.lower().endswith(".zip"):
-                return UpdateInfo(version=tag.lstrip("vV"), zip_url=a["url"],
-                                  release_url=data.get("html_url") or data.get("source", ""),
-                                  notes="", sha256=a.get("sha256", ""), mirror_url=a["url"],
-                                  tag=tag, asset=name)
+    in mainland China, R2 first elsewhere; the first one with a newer release is used."""
+    for manifest_url in _manifest_order():
+        info = _check_manifest(manifest_url, current_version)
+        if info is not None:
+            return info
+    return None
+
+
+def _check_manifest(manifest_url: str, current_version: str) -> Optional[UpdateInfo]:
+    """One mirror's ``latest.json``, if it lists a newer release with the macOS zip."""
+    req = urllib.request.Request(manifest_url, headers={"User-Agent": _USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, context=ssl.create_default_context(), timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[Updater] mirror check failed ({manifest_url.split('/')[2]}): {exc}")
+        return None
+    tag = data.get("tag") or ""
+    if not tag or not _is_newer(tag, current_version):
+        return None     # this mirror may simply not have the new release yet
+    for name, a in (data.get("assets") or {}).items():
+        if "macos" in name.lower() and name.lower().endswith(".zip") and a.get("url"):
+            return UpdateInfo(version=tag.lstrip("vV"), zip_url=a["url"],
+                              release_url=data.get("html_url") or data.get("source", ""),
+                              notes="", sha256=a.get("sha256", ""), mirror_url=a["url"],
+                              tag=tag, asset=name)
     return None
 
 
@@ -219,7 +251,7 @@ def prepare_update(zip_path: pathlib.Path) -> pathlib.Path:
         # symmetric Mac-aware extractor for the archive we build with
         # ditto; it preserves perms, xattrs, and AppleDouble metadata.
         subprocess.run(
-            ["/usr/bin/ditto", "-x", "-k", str(zip_path), str(tmpdir)],
+            ["/usr/bin/nice", "-n", "15", "/usr/bin/ditto", "-x", "-k", str(zip_path), str(tmpdir)],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -290,11 +322,17 @@ def verify_signature(app: pathlib.Path) -> str:
     return ""
 
 
-def install_update(new_app: pathlib.Path, app_path: pathlib.Path) -> None:
-    """Schedule a detached helper that swaps the running .app once we
-    exit, then relaunches. *new_app* comes from ``prepare_update``. After
-    this call returns, the caller should immediately QApplication.quit().
+def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool = True) -> None:
+    """Schedule a detached helper that swaps the running .app once this
+    process exits, then (``relaunch``) opens the new one. *new_app* comes
+    from ``prepare_update``. After this call returns the caller quits
+    (or is already quitting: install on quit passes ``relaunch=False``).
+
+    The helper waits for this process only, by pid: ``ThunderTalk --mcp``
+    servers and CLI jobs run from the same bundle under the same name and
+    are never waited on or killed (they keep the old code until they end).
     """
+    open_new = "open \"$OLD\"\n" if relaunch else "echo 'not relaunching (installed on quit)'\n"
     tmpdir = new_app.parent
     helper = tmpdir / "install.sh"
     helper.write_text(
@@ -310,14 +348,15 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path) -> None:
         f"NEW={shlex_quote(str(new_app))}\n"
         "echo \"OLD=$OLD\"\n"
         "echo \"NEW=$NEW\"\n"
-        "# Wait for the previous ThunderTalk to exit so macOS lets us\n"
-        "# overwrite the bundle. Bound at 30 s; if the user refused to\n"
-        "# quit, force-kill so the install isn't a permanent hang.\n"
+        f"APP_PID={os.getpid()}\n"
+        "# Wait for this app (by pid, never by name: MCP servers and CLI jobs\n"
+        "# share the name) to exit. Bound at 30 s, then end it so the\n"
+        "# install isn't a permanent hang.\n"
         "for i in {1..150}; do\n"
-        "    if ! pgrep -x ThunderTalk > /dev/null; then break; fi\n"
+        "    if ! kill -0 \"$APP_PID\" 2>/dev/null; then break; fi\n"
         "    sleep 0.2\n"
         "done\n"
-        "if pkill -x ThunderTalk 2>/dev/null; then sleep 0.5; fi\n"
+        "if kill -0 \"$APP_PID\" 2>/dev/null; then kill \"$APP_PID\"; sleep 1; fi\n"
         "if [ ! -d \"$NEW\" ]; then\n"
         "    echo 'ERROR: new bundle missing'\n"
         "    exit 1\n"
@@ -337,12 +376,11 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path) -> None:
         "    echo 'swap failed; rolling back'\n"
         "    rm -rf \"$OLD\" 2>/dev/null || true\n"
         "    mv \"$BAK\" \"$OLD\"\n"
-        "    open \"$OLD\"\n"
+        + open_new +
         "    exit 1\n"
         "fi\n"
         "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n"
-        "echo 'relaunching'\n"
-        "open \"$OLD\"\n"
+        + open_new +
         "# Housekeeping after the relaunch, off the critical path.\n"
         "rm -rf \"$BAK\"\n"
         "echo 'codesign verify:'\n"

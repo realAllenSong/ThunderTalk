@@ -144,6 +144,10 @@ class StudioPage(QWidget):
             tab.retranslate()
 
     # ── internals ─────────────────────────────────────────────────────
+    def busy(self) -> bool:
+        """A transcription, speech, music, sound or dialogue job is running here."""
+        return any(tab.busy() for tab in self._all_tabs())
+
     def _all_tabs(self) -> list:
         return [self._transcribe, self._speak] + self._heavy()
 

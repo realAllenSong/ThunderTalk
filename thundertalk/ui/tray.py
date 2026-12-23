@@ -81,6 +81,11 @@ class TrayIcon(QSystemTrayIcon):
         self._menu.addAction(self.open_action)
         self._menu.addSeparator()
 
+        # Shown only while an update is ready (bind_updater).
+        self.update_action = QAction("")
+        self.update_action.setVisible(False)
+        self._menu.addAction(self.update_action)
+
         self.quit_action = QAction(t("tray.quit"))
         self._menu.addAction(self.quit_action)
 
@@ -93,10 +98,28 @@ class TrayIcon(QSystemTrayIcon):
             state.recording_changed.connect(lambda _s: self._refresh())
         self._refresh()
 
+    def bind_updater(self, upd) -> None:
+        self._upd = upd
+        self.update_action.triggered.connect(upd.restart_now)
+        upd.changed.connect(self._render_update)
+        self._render_update()
+
+    def _render_update(self) -> None:
+        upd = getattr(self, "_upd", None)
+        if upd is None:
+            return
+        ready = upd.state == "ready"
+        self.update_action.setVisible(ready)
+        self.update_action.setEnabled(ready and not upd.waiting)
+        if ready:
+            self.update_action.setText(t("update.waiting") if upd.waiting
+                                       else t("update.tray").format(version=upd.version))
+
     def _retranslate(self) -> None:
         self.toggle_action.setText(t("tray.toggle"))
         self.open_action.setText(t("tray.open_app"))
         self.quit_action.setText(t("tray.quit"))
+        self._render_update()
         self._refresh()
 
     def _refresh(self) -> None:

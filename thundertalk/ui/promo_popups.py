@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -70,12 +71,13 @@ class _Popup(QDialog):
 
 
 class WhatsNewDialog(_Popup):
-    """After an update: up to three things worth knowing, the full notes one click away."""
+    """After an update: "Updated to X.Y", a few things worth knowing (releases the user
+    skipped included, newest first), the full changelog one click away, one OK."""
 
     def __init__(self, parent: Optional[QWidget], version: str, keys: tuple[str, ...]) -> None:
         super().__init__(parent, 560)
         self.version = version
-        self._title(t("whatsnew.title"))        # no version: a note may date from a release the user skipped
+        self._title(t("whatsnew.title_v").format(version=promo.display_version(version)))
         self.body.addSpacing(2)
         for key in keys:
             # One label per note: two stacked labels shared the dialog's spare height unevenly.
@@ -85,20 +87,43 @@ class WhatsNewDialog(_Popup):
             item.setTextFormat(Qt.TextFormat.RichText)
             item.setWordWrap(True)
             item.setStyleSheet("background: transparent;")
+            # Wrapped labels report a loose height; spare height goes to the stretch below,
+            # so the gaps between notes stay even however many there are.
+            item.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
             self.body.addWidget(item)
+        self.body.addStretch(1)
         self.body.addSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(8)
+        log = QPushButton(t("whatsnew.changelog"))
+        log.setCursor(Qt.CursorShape.PointingHandCursor)
+        log.setStyleSheet(
+            f"QPushButton {{ color: {theme.TEXT_SECONDARY}; background: transparent; border: none;"
+            " font-size: 13px; padding: 0; text-decoration: underline; }"
+            f"QPushButton:hover {{ color: {theme.TEXT_PRIMARY}; }}")
+        log.clicked.connect(lambda: webbrowser.open(changelog_url()))
+        row.addWidget(log)
         row.addStretch()
-        notes = theme.make_button(t("whatsnew.notes"), "secondary", 36)
-        notes.clicked.connect(lambda: webbrowser.open(promo.RELEASE_URL.format(version=version)))
-        row.addWidget(notes)
-        ok = theme.make_button(t("whatsnew.ok"), "primary", 36)
+        ok = theme.make_button(t("whatsnew.ok_short"), "primary", 36)
+        ok.setMinimumWidth(88)
         ok.setDefault(True)
         ok.setShortcut("Esc")
         ok.clicked.connect(self.accept)
         row.addWidget(ok)
         self.body.addLayout(row)
+
+
+def changelog_url() -> str:
+    from thundertalk.core import i18n
+    return promo.CHANGELOG_URL.format(suffix=".zh" if i18n.LANG == "zh" else "")
+
+
+def show_recent(parent: Optional[QWidget]) -> None:
+    """About ▸ What's new: the newest notes again, any time."""
+    import thundertalk
+    keys = promo.recent_notes(thundertalk.__version__)
+    if keys:
+        WhatsNewDialog(parent, thundertalk.__version__, keys).open_over(parent)
 
 
 class MilestoneDialog(_Popup):
@@ -179,8 +204,9 @@ class PromoPopups(QObject):
 
     def _in_the_way(self) -> bool:
         w = self._window
+        from thundertalk.core import app_activity
         return (not w.isVisible() or not w.isActiveWindow() or QApplication.activeModalWidget() is not None
-                or getattr(w, "_onboarding", None) is not None)
+                or getattr(w, "_onboarding", None) is not None or app_activity.busy())
 
     def _show(self) -> None:
         if self._busy or self._in_the_way():
@@ -192,8 +218,8 @@ class PromoPopups(QObject):
         try:
             if what[0] == "whatsnew":
                 _, version, keys = what
+                self._settings.set("whats_new_seen", version)   # before exec: shown once even if the app dies meanwhile
                 WhatsNewDialog(self._window, version, keys).open_over(self._window)
-                self._settings.set("whats_new_seen", version)
             else:
                 _, milestone, hours = what
                 dlg = MilestoneDialog(self._window, hours)

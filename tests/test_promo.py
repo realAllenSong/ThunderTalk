@@ -88,29 +88,62 @@ def test_a_new_install_is_told_nothing():
 
 def test_an_upgrade_shows_the_notes_once():
     version, keys = promo.whats_new("1.17.0", "", "1.16.0")
-    assert version == "1.17.0" and 1 <= len(keys) <= 3
+    assert version == "1.17.0" and keys == promo.WHATS_NEW["1.17.0"]
     assert promo.whats_new("1.17.0", "1.17.0", "1.17.0") is None     # closed
 
 
 def test_a_version_without_notes_shows_nothing_and_never_notes_from_the_future():
     assert promo.whats_new("1.16.0", "", "1.15.0") is None
     assert promo.whats_new("1.17.1", "1.17.0", "1.17.0") is None
-    assert promo.whats_new("1.17.1", "", "1.16.0")[0] == "1.17.0"    # skipped a version: its notes still count
+    version, keys = promo.whats_new("1.17.1", "", "1.16.0")             # skipped 1.17.0: its notes count
+    assert version == "1.17.1" and keys == promo.WHATS_NEW["1.17.0"]
+    assert promo.whats_new("1.17.0", "", "1.18.0") is None              # a downgrade is told nothing
 
 
-def test_someone_who_closed_the_last_notes_gets_the_next_releases():
-    version, keys = promo.whats_new("1.18.0", "1.17.0", "1.17.0")
-    assert version == "1.18.0" and keys == promo.WHATS_NEW["1.18.0"]
-    assert promo.whats_new("1.18.0", "", "1.16.0")[0] == "1.18.0"        # two releases behind: the newest notes only
+def test_skipped_releases_are_combined_newest_first_and_capped():
+    version, keys = promo.whats_new("1.18.0", "1.16.0", "1.16.0")
+    assert version == "1.18.0"
+    assert keys == promo.WHATS_NEW["1.18.0"] + promo.WHATS_NEW["1.17.0"]
+    _, keys = promo.whats_new("1.29.0", "", "1.20.0")                   # many releases behind
+    assert len(keys) == promo.MAX_NOTES == 6
+    assert keys[:2] == promo.WHATS_NEW["1.29.0"]                       # newest first
+    assert len(set(keys)) == len(keys)
+
+
+def test_the_baseline_is_whatever_the_user_already_ran_or_read():
+    # Closed the 1.28 note, then went 1.28 -> 1.29: only 1.29's notes.
+    assert promo.whats_new("1.29.0", "1.28.0", "1.28.0")[1] == promo.WHATS_NEW["1.29.0"]
+    # Never closed any note (setting empty) but ran 1.28: still only 1.29's.
+    assert promo.whats_new("1.29.0", "", "1.28.0")[1] == promo.WHATS_NEW["1.29.0"]
+
+
+def test_titles_show_a_short_version():
+    assert promo.display_version("1.29.0") == "1.29"
+    assert promo.display_version("v1.29.1") == "1.29.1"
+
+
+def test_every_minor_release_since_the_popup_has_notes():
+    import thundertalk
+    major, minor = (int(p) for p in thundertalk.__version__.split(".")[:2])
+    for m in range(23, minor + 1):
+        assert any(v.startswith(f"{major}.{m}.") for v in promo.WHATS_NEW), f"{major}.{m} has no notes"
+
+
+def test_about_shows_the_newest_notes_again():
+    keys = promo.recent_notes("1.29.0")
+    assert keys[:2] == promo.WHATS_NEW["1.29.0"] and len(keys) <= promo.MAX_NOTES
 
 
 def test_every_note_has_text_in_both_languages():
     for keys in promo.WHATS_NEW.values():
-        assert len(keys) <= 3
+        assert 1 <= len(keys) <= 3
         for key in keys:
             for part in ("", ".detail"):
                 entry = i18n._STRINGS[key + part]
                 assert entry["en"].strip() and entry["zh"].strip()
+    for key in ("whatsnew.title_v", "whatsnew.changelog", "whatsnew.ok_short", "about.whats_new",
+                "update.restart", "update.ready", "update.waiting", "update.tray"):
+        assert i18n._STRINGS[key]["en"] and i18n._STRINGS[key]["zh"]
 
 
 # ── which popup, and when ──
@@ -246,3 +279,37 @@ def test_popups_wait_until_the_apps_own_window_is_in_front(qapp, monkeypatch):
     assert len(opened) == 1 and s["promo_milestone_hours"] == 10      # "not now" still counts as heard
     p._show()
     assert len(opened) == 1                                           # one per launch
+
+
+def test_the_update_note_waits_while_a_dictation_or_job_runs(qapp, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+    from thundertalk.core import app_activity
+    from thundertalk.ui import promo_popups as pp
+    s = _Settings(last_run_version="1.28.0", onboarding_done=True, whats_new_seen="1.28.0")
+    history = type("H", (), {"total_units": 0, "total_duration_secs": 0.0})()
+    window = QWidget()
+    monkeypatch.setattr(window, "isVisible", lambda: True)
+    monkeypatch.setattr(window, "isActiveWindow", lambda: True)
+    p = pp.PromoPopups(window, s, history)
+    monkeypatch.setattr(pp.promo, "whats_new", lambda c, seen, last: ("1.29.0", promo.WHATS_NEW["1.29.0"]))
+    opened = []
+    monkeypatch.setattr(pp.WhatsNewDialog, "open_over", lambda self, parent: opened.append(self.version) or 0)
+    monkeypatch.setattr(app_activity, "busy", lambda: True)
+    p._show()
+    assert opened == [] and s["whats_new_seen"] == "1.28.0"            # still owed
+    monkeypatch.setattr(app_activity, "busy", lambda: False)
+    p._show()
+    assert opened == ["1.29.0"] and s["whats_new_seen"] == "1.29.0"
+
+
+def test_the_update_window_title_names_the_version_in_both_languages(qapp):
+    from thundertalk.ui.promo_popups import WhatsNewDialog, changelog_url
+    before = i18n.LANG
+    try:
+        for lang, title, url_end in (("en", "Updated to 1.29", "CHANGELOG.md"), ("zh", "已更新到 1.29", "CHANGELOG.zh.md")):
+            i18n.LANG = lang
+            d = WhatsNewDialog(None, "1.29.0", promo.WHATS_NEW["1.29.0"])
+            assert any(title in x for x in _texts(d))
+            assert changelog_url().endswith(url_end)
+    finally:
+        i18n.LANG = before

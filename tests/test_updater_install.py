@@ -94,3 +94,26 @@ def test_real_signature_the_installed_release_passes():
     if not app.exists():
         pytest.skip("no release installed here")
     assert updater.verify_signature(app) == ""
+
+
+def _helper(tmp_path, monkeypatch, **kw):
+    monkeypatch.setattr(updater, "_CACHE_DIR", tmp_path / "cache")
+    new_app = updater.prepare_update(_fake_zip(tmp_path))
+    monkeypatch.setattr(updater, "subprocess", type("S", (), {
+        "Popen": staticmethod(lambda args, **k: None), "DEVNULL": subprocess.DEVNULL}))
+    updater.install_update(new_app, tmp_path / "Applications" / "ThunderTalk.app", **kw)
+    return (new_app.parent / "install.sh").read_text()
+
+
+def test_the_helper_waits_for_this_app_only_never_mcp_servers_or_cli_jobs(tmp_path, monkeypatch):
+    import os
+    script = _helper(tmp_path, monkeypatch)
+    assert f"APP_PID={os.getpid()}" in script
+    assert "pgrep" not in script and "pkill" not in script     # same process name as `ThunderTalk --mcp`
+
+
+def test_install_on_quit_swaps_without_relaunching(tmp_path, monkeypatch):
+    script = _helper(tmp_path, monkeypatch, relaunch=False)
+    assert 'open "$OLD"' not in script
+    assert subprocess.run(["bash", "-n", "-c", script]).returncode == 0
+    assert 'mv "$NEW" "$OLD"' in script

@@ -8,11 +8,10 @@ sending the user to a browser.
 
 from __future__ import annotations
 
-import pathlib
 import webbrowser
 from typing import Optional
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -25,14 +24,6 @@ from PySide6.QtWidgets import (
 import thundertalk
 from thundertalk.core import promo
 from thundertalk.core.i18n import t
-from thundertalk.core.updater import (
-    UpdateInfo,
-    check_for_update,
-    download_update,
-    prepare_update,
-    install_update,
-    installed_app_path,
-)
 from thundertalk.ui import theme
 
 
@@ -43,46 +34,6 @@ def agent_setup_text() -> str:
     """One sentence any AI assistant (Claude Code, Codex, Cursor…) can act on."""
     return (f"Set up ThunderTalk for me: add its MCP server ({MCP_COMMAND}) for all my projects, "
             f"following {promo.REPO_URL}#command-line")
-
-
-class _CheckWorker(QThread):
-    """Background GitHub Releases poll. Never raises — updater
-    swallows network errors and returns None."""
-
-    done = Signal(object)  # Optional[UpdateInfo]
-
-    def __init__(self, current_version: str) -> None:
-        super().__init__()
-        self._current = current_version
-
-    def run(self) -> None:
-        info = check_for_update(self._current)
-        self.done.emit(info)
-
-
-class _DownloadWorker(QThread):
-    """Background streaming download with progress callback."""
-
-    progress = Signal(int, int)   # downloaded, total
-    preparing = Signal()          # download done, extracting
-    finished_ok = Signal(str)     # extracted ThunderTalk.app path
-    failed = Signal(str)          # error message
-
-    def __init__(self, info: UpdateInfo) -> None:
-        super().__init__()
-        self._info = info
-
-    def run(self) -> None:
-        try:
-            path = download_update(
-                self._info,
-                progress_cb=lambda d, t: self.progress.emit(d, t),
-            )
-            # Extract here, off the UI thread (~15 s), so "install" is instant.
-            self.preparing.emit()
-            self.finished_ok.emit(str(prepare_update(path)))
-        except Exception as e:
-            self.failed.emit(str(e))
 
 
 class AboutPage(QWidget):
@@ -160,34 +111,18 @@ class AboutPage(QWidget):
         self._progress.hide()
         ly.addWidget(self._progress, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        # Optional release-notes link, shown only when an update is
-        # available. Clicking opens the GitHub release page in the
-        # default browser without affecting the update flow.
-        self._notes_btn = QPushButton(t("about.update.notes_link"))
+        # The notes shown after the last update, any time.
+        self._notes_btn = QPushButton(t("about.whats_new"))
         self._notes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._notes_btn.setStyleSheet(
             f"QPushButton {{ color: {theme.ACCENT_BLUE}; background: transparent;"
-            " border: none; font-size: 11px; padding: 2px 6px;"
+            " border: none; font-size: 12px; padding: 2px 6px;"
             " text-decoration: underline; }"
         )
-        self._notes_btn.hide()
+        self._notes_btn.clicked.connect(self._show_whats_new)
         ly.addWidget(self._notes_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        # Internal state
-        self._mode = "idle"  # idle / checking / available / downloading / ready / installing
-        self._update_info: Optional[UpdateInfo] = None
-        self._new_app: Optional[pathlib.Path] = None   # extracted update
-        self._check_worker: Optional[_CheckWorker] = None
-        self._download_worker: Optional[_DownloadWorker] = None
-        # Pop the proactive prompt at most once per session so a slow
-        # network on second background poll doesn't double-nag.
-        self._silent_prompt_shown_this_session = False
-        # When the user accepts the proactive popup, we treat the
-        # whole flow as "consent already given" — download finishes,
-        # install runs, app relaunches, all without further prompts.
-        # Manually clicking the About page button still keeps the
-        # two-step (Download → Quit & Install) flow.
-        self._auto_install_after_download = False
+        self._upd = None          # AutoUpdater, bound by the app (None when running from source)
 
         ly.addSpacing(14)
 
@@ -268,200 +203,63 @@ class AboutPage(QWidget):
 
     # ── Public API ──────────────────────────────────────────────
 
-    def trigger_background_check(self) -> None:
-        """Run a silent update check on app launch. If an update is
-        found, transitions the page into the 'available' state so
-        the next time the user lands on About they see the prompt;
-        otherwise stays idle without bothering the user with a
-        'you're up to date' message they didn't ask for."""
-        if installed_app_path() is None:
-            return  # running from source, no point checking
-        if self._mode != "idle":
-            return
-        self._start_check(silent_when_uptodate=True)
+    def bind_updater(self, upd) -> None:
+        """Mirror the app's AutoUpdater: the button checks, or restarts into a ready update."""
+        self._upd = upd
+        upd.changed.connect(self._render)
+        self._render()
 
-    # ── State machine ───────────────────────────────────────────
+    def _show_whats_new(self) -> None:
+        from thundertalk.ui.promo_popups import show_recent
+        show_recent(self)
 
     def _on_action(self) -> None:
-        """The single button cycles through the update states based
-        on _mode. One button keeps the UI calm — never two competing
-        prompts on screen at once."""
-        if self._mode == "idle":
-            if installed_app_path() is None:
-                self._set_status(t("about.update.dev_mode"), muted=True)
-                return
-            self._start_check(silent_when_uptodate=False)
-        elif self._mode == "available":
-            self._start_download()
-        elif self._mode == "ready":
-            self._start_install()
-
-    def _start_check(self, silent_when_uptodate: bool) -> None:
-        self._mode = "checking"
-        self._action_btn.setEnabled(False)
-        self._action_btn.setText(t("about.check_updates"))
-        self._action_btn.setStyleSheet(self._action_btn_base_qss)
-        self._set_status(t("about.update.checking"), muted=True)
-        self._notes_btn.hide()
-        self._progress.hide()
-
-        self._silent_when_uptodate = silent_when_uptodate
-        self._check_worker = _CheckWorker(thundertalk.__version__)
-        self._check_worker.done.connect(self._on_check_done)
-        self._check_worker.finished.connect(self._check_worker.deleteLater)
-        self._check_worker.start()
-
-    def _on_check_done(self, info: Optional[UpdateInfo]) -> None:
-        self._action_btn.setEnabled(True)
-        if info is None:
-            # Either you're on the latest, or the network failed.
-            # Showing "couldn't reach GitHub" only on user-initiated
-            # checks; background checks just silently stay idle.
-            self._mode = "idle"
-            if not self._silent_when_uptodate:
-                self._set_status(t("about.update.up_to_date"), muted=True)
-            else:
-                self._set_status("")
-            return
-        self._update_info = info
-        self._mode = "available"
-        self._set_status(
-            t("about.update.available").format(version=info.version),
-            muted=False,
-        )
-        self._action_btn.setText(t("about.update.download"))
-        self._action_btn.setStyleSheet(self._action_btn_accent_qss)
-        if info.release_url:
-            try:
-                self._notes_btn.clicked.disconnect()
-            except RuntimeError:
-                pass
-            self._notes_btn.clicked.connect(
-                lambda _=False, url=info.release_url: webbrowser.open(url)
-            )
-            self._notes_btn.show()
-        # Proactive popup — only on the silent background check (the
-        # one that fires on launch). Manual "Check for Updates"
-        # clicks deliberately don't pop a separate dialog because
-        # the user is already on the About page expecting to see
-        # the result inline.
-        if (
-            self._silent_when_uptodate
-            and not self._silent_prompt_shown_this_session
-        ):
-            self._silent_prompt_shown_this_session = True
-            self._prompt_silent_update(info)
-
-    def _prompt_silent_update(self, info: UpdateInfo) -> None:
-        """Modal dialog asking the user whether to update right now.
-        Accepting kicks off download + install + relaunch as one
-        continuous action — single user consent, fully unattended
-        afterwards."""
-        from thundertalk.ui.styled_dialog import StyledDialog
-        confirmed = StyledDialog.confirm(
-            self.window(),
-            title=t("update.prompt.title"),
-            body=t("update.prompt.body").format(version=info.version),
-            accept_label=t("update.prompt.update_now"),
-            cancel_label=t("update.prompt.later"),
-        )
-        if confirmed:
-            # Single-consent flow: skip the manual "Install & Restart"
-            # confirmation after download — the user already said yes.
-            self._auto_install_after_download = True
-            # Navigate to the About page so the user sees the live
-            # progress bar instead of staring at Home wondering
-            # whether anything is happening.
-            mw = self.window()
-            if hasattr(mw, "show_about"):
-                mw.show_about()
-            self._start_download()
-
-    def _start_download(self) -> None:
-        info = self._update_info
-        if info is None:
-            return
-        self._mode = "downloading"
-        self._action_btn.setEnabled(False)
-        self._action_btn.setText(t("about.update.downloading").format(pct=0))
-        self._action_btn.setStyleSheet(self._action_btn_base_qss)
-        self._set_status("")
-        self._progress.setRange(0, 100)
-        self._progress.setValue(0)
-        self._progress.show()
-
-        self._download_worker = _DownloadWorker(info)
-        self._download_worker.progress.connect(self._on_download_progress)
-        self._download_worker.preparing.connect(self._on_preparing)
-        self._download_worker.finished_ok.connect(self._on_download_done)
-        self._download_worker.failed.connect(self._on_download_failed)
-        self._download_worker.finished.connect(
-            self._download_worker.deleteLater
-        )
-        self._download_worker.start()
-
-    def _on_download_progress(self, downloaded: int, total: int) -> None:
-        if total <= 0:
-            self._progress.setRange(0, 0)  # indeterminate
-            return
-        pct = int((downloaded / total) * 100)
-        self._progress.setValue(pct)
-        self._action_btn.setText(t("about.update.downloading").format(pct=pct))
-
-    def _on_preparing(self) -> None:
-        self._progress.setRange(0, 0)  # indeterminate while extracting
-        self._action_btn.setText(t("about.update.preparing"))
-
-    def _on_download_done(self, app_path_str: str) -> None:
-        self._new_app = pathlib.Path(app_path_str)
-        self._mode = "ready"
-        self._progress.hide()
-        self._set_status("")
-        self._action_btn.setEnabled(True)
-        self._action_btn.setText(t("about.update.install_restart"))
-        self._action_btn.setStyleSheet(self._action_btn_accent_qss)
-        # Proactive-popup flow: user already consented; install now
-        # without forcing a second click. Reset the flag immediately
-        # so a future cycle in this session falls back to the
-        # two-step manual flow.
-        if self._auto_install_after_download:
-            self._auto_install_after_download = False
-            self._start_install()
-
-    def _on_download_failed(self, msg: str) -> None:
-        print(f"[Updater] download failed: {msg}")
-        self._mode = "available"
-        self._progress.hide()
-        self._action_btn.setEnabled(True)
-        self._action_btn.setText(t("about.update.download"))
-        self._action_btn.setStyleSheet(self._action_btn_accent_qss)
-        self._set_status(t("about.update.download_failed"), muted=False)
-
-    def _start_install(self) -> None:
-        if self._new_app is None or not self._new_app.is_dir():
-            return
-        app_path = installed_app_path()
-        if app_path is None:
+        upd = self._upd
+        if upd is None or not upd.can_update:
             self._set_status(t("about.update.dev_mode"), muted=True)
             return
-        self._mode = "installing"
-        self._action_btn.setEnabled(False)
-        self._action_btn.setText(t("about.update.installing"))
-        self._action_btn.setStyleSheet(self._action_btn_base_qss)
-        self._set_status(t("about.update.installing"), muted=True)
-        try:
-            install_update(self._new_app, app_path)
-        except Exception as e:
-            print(f"[Updater] install failed: {e}")
-            self._set_status(str(e), muted=False)
-            self._mode = "ready"
-            self._action_btn.setEnabled(True)
-            self._action_btn.setText(t("about.update.install_restart"))
-            self._action_btn.setStyleSheet(self._action_btn_accent_qss)
+        if upd.state == "ready":
+            upd.restart_now()
+        else:
+            upd.check_now(manual=True)
+
+    def _render(self) -> None:
+        upd = self._upd
+        if upd is None:
             return
-        # Helper script is now waiting on our PID. Quit so it can swap.
-        from PySide6.QtWidgets import QApplication
-        QApplication.quit()
+        btn, state = self._action_btn, upd.state
+        btn.setEnabled(state in ("idle", "ready") and not upd.waiting)
+        self._progress.setVisible(state == "downloading")
+        if state == "checking":
+            btn.setText(t("about.check_updates"))
+            btn.setStyleSheet(self._action_btn_base_qss)
+            self._set_status(t("about.update.checking"), muted=True)
+        elif state == "downloading":
+            done, total = upd.progress
+            pct = int(done * 100 / total) if total > 0 else 0
+            btn.setText(t("about.update.downloading").format(pct=pct))
+            btn.setStyleSheet(self._action_btn_base_qss)
+            if total > 0:
+                self._progress.setRange(0, 100)
+                self._progress.setValue(pct)
+            else:
+                self._progress.setRange(0, 0)
+            self._set_status(t("about.update.available").format(version=upd.version), muted=False)
+        elif state == "ready":
+            btn.setText(t("update.restart"))
+            btn.setStyleSheet(self._action_btn_accent_qss)
+            self._set_status(t("update.waiting") if upd.waiting
+                             else t("update.ready").format(version=upd.version), muted=False)
+        elif state == "installing":
+            btn.setText(t("about.update.installing"))
+            btn.setStyleSheet(self._action_btn_base_qss)
+            self._set_status(t("about.update.installing"), muted=True)
+        else:
+            btn.setText(t("about.check_updates"))
+            btn.setStyleSheet(self._action_btn_base_qss)
+            self._set_status({"up_to_date": t("about.update.up_to_date"),
+                              "failed": t("about.update.download_failed")}.get(upd.last_result, ""),
+                             muted=upd.last_result != "failed")
 
     # ── helpers ──
 

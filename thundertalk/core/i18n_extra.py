@@ -532,6 +532,74 @@ EXTRA: dict[str, dict[str, str]] = {
         "en": "Whatever the voice, the result is brought to the same loudness, so clips for one video match.",
         "zh": "不管用哪个音色，成品都调到同一个响度，同一个视频里的几段不会忽大忽小。",
     },
+    "update.restart": {"en": "Restart to Update", "zh": "重启以更新"},
+    "update.ready": {"en": "v{version} is downloaded and verified. Or it installs when you quit.",
+                     "zh": "v{version} 已下载并校验。不重启的话，退出时会自动安装。"},
+    "update.waiting": {"en": "Restarts as soon as the current task finishes.", "zh": "当前任务结束后马上重启。"},
+    "update.tray": {"en": "Restart to Update ({version})", "zh": "重启以更新（{version}）"},
+    "whatsnew.title_v": {"en": "Updated to {version}", "zh": "已更新到 {version}"},
+    "whatsnew.changelog": {"en": "Full changelog", "zh": "完整更新记录"},
+    "whatsnew.ok_short": {"en": "OK", "zh": "好"},
+    "about.whats_new": {"en": "What's new", "zh": "新功能"},
+    "whatsnew.asr_v3": {"en": "Dictation is more accurate.", "zh": "听写更准了。"},
+    "whatsnew.asr_v3.detail": {
+        "en": "ThunderTalk ASR v3 gets names, terms and numbers right more often: on the reference clips the "
+              "error rate went from 8.1 % to 7.0 %.",
+        "zh": "ThunderTalk ASR v3 更常把人名、术语和数字识别对：参考录音的错误率从 8.1% 降到 7.0%。",
+    },
+    "whatsnew.downloads": {"en": "Model downloads you can stop and resume.", "zh": "模型下载可以暂停、继续，也能删除。"},
+    "whatsnew.downloads.detail": {
+        "en": "Cancel at any stage, pick up where it stopped, and delete models you no longer use in Models.",
+        "zh": "在模型页里，任何阶段都能取消，断了可以接着下，不用的模型可以删掉。",
+    },
+    "whatsnew.cohere": {"en": "Two more recognition models.", "zh": "多了两个识别模型可选。"},
+    "whatsnew.cohere.detail": {
+        "en": "Cohere Transcribe 2B (strong in English) and Nano (very fast) are optional downloads in Models.",
+        "zh": "Cohere Transcribe 2B（英文强）和 Nano（非常快），在模型页按需下载。",
+    },
+    "whatsnew.cn_models": {"en": "Models download in mainland China.", "zh": "在中国大陆也能下载模型了。"},
+    "whatsnew.cn_models.detail": {
+        "en": "When Hugging Face or GitHub can't be reached, downloads switch to mirrors, and every file is "
+              "checked before it is used.",
+        "zh": "连不上 Hugging Face 或 GitHub 时会自动换到国内镜像，每个文件用之前都会校验。",
+    },
+    "whatsnew.loud_places": {"en": "Dictation hears you on trains and in loud places.", "zh": "火车上、嘈杂的地方也能听写了。"},
+    "whatsnew.loud_places.detail": {
+        "en": "Loud low rumble no longer makes ThunderTalk think nobody is speaking.",
+        "zh": "很响的低频轰鸣不会再让 ThunderTalk 以为没人说话。",
+    },
+    "whatsnew.take_safe": {"en": "A dictation survives the app quitting.", "zh": "听写到一半应用退出，内容也不会丢。"},
+    "whatsnew.take_safe.detail": {
+        "en": "If ThunderTalk quits, updates or crashes mid-dictation, what you said is recognized on the next "
+              "start and added to History.",
+        "zh": "听写时如果应用退出、更新或崩溃，下次打开会把你说过的话识别出来，放进历史记录。",
+    },
+    "whatsnew.lid": {"en": "Lid closed? Auto picks your other microphone.", "zh": "合上屏幕时，自动选择会换用外接麦克风。"},
+    "whatsnew.lid.detail": {
+        "en": "Settings shows which microphone Auto is using, and the dictation bar tells you when a mic hears nothing.",
+        "zh": "设置里会显示自动选择用的是哪个麦克风；麦克风没声音时，听写条会提示你。",
+    },
+    "whatsnew.cn_updates": {"en": "Faster updates in mainland China.", "zh": "中国大陆的更新下载更快。"},
+    "whatsnew.cn_updates.detail": {
+        "en": "In mainland China, updates download from ModelScope first, and are checked the same way before they install.",
+        "zh": "在中国大陆，更新会先从魔搭下载，安装前照样校验。",
+    },
+    "whatsnew.dialogue_busy": {"en": "Dialogue starts even when your Mac is busy.", "zh": "Mac 忙的时候也能生成多人对话。"},
+    "whatsnew.dialogue_busy.detail": {
+        "en": "It no longer waits for most of the memory to be free; it still stops before your Mac would slow to a crawl.",
+        "zh": "不用再等大部分内存空出来才开始；快要拖慢电脑之前仍会自动停下。",
+    },
+    "whatsnew.auto_update": {"en": "Updates arrive on their own.", "zh": "更新会自己准备好。"},
+    "whatsnew.auto_update.detail": {
+        "en": "ThunderTalk checks quietly, downloads and verifies a new version in the background, then shows "
+              "Restart to Update. Not now? It installs when you quit. Never during a dictation.",
+        "zh": "ThunderTalk 会在后台悄悄检查，下载并校验新版本，然后显示「重启以更新」。不想现在重启？退出时会自动装好。听写时绝不打扰。",
+    },
+    "whatsnew.this_note": {"en": "A short note after every update.", "zh": "每次更新后，告诉你改了什么。"},
+    "whatsnew.this_note.detail": {
+        "en": "Like this one. Find it again any time under About ▸ What's new.",
+        "zh": "就像这条。随时可以在「关于 ▸ 新功能」里再看。",
+    },
     "whatsnew.longcat": {"en": "A fourth local voice engine: LongCat.", "zh": "第四个本地语音引擎：LongCat。"},
     "whatsnew.longcat.detail": {
         "en": "Clones in Chinese and English, and a long sentence takes no longer than a short one. A 2.1 GB download in Speak.",

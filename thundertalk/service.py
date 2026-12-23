@@ -137,6 +137,11 @@ class JobService:
             t.join(timeout=2)
 
     # ── queue ──
+    def busy(self) -> bool:
+        """A job from an agent or script is running or waiting."""
+        with self._lock:
+            return self._running is not None or bool(self._waiting)
+
     def submit(self, command: str, args: dict, client: str = "") -> tuple[Job, int]:
         job = Job(next(self._ids), command, args, client)
         with self._wake:
