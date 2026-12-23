@@ -159,15 +159,44 @@ def _developer_id() -> str:
 
 
 def lay_out_dmg(app_path: str, out: str, volume: str) -> str:
-    """An unsigned disk image with our background: the app, an arrow and Applications."""
+    """An unsigned disk image with our background: the app, an arrow and Applications.
+
+    Laid out under a one-time volume name and renamed at the end: once an app has run from
+    /Volumes/<volume>, macOS (App Management) refuses to write an app to that path again."""
     import tempfile
-    with tempfile.TemporaryDirectory(prefix="thundertalk-dmg-") as art:
-        subprocess.run([sys.executable, "tools/dmg_background.py", art], check=True)
+    with tempfile.TemporaryDirectory(prefix="thundertalk-dmg-") as work:
+        subprocess.run([sys.executable, "tools/dmg_background.py", work], check=True)
+        draft, once = f"{work}/draft.dmg", f"ThunderTalk {os.urandom(4).hex()}"
+        subprocess.run([_uv(), "tool", "run", "--from", DMGBUILD, "dmgbuild", "-s", "tools/dmg_settings.py",
+                        "-D", f"app={os.path.abspath(app_path)}", "-D", f"background={work}/dmg.png", once, draft], check=True)
+        subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readwrite", draft], check=True)
+        try:
+            subprocess.run(["diskutil", "rename", f"/Volumes/{once}", volume], check=True, capture_output=True)
+        finally:
+            for name in (volume, once):
+                if subprocess.run(["hdiutil", "detach", "-quiet", f"/Volumes/{name}"]).returncode == 0:
+                    break
         if os.path.exists(out):
             os.remove(out)
-        subprocess.run([_uv(), "tool", "run", "--from", DMGBUILD, "dmgbuild", "-s", "tools/dmg_settings.py",
-                        "-D", f"app={os.path.abspath(app_path)}", "-D", f"background={art}/dmg.png", volume, out], check=True)
+        # LZFSE: 7% smaller than zlib, and the first open takes 7.4 s instead of 10.9
+        subprocess.run(["hdiutil", "convert", draft, "-quiet", "-format", "ULFO", "-o", out], check=True)
+    _check_dmg(app_path, out)
     return out
+
+
+def _check_dmg(app_path: str, out: str) -> None:
+    """The image must hold the very app we built: dmgbuild ignores a failed copy, and Apple
+    notarizes an empty image without a word (2026-12-23)."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="thundertalk-check-") as mount:
+        subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount, out], check=True)
+        try:
+            inside = Path(mount) / Path(app_path).name
+            if not inside.is_dir() or not (Path(mount) / "Applications").is_symlink():
+                raise RuntimeError(f"{out} is incomplete: {sorted(os.listdir(mount))}")
+            subprocess.run(["diff", "-rq", "--no-dereference", app_path, str(inside)], check=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
 
 
 def _seal_dmg(out: str, identity: str) -> str:

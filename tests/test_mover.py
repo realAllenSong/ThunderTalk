@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import build_macos
 from thundertalk.core import relocate, updater
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -126,3 +127,22 @@ def test_only_our_own_disk_image_is_put_away(tmp_path, monkeypatch):
     assert relocate.put_away_images(tmp_path, gone.append, lambda v: False) == []       # a writable disk is not an image
     monkeypatch.setattr(relocate, "needs_move", lambda a: True)
     assert relocate.put_away_images(tmp_path, gone.append, lambda v: True) == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="disk images")
+def test_an_incomplete_disk_image_stops_the_build(tmp_path):
+    app = bundle(tmp_path / "built", "x")
+
+    def image(name, fill):
+        src = tmp_path / name
+        src.mkdir()
+        (src / "Applications").symlink_to("/Applications")
+        fill(src)
+        out = str(tmp_path / f"{name}.dmg")
+        subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-srcfolder", str(src), out], check=True)
+        return out
+    build_macos._check_dmg(str(app), image("good", lambda d: bundle(d, "x")))
+    with pytest.raises(RuntimeError, match="incomplete"):
+        build_macos._check_dmg(str(app), image("empty", lambda d: None))
+    with pytest.raises(subprocess.CalledProcessError):
+        build_macos._check_dmg(str(app), image("other", lambda d: bundle(d, "y")))
