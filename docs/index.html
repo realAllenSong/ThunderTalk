@@ -39,11 +39,11 @@
     "name": "ThunderTalk",
     "operatingSystem": "macOS",
     "applicationCategory": "UtilitiesApplication",
-    "softwareVersion": "1.28.0",
+    "softwareVersion": "1.29.0",
     "applicationSubCategory": "Speech-to-Text / Dictation",
     "description": "ThunderTalk: free, open-source macOS voice input. Its local ThunderTalk ASR 0.6B is default on Apple Silicon (16 GB+). Studio transcribes with speaker labels, reads aloud in cloned voices, adds sound to video and composes music. Optional cloud engines use your API key. CLI and MCP server for agents.",
     "url": "https://thundertalk.entropinia.com/",
-    "downloadUrl": "https://github.com/realAllenSong/ThunderTalk/releases/download/v1.28.0/ThunderTalk-v1.28.0-macOS.dmg",
+    "downloadUrl": "https://github.com/realAllenSong/ThunderTalk/releases/download/v1.29.0/ThunderTalk-v1.29.0-macOS.dmg",
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "author": { "@type": "Person", "name": "realAllenSong", "url": "https://github.com/realAllenSong" },
@@ -400,6 +400,16 @@
     .in .bar i, .bar.in i { transform: scaleX(0.62); transition: transform 1.6s var(--ease) 0.3s; }
     html:not(.js) .bar i { transform: scaleX(0.62); }
     .dl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--t3); flex-wrap: wrap; }
+    .b12 { grid-column: 1 / -1; }
+    .ownv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
+    .ownv p { margin-top: 10px; font-size: 15px; line-height: 1.6; color: var(--t2); }
+    .ownv .fine2 { font-size: 13px; color: var(--t3); }
+    .talk { display: grid; gap: 14px; }
+    .talk .who { font: 700 11.5px/1 var(--mono); letter-spacing: 0.08em; color: var(--t3); }
+    .talk .ln { margin-top: 7px; font-size: 17px; line-height: 1.45; }
+    .talk .other .ln { color: var(--t3); text-decoration: line-through; text-decoration-thickness: 1px; }
+    .talk .out { border-top: 1px solid var(--line-2); padding-top: 14px; }
+    .talk .out .ln { font-weight: 600; }
     .trio { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); margin-top: 16px; }
     .trio > div { padding: 26px 28px 30px 0; position: relative; }
     .trio > div + div { padding-left: 28px; }
@@ -596,7 +606,7 @@
       .hero-row, .sec-title, .pv, .clone { grid-template-columns: minmax(0, 1fr); }
       .hero-row { gap: 24px; }
       .b7, .b5, .b4, .b8 { grid-column: span 12; }
-      .steps, .trio { grid-template-columns: 1fr; }
+      .steps, .trio, .ownv { grid-template-columns: 1fr; }
       .step, .step + .step, .trio > div, .trio > div + div { padding: 24px 0; }
       .step + .step, .trio > div + div { border-top: 1px solid var(--line-1); }
       .step + .step::before, .trio > div + div::before { display: none; }
@@ -689,7 +699,7 @@
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           GitHub
         </a>
-        <a class="btn btn-ink btn-sm" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.28.0/ThunderTalk-v1.28.0-macOS.dmg" rel="noopener" download data-dl data-i18n="nav.dl">Download</a>
+        <a class="btn btn-ink btn-sm" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.29.0/ThunderTalk-v1.29.0-macOS.dmg" rel="noopener" download data-dl data-i18n="nav.dl">Download</a>
       </div>
     </div>
   </header>
@@ -705,7 +715,7 @@
         <p class="lede rv" data-i18n="hero.lede">ThunderTalk is a voice input app for macOS. Press a key in any app, speak, and your words appear at the cursor. Recognition runs on your own machine: no account, no subscription. Cloud engines are optional and use your own key.</p>
         <div class="cta rv">
           <div class="cta-btns">
-            <a class="btn btn-ink btn-lg" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.28.0/ThunderTalk-v1.28.0-macOS.dmg" rel="noopener" download data-dl>
+            <a class="btn btn-ink btn-lg" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.29.0/ThunderTalk-v1.29.0-macOS.dmg" rel="noopener" download data-dl>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg>
               <span data-i18n="hero.cta1">Download for macOS</span>
             </a>
@@ -821,6 +831,22 @@
       </div>
 
       <div class="bento rise">
+        <article class="card b12 rv">
+          <div class="ownv">
+            <div>
+              <h3 data-i18n="mv.h">Only my voice</h3>
+              <p data-i18n="mv.p">On a train or in an open office, other people's words end up in your text. Turn this on and only yours are written. What others say in your pauses is silenced, and when they talk over you, ThunderTalk's own small model lifts your voice out.</p>
+              <p data-i18n="mv.p2">There is nothing to record: it learns your voice from about 20 seconds of your dictations. The voiceprint stays on your Mac, and you can delete it any time.</p>
+              <p class="fine2" data-i18n="mv.fine">Off by default, in Settings. Someone louder than you the whole time can still get in the way.</p>
+            </div>
+            <div class="talk" aria-hidden="true">
+              <div><div class="who" data-i18n="mv.you">You</div><div class="ln" data-i18n="mv.l1">Move the review to Thursday</div></div>
+              <div class="other"><div class="who" data-i18n="mv.other">The next seat</div><div class="ln" data-i18n="mv.l2">are we getting off at the next stop?</div></div>
+              <div><div class="who" data-i18n="mv.you">You</div><div class="ln" data-i18n="mv.l3">and tell Mei.</div></div>
+              <div class="out"><div class="who" data-i18n="mv.out">At your cursor</div><div class="ln" data-i18n="mv.l4">Move the review to Thursday and tell Mei.</div></div>
+            </div>
+          </div>
+        </article>
         <article class="card b5 rv">
           <h3 data-i18n="hw.h">Hotwords</h3>
           <p data-i18n="hw.p">Teach it the words it keeps getting wrong: product names, acronyms, colleagues. Available with Qwen3-ASR and Fun-ASR-Nano.</p>
@@ -865,9 +891,9 @@
       </div>
 
       <div class="trio rv">
-        <div><h4 data-i18n="f1.h">A guided first run</h4><p data-i18n="f1.p">Four short steps: welcome, permissions, a model, and a box to try it in.</p></div>
+        <div><h4 data-i18n="f1.h">Installs itself</h4><p data-i18n="f1.p">Open the download and double-click the icon. ThunderTalk moves into Applications, opens, and walks you through language, model, permissions and a first try.</p></div>
         <div><h4 data-i18n="f2.h">History on your disk</h4><p data-i18n="f2.p">Every dictation is saved to a file in <code>~/.thundertalk</code>. Search it from Home, delete a line, or clear it all.</p></div>
-        <div><h4 data-i18n="f3.h">Updates itself</h4><p data-i18n="f3.p">ThunderTalk checks GitHub Releases shortly after it launches and shows a small prompt when a newer version exists. Update Now downloads the new version, swaps the app and relaunches. Microphone and Accessibility permissions survive updates.</p></div>
+        <div><h4 data-i18n="f3.h">Updates itself</h4><p data-i18n="f3.p">New versions download quietly and are checked before they are used. Click Restart to Update, or just quit and the update goes in. It never restarts during a dictation. Microphone and Accessibility permissions survive updates.</p></div>
       </div>
     </section>
 
@@ -1146,7 +1172,7 @@
           <p class="fine rv" data-i18n="cta.fine">Apple Silicon, macOS 15 or later. Open source (AGPL-3.0). Downloads come from our mirrors (ModelScope in mainland China, dl.entropinia.com elsewhere), with <a href="https://github.com/realAllenSong/ThunderTalk/releases" rel="noopener">GitHub Releases</a> as backup. Or <code>brew install --cask realallensong/tap/thundertalk</code>.</p>
         </div>
         <div class="close-btns rv">
-          <a class="btn btn-paper btn-lg" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.28.0/ThunderTalk-v1.28.0-macOS.dmg" rel="noopener" download data-dl>
+          <a class="btn btn-paper btn-lg" href="https://github.com/realAllenSong/ThunderTalk/releases/download/v1.29.0/ThunderTalk-v1.29.0-macOS.dmg" rel="noopener" download data-dl>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg>
             <span data-i18n="cta.btn">Download for macOS</span>
           </a>
@@ -1256,14 +1282,20 @@
       "s1.h": "按下", "s1.p": "按一下快捷键开始，再按一下结束，默认是 Right ⌘。喜欢按住说话？在设置里把按键模式改成“长按”即可。", "s1.toggle": "切换", "s1.hold": "长按",
       "s2.h": "说话", "s2.p": "语音模型在你的 Mac 芯片上识别，可以说中文、英文，或同一句里中英混说。实时预览在录音条中显示临时文字，在设置中默认开启；直译模式不显示。模型跟不上时，预览可能暂停或停止。可选的背景音频静音不会阻止听写，在第一次按键就生效，并精确恢复原来的音量，崩溃后也能恢复。",
       "s3.h": "完成", "s3.p": "长听写不再丢失：有单次时长限制的模型会在你的停顿处把长录音分段识别。若识别仍为空，就用实时预览文字兜底。每次录音及文字都会保存到历史记录。结束录音后，识别会生成最终粘贴文字；预览文字可能变化。准确对齐的干净预览中识别对的英文术语可保留到最终文字，重复循环会被检测并重新识别。文字落在光标处，也存入本机可搜索的历史。口述数字转成阿拉伯数字，热词按你的写法保留。", "s3.demo": "预算涨了 25%",
+      "mv.h": "只识别我的声音",
+      "mv.p": "在火车上、开放办公室里，旁边人说的话也会混进你的文字。打开它，就只写你说的话：别人在你停顿时说的会被静音；和你同时说的，由 ThunderTalk 自研的小模型把你的声音分离出来。",
+      "mv.p2": "不用专门录音：它从你约 20 秒的听写里认识你的声音。声纹只存在你的 Mac 上，随时可以删除。",
+      "mv.fine": "默认关闭，在设置里打开。如果有人全程比你大声，仍可能受影响。",
+      "mv.you": "你", "mv.other": "邻座", "mv.out": "光标处",
+      "mv.l1": "把评审改到周四，", "mv.l2": "我们是下一站下车吗？", "mv.l3": "再告诉 Mei 一声。", "mv.l4": "把评审改到周四，再告诉 Mei 一声。",
       "hw.h": "热词", "hw.p": "把它总是听错的词教给它：产品名、缩写、同事的名字。适用于 Qwen3-ASR 和 Fun-ASR-Nano 模型。", "hw.add": "添加词语",
       "itn.h": "数字与 AI 校对", "itn.p": "逆文本规整会把口述的数字转成阿拉伯数字，中英文都支持，并保留《一千零一夜》这类书名不动。可选的 AI 校对理解你想表达的意思，只做最小修改，修正识别错的词，包括不合语境的同音词、名称和术语。不翻译、不改写、不改格式，也不改变语言或风格。", "itn.say": "你说的", "itn.get": "你得到的",
       "itn.cleanup": "在侧边栏打开“AI 校对”，选择已有且登录的 Codex、Claude Code、Gemini、Grok 或 Cursor CLI，已安装模型的 Ollama / LM Studio，Cherry Studio API 服务，或自定义 OpenAI 兼容 API。服务自动检测并显示状态；可选择模型及其支持的推理强度。不内置或下载 AI 模型。仅用于普通听写，不用于翻译。先粘贴原文，仅在没有输入、点击、滚动或切换应用时才替换。临时故障自动重试一次；失败会保留原文并说明原因。终端跳过替换。替换后浮动条显示完整文字，划掉原词并在旁边显示修正，每页三行。悬停可暂停，点击可关闭。",
       "tr.h": "说一种语言，贴出另一种", "tr.p": "“直译”模式结束录音后粘贴译文；以中文（普通话）为目标语言时，现在会输出中文，不再保留英文语音原文。“审阅”模式先转写，再由你选择替换或保留原文。通过 SeamlessM4T v2 支持 100 多种语言，约需 9 GB 磁盘空间，建议 16 GB 及以上内存。", "tr.replace": "替换", "tr.keep": "保留原文",
       "dl.h": "老老实实的下载", "dl.p": "进度来自真实的字节数，中断后可以续传，“取消”立即生效。", "dl.resume": "断网后可续传", "dl.cancel": "取消",
-      "f1.h": "第一次运行有引导", "f1.p": "四个简短步骤：欢迎、权限、选模型、在输入框里试一试。",
+      "f1.h": "自己装好", "f1.p": "打开下载的文件，双击图标，ThunderTalk 会装进“应用程序”并自动打开，然后带你选语言、模型、开权限，再试说一句。",
       "f2.h": "历史保存在本机", "f2.p": "每次听写都保存在 <code>~/.thundertalk</code> 里的文件中。可以在主页搜索、删除单条，或全部清空。",
-      "f3.h": "自动更新", "f3.p": "ThunderTalk 启动后不久会检查 GitHub Releases，发现新版本就弹出提示。点“立即更新”即可下载新版本、替换应用并自动重启。麦克风和辅助功能权限在更新后不会丢失。",
+      "f3.h": "自动更新", "f3.p": "新版本在后台安静下载，核对无误才会使用。点“重启以更新”，或者直接退出，更新就装好了。听写进行中绝不重启。麦克风和辅助功能权限在更新后不会丢失。",
       "st.kicker": "工作室",
       "st.h2": "工作室包含“转写”“朗读”“音效”和“作曲”。",
       "st.p": "在支持的 Mac 上，可转写录音或链接、批量保存文稿、制作字幕、朗读文字、给视频配音效或作曲。音频在你的 Mac 上处理。可选的 AI 会议纪要使用你选择的服务。",

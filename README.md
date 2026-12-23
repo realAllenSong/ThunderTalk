@@ -41,12 +41,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.28
+## What's new in v1.29
 
-- **Tell a cloud voice how to read**: `thundertalk speak --engine gemini --style "warm, upbeat, a little fast"` passes a plain-language direction to Gemini 3.8 TTS (and OpenAI's gpt TTS models). In my test, the same two sentences in Callirrhoe's voice took 5.9 s with a bright, quick direction and 10.3 s with a slow, hushed one. The key stays inside ThunderTalk; scripts and agents never touch it. Other engines take the option and say they ignore it, so nothing breaks.
-- **Cloud voices read a paragraph in one go**: I now send one request per paragraph instead of one per sentence or two, so the tone carries from sentence to sentence and free quotas last longer. A per-minute rate limit is waited out once instead of failing the job.
+- **Only my voice**: on a train or in an open office, only what you say is written. What others say in your pauses is silenced, and when they talk over you, a small model I trained lifts your voice out. It learns your voice from about 20 seconds of your own dictations, and the voiceprint stays on your Mac. Off by default, in **Settings**.
+- **It installs itself**: open the download, double-click the icon, and ThunderTalk moves into Applications and opens. A rebuilt first-run setup starts with your language and downloads the model in the background.
+- **Updates arrive on their own**: they download quietly and go in when you click **Restart to Update** or quit, never during a dictation.
 
-Last release (v1.27): dictation hears you in loud places; nothing is lost if the app goes away mid-dictation.
+Last release (v1.28): cloud voices take a direction on how to read; updates in mainland China come from ModelScope first.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
@@ -111,6 +112,7 @@ Command line and agents: `thundertalk foley VIDEO --out OUT [--prompt …] [--fa
 - **The text arrives within a second, however long you speak:** finished stretches are recognized while you keep talking.
 - **Live Preview** shows provisional words in the recording bar as you speak. **Esc** cancels a dictation and nothing is pasted. The bar sits at the top or bottom of the screen, or wherever you drag it, on the display you are typing on.
 - Chinese, English, and both in one sentence. Spoken numbers become digits ("twenty five" → 25, "三百五十二" → 352).
+- **Only my voice** (off by default): the people around you are left out of your text. The voiceprint is learned from your own dictations and stays on this Mac.
 - **Names come out right:** ThunderTalk ASR is trained on product names and technical terms. Add your own **hotwords** (they change only the places that sound like them), and names already in the text box you dictate into are spelled the way they are written there.
 - No sentences invented from background noise, and quiet voices are kept. A dictation is never lost: long takes are recognized in pieces at your pauses, and every take is saved to **History**.
 - **Recent recordings:** on by default; the last 20 dictations are kept as small audio files with their recognition details in `~/.thundertalk/recordings/`, on this Mac only (**Settings ▸ Keep recent recordings**).
@@ -126,8 +128,8 @@ Command line and agents: `thundertalk foley VIDEO --out OUT [--prompt …] [--fa
 
 **Everyday details**
 
-- A guided first run: welcome, permissions, choose a model, try it, and four things worth knowing.
-- Updates in one click, with a short note on what changed. Model downloads show real progress, resume after an interruption, and cancel at once.
+- A guided first run: language, model, permissions, a short tour, and a first try. The model downloads in the background meanwhile.
+- Updates download in the background and go in when you restart or quit, with a short note on what changed. Model downloads show real progress, resume after an interruption, and cancel at once.
 - Optional speaker mute while recording, so the microphone does not pick up your own audio.
 - A memory profile (Settings, Performance) for roughly 3 GB less RAM. Studio models free their memory after three minutes idle; dictation keeps its model resident.
 - Signed with an Apple Developer ID and notarized by Apple; microphone and Accessibility permissions survive updates.
@@ -166,7 +168,7 @@ brew install --cask realallensong/tap/thundertalk
 
 (If Homebrew says the tap isn't trusted, run `brew trust realallensong/tap` once, then the line above.)
 
-Or download the disk image (`.dmg`) from the [website](https://thundertalk.entropinia.com/) or [Releases](https://github.com/realAllenSong/ThunderTalk/releases/latest), open it, drag **ThunderTalk** into **Applications**, and open it from there. On first launch, grant **Microphone** and **Accessibility** access when prompted (Accessibility is what lets ThunderTalk type the text for you).
+Or download the disk image (`.dmg`) from the [website](https://thundertalk.entropinia.com/) or [Releases](https://github.com/realAllenSong/ThunderTalk/releases/latest), open it and double-click **ThunderTalk**: it moves into **Applications**, opens, and ejects the disk image. (Dragging it into Applications yourself works too.) On first launch, grant **Microphone** and **Accessibility** access when prompted (Accessibility is what lets ThunderTalk type the text for you).
 
 ThunderTalk is signed with an Apple Developer ID and notarised by Apple, so it opens like any other downloaded app.
 
@@ -327,7 +329,7 @@ Smaller chips will be slower. If you have another Mac, the numbers from `Thunder
 
 ### Disk space
 
-- **App bundle:** about 592 MiB on disk; the zip download is about 224 MB (214 MiB). Measured against the installed v1.6.4 bundle: 961 MiB on disk and a 330 MB zip. PyTorch, torchaudio, SymPy, mpmath and NetworkX are an optional 90 MB download used only by translation. Model weights are additional.
+- **App bundle:** about 690 MiB on disk; the disk image is about 255 MB (243 MiB) and the zip 276 MB (263 MiB). Measured against the installed v1.6.4 bundle: 961 MiB on disk and a 330 MB zip. PyTorch, torchaudio, SymPy, mpmath and NetworkX are an optional 90 MB download used only by translation. Model weights are additional.
 - **Minimum to run:** about 1.1 GB (the app plus SenseVoice-Small).
 - **Recommended with translation:** about 13 GB free (the app, Qwen3-ASR-0.6B, SeamlessM4T and working files).
 
@@ -352,7 +354,7 @@ The author's own setup: **ThunderTalk ASR 0.6B with hotwords** for plain transcr
 
 ## Updates
 
-ThunderTalk checks GitHub Releases shortly after it launches and shows a small prompt when a newer version exists. **Update Now** switches to the About page, downloads the new zip, quits, swaps the bundle in `/Applications/ThunderTalk.app`, removes the quarantine attribute and relaunches. **Later** dismisses the prompt until the next launch. You can also check by hand from **About, Check for Updates**.
+ThunderTalk looks for a newer version shortly after it launches and every 4 hours after that. It asks GitHub, the R2 mirror and ModelScope, downloads the update in the background, and checks its SHA-256, our Developer ID signature and Apple's notarization. A small **Restart to Update** then appears in the sidebar, the menu-bar menu and **About**. If you don't click it, the update goes in when you quit. It never restarts during a dictation or while a job is running.
 
 After an update you may need to grant **Accessibility** and **Microphone** access again; see [After an update, the hotkey or microphone stops working](#after-an-update-the-hotkey-or-microphone-stops-working).
 
