@@ -1442,10 +1442,15 @@
     }
     function onLang(fn) { langListeners.push(fn); }
     $$(".lang button").forEach(function (b) {
-      b.addEventListener("click", function () {
-        if (b.getAttribute("data-lang") === "zh") return;
-        try { localStorage.setItem("tt-lang", "en"); } catch (e) {}
-        location.href = "/?lang=en";
+      b.addEventListener("click", function () {   // each language has its own page; arrive at the section being read
+        var l = b.getAttribute("data-lang"), at = "";
+        if (l === lang) return;
+        $$(".links a").forEach(function (a) {
+          var s = $(a.getAttribute("href"));
+          if (s && s.getBoundingClientRect().top < innerHeight / 2) at = a.getAttribute("href");
+        });
+        try { localStorage.setItem("tt-lang", l); } catch (e) {}
+        location.href = (l === "zh" ? "/zh/" : "/?lang=en") + at;
       });
     });
     var qs = /[?&]lang=(en|zh)/.exec(location.search);

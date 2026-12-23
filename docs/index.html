@@ -12,6 +12,15 @@
   <link rel="alternate" hreflang="en" href="https://thundertalk.entropinia.com/" />
   <link rel="alternate" hreflang="zh-CN" href="https://thundertalk.entropinia.com/zh/" />
   <link rel="alternate" hreflang="x-default" href="https://thundertalk.entropinia.com/" />
+  <script>
+    /* One address per language: Chinese readers go to /zh/. ?lang= decides for one visit, then an earlier click, then the browser. */
+    (function () {
+      var l = (/[?&]lang=(en|zh)/.exec(location.search) || [])[1];
+      if (!l) { try { l = localStorage.getItem("tt-lang"); } catch (e) {} }
+      if (!l) l = /^zh/i.test(navigator.language || "") ? "zh" : "en";
+      if (l === "zh" && location.protocol !== "file:") location.replace("/zh/" + location.search.replace(/([?&])lang=zh(&|$)/, "$1").replace(/[?&]$/, "") + location.hash);
+    })();
+  </script>
   <meta name="robots" content="index, follow" />
 
   <!-- Open Graph -->
@@ -1408,7 +1417,16 @@
     }
     function onLang(fn) { langListeners.push(fn); }
     $$(".lang button").forEach(function (b) {
-      b.addEventListener("click", function () { setLang(b.getAttribute("data-lang"), true); });
+      b.addEventListener("click", function () {   // each language has its own page; arrive at the section being read
+        var l = b.getAttribute("data-lang"), at = "";
+        if (l === lang) return;
+        $$(".links a").forEach(function (a) {
+          var s = $(a.getAttribute("href"));
+          if (s && s.getBoundingClientRect().top < innerHeight / 2) at = a.getAttribute("href");
+        });
+        try { localStorage.setItem("tt-lang", l); } catch (e) {}
+        location.href = (l === "zh" ? "/zh/" : "/?lang=en") + at;
+      });
     });
     var qs = /[?&]lang=(en|zh)/.exec(location.search);
     var saved = qs ? qs[1] : null;

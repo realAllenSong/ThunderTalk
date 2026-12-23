@@ -91,13 +91,10 @@ def build(page: str) -> str:
                   lambda m: m[1] + html.escape(desc), body)
     body = re.sub(r'((?:src|href|poster)=")assets/', r"\1/assets/", body)
 
-    # Same script, already in Chinese. EN goes to the English page, which remembers the choice.
-    script = swap(script, '      b.addEventListener("click", function () { setLang(b.getAttribute("data-lang"), true); });\n',
-                  '      b.addEventListener("click", function () {\n'
-                  '        if (b.getAttribute("data-lang") === "zh") return;\n'
-                  '        try { localStorage.setItem("tt-lang", "en"); } catch (e) {}\n'
-                  '        location.href = "/?lang=en";\n'
-                  "      });\n")
+    # The script that sends Chinese readers here has no place on this page; the rest starts in Chinese.
+    body, sent = re.subn(r"  <script>\n    /\* One address per language.*?</script>\n", "", body, flags=re.S)
+    if sent != 1:
+        sys.exit("docs/index.html changed; build_zh_home.py no longer finds the script that opens /zh/")
     script = swap(script, "    setLang(saved, false);", '    setLang("zh", false);')
     page = body + script
     return page.replace("<!DOCTYPE html>\n", "<!DOCTYPE html>\n<!-- Written by tools/build_zh_home.py from docs/index.html. Edit that one. -->\n", 1)
