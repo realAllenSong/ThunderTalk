@@ -205,3 +205,52 @@ def test_no_update_on_quit_while_an_installer_is_putting_its_copy_there(tmp_path
     assert not relocate.being_replaced(app)
     (tmp_path / "apps/.ThunderTalk-moving-42.app").mkdir()
     assert relocate.being_replaced(app)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
+@pytest.mark.parametrize("dies,said", [(0, "1"), (2, "3")])
+def test_a_first_start_that_macos_ends_is_made_again(tool, tmp_path, dies, said):
+    """2026-12-23: the swap was right, but Gatekeeper ended the first start after 50 ms and the
+    installer waited 15 s for a window and closed without a word."""
+    app = tmp_path / "Dummy.app"
+    exe = app / "Contents/MacOS/dummy"
+    exe.parent.mkdir(parents=True)
+    (app / "Contents/Info.plist").write_text(
+        '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key>'
+        f"<string>test.thundertalk.dummy{dies}.{os.getpid()}</string><key>CFBundleExecutable</key><string>dummy</string>"
+        "<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>")
+    code = tmp_path / "dummy.m"                            # a real app: macOS waits for one to check in
+    code.write_text("""#import <AppKit/AppKit.h>
+int main(void) { @autoreleasepool {
+  NSString *log = @"%s/starts"; NSMutableString *t = [NSMutableString stringWithContentsOfFile:log encoding:4 error:nil] ?: [NSMutableString new];
+  [t appendString:@"x"]; [t writeToFile:log atomically:YES encoding:4 error:nil];
+  if (t.length <= %d) return 1;
+  [NSApplication sharedApplication];
+  dispatch_after(dispatch_time(0, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
+  [NSApp run]; } }""" % (tmp_path, dies))
+    subprocess.run(["xcrun", "clang", "-fobjc-arc", "-framework", "AppKit", str(code), "-o", str(exe)], check=True)
+    r = subprocess.run([str(tool), "--open", str(app)], capture_output=True, text=True, timeout=60)
+    assert r.stdout.split() == ["opened", "at", "try", said], r.stdout + r.stderr
+    assert (tmp_path / "starts").read_text().count("x") == int(said)
+
+
+def test_an_app_that_does_not_open_is_said_and_never_called_not_installed():
+    assert 'phase = .failed("e.open")' in SRC
+    assert 'case .failed("e.open"): return (w("done"), w("sub"))' in SRC
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS")
+def test_opening_the_running_app_again_shows_its_window():
+    """The window is closed and it sits in the menu bar: a double-click used to show nothing."""
+    from Foundation import NSAppleEventDescriptor, NSAppleEventManager
+
+    from thundertalk.core.platform_utils import on_reopen
+    shown = []
+    keep = on_reopen(lambda: shown.append(1))
+    four = lambda b: int.from_bytes(b, "big")                             # noqa: E731
+    event = NSAppleEventDescriptor.appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID_(
+        four(b"aevt"), four(b"rapp"), NSAppleEventDescriptor.currentProcessDescriptor(), -1, 0)
+    keep.handle_reply_(event, None)
+    assert shown == [1]
+    NSAppleEventManager.sharedAppleEventManager().removeEventHandlerForEventClass_andEventID_(four(b"aevt"), four(b"rapp"))
+    assert "on_reopen(_show_settings_window)" in (ROOT / "thundertalk/app.py").read_text(encoding="utf-8")

@@ -38,6 +38,7 @@ let words: [String: [String]] = [
     "e.trust": ["The copy did not pass its security check. Please download ThunderTalk again.", "文件没有通过安全检查，请重新下载 ThunderTalk。"],
     "e.running": ["ThunderTalk is still open. Quit it from the menu bar, then try again.", "ThunderTalk 还没退出。请从菜单栏退出它，再重试。"],
     "e.copy": ["ThunderTalk could not be moved. You can also drag it into Applications yourself.", "没能把 ThunderTalk 放进去。你也可以自己把它拖进“应用程序”。"],
+    "e.open": ["ThunderTalk is in Applications, but macOS did not open it. Try again, or open it from there.", "ThunderTalk 已经放进“应用程序”，但 macOS 没有打开它。请重试，或到那里打开。"],
 ]
 
 func say(_ key: String, _ zh: Bool) -> String { (words[key] ?? [key, key])[zh ? 1 : 0] }
@@ -141,6 +142,29 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
     return copyfile(from.path, to.path, state, copyfile_flags_t(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW)) == 0
 }
 
+/// Opens the app and stays with it until it is up (``ready``: its pid, the seconds it has lived).
+/// macOS scans a new app at its first start; right after a swap that scan can fail to read it, and
+/// the start is ended within a moment ("Gatekeeper policy blocked execution", seen 2026-12-23). The
+/// same app passes a little later, so a start that went away is made again. Returns how many starts
+/// it took, 0 when none held.
+@MainActor func bringUp(_ app: URL, _ arguments: [String]?, ready: (pid_t, Double) -> Bool) async -> Int {
+    for (n, pause) in [0, 1, 2, 4, 8, 15].enumerated() {
+        try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000_000)
+        let how = NSWorkspace.OpenConfiguration()
+        how.activates = arguments == nil
+        how.createsNewApplicationInstance = true          // this window belongs to the same bundle id
+        if let arguments { how.arguments = arguments }
+        guard let opened = try? await NSWorkspace.shared.openApplication(at: app, configuration: how) else { continue }
+        let since = Date()                                // a slow first start is not a failed one
+        while !opened.isTerminated, kill(opened.processIdentifier, 0) == 0 {
+            let lived = Date().timeIntervalSince(since)
+            if ready(opened.processIdentifier, lived) || lived > 90 { return n + 1 }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+    return 0
+}
+
 // MARK: - The move
 
 @MainActor final class Mover: ObservableObject {
@@ -167,6 +191,8 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
     /// "Don't wait": the user would rather have the new version than the recording or job.
     var dontWait = false
     var old: NSRunningApplication?                    // checks only
+    var then: [String]?                               // checks only: open the copy too, with these arguments
+    var tries = 0
     var running: [NSRunningApplication] {
         if let old { return old.isTerminated ? [] : [old] }
         return quiet ? [] : NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter {
@@ -177,7 +203,13 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
         if rehearsal { phase = .copying; return }
         // The same build is there already (they dragged it first, or opened the image again): just open that one.
         if FileManager.default.fileExists(atPath: target.path), let here = fingerprint(app), here == fingerprint(target) {
-            if let open = running.first { open.activate(); return leave() }
+            if !running.isEmpty {                         // it may sit in the menu bar without a window: opening it again shows it
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                p.arguments = [target.path]
+                try? p.run(); p.waitUntilExit()
+                return leave()
+            }
             return await open()
         }
         await place()
@@ -239,19 +271,16 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
 
     private func open() async {
         phase = .done
-        if quiet { return }
+        if quiet, then == nil { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
-        let how = NSWorkspace.OpenConfiguration()
-        how.activates = true
-        how.createsNewApplicationInstance = true          // this window belongs to the same bundle id
-        guard let opened = try? await NSWorkspace.shared.openApplication(at: target, configuration: how) else { phase = .failed("e.copy"); return }
-        // Stay until ThunderTalk is really on screen, so there is never a moment with nothing there.
-        for _ in 0..<150 where !onScreen(opened.processIdentifier) { try? await Task.sleep(nanoseconds: 100_000_000) }
+        tries = await bringUp(target, then) { [self] pid, seconds in then == nil ? onScreen(pid) : seconds > 2 }
+        if quiet { return }
+        if tries == 0 { phase = .failed("e.open"); return }
         for case let sheet as Sheet in NSApp.windows { await sheet.leave() }
         leave()
     }
 
-    private func onScreen(_ pid: pid_t) -> Bool {
+    fileprivate func onScreen(_ pid: pid_t) -> Bool {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return all.contains { w in
             w[kCGWindowOwnerPID as String] as? pid_t == pid && w[kCGWindowLayer as String] as? Int == 0
@@ -418,6 +447,7 @@ struct Pane: View {
             switch it.phase {
             case .done: return (w("done"), w("opening"))
             case .waiting: return (w("almost"), w("sub"))
+            case .failed("e.open"): return (w("done"), w("sub"))
             case .failed: return (w("notyet"), w("sub"))
             default: return (w("installing"), w("sub"))
             }
@@ -562,7 +592,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared, delegate = Delegate()
         app.delegate = delegate
         if let icon = value("--icon") { app.applicationIconImage = NSImage(contentsOfFile: icon) }
-        app.setActivationPolicy(args.contains("--headless") || value("--render") != nil ? .prohibited : value("--film") != nil ? .accessory : .regular)
+        app.setActivationPolicy(args.contains("--headless") || value("--render") != nil || value("--open") != nil ? .prohibited : value("--film") != nil ? .accessory : .regular)
         delegate.begin = {
             if args.contains("--headless") {
                 Task {
@@ -570,10 +600,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     print("image:", it.image ?? "none")
                     if let lock = value("--lock") { busyLock = lock }
                     if let pid = value("--old").flatMap({ pid_t($0) }) { it.old = NSRunningApplication(processIdentifier: pid) }
+                    it.then = value("--then")?.split(separator: " ").map(String.init)
                     await it.start()
+                    if it.then != nil { print("opened at try \(it.tries)") }
                     print(it.phase == .done ? "installed \(version(it.target)) \(it.done)/\(it.total)" : "\(it.phase)")
                     exit(it.phase == .done ? 0 : 1)
                 }
+            } else if let bundle = value("--open") {
+                Task { print("opened at try", await bringUp(URL(fileURLWithPath: bundle), []) { _, seconds in seconds > 2 }); exit(0) }
             } else if let folder = value("--render") { Task { await render(folder, here); exit(0) }
             } else if let folder = value("--film") { Task { await film(folder, here, zh: value("--lang") != "en"); exit(0) }
             } else {

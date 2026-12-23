@@ -80,6 +80,28 @@ def deactivate_app() -> None:
     _objc.objc_msgSend(_NSApp, _objc.sel_registerName(b"setActivationPolicy:"), 1)
 
 
+def on_reopen(show):
+    """Call *show* when the user opens the app again (Finder, Dock, Spotlight, ``open``) while it is
+    running. Qt only marks the app active, so with the window closed nothing would appear.
+    Keep the returned object: it is the handler."""
+    if _SYSTEM != "Darwin":
+        return None
+    try:
+        from Foundation import NSAppleEventManager, NSObject
+    except ImportError:
+        return None
+
+    class _Reopen(NSObject):
+        def handle_reply_(self, event, reply):
+            show()
+
+    handler = _Reopen.alloc().init()
+    four = lambda code: int.from_bytes(code, "big")                       # noqa: E731
+    NSAppleEventManager.sharedAppleEventManager().setEventHandler_andSelector_forEventClass_andEventID_(
+        handler, b"handle:reply:", four(b"aevt"), four(b"rapp"))
+    return handler
+
+
 # ---------------------------------------------------------------------------
 # macOS permission checks
 # ---------------------------------------------------------------------------

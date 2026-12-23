@@ -153,7 +153,7 @@ def _swap(tmp_path, monkeypatch, new_body, before="", ticks=1200):
     monkeypatch.undo()
     script = (new.parent / "install.sh").read_text().replace("/tmp/thundertalk-install.log", str(tmp_path / "log"))
     r = subprocess.run(["bash", "-c", script], timeout=60, env={
-        **os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "THUNDERTALK_WATCH_TICKS": str(ticks)})
+        **os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "THUNDERTALK_WATCH_TICKS": str(ticks), "THUNDERTALK_REOPEN_S": "0"})
     monkeypatch.setattr(updater, "_CACHE_DIR", cache)
     return old, r.returncode
 
@@ -163,6 +163,15 @@ def test_an_update_that_starts_stays_and_the_old_copy_goes(tmp_path, monkeypatch
     assert code == 0 and updater.bundle_version(app) == "2.0"
     assert updater.bad_version() == "" and updater.rolled_back_version() == ""
     assert [p.name for p in app.parent.iterdir()] == ["ThunderTalk.app"]      # no backup left behind
+
+
+def test_an_update_macos_ends_once_by_mistake_is_opened_again_and_stays(tmp_path, monkeypatch):
+    """Gatekeeper ended a good version 50 ms after its first start (2026-12-23); the next start passed."""
+    app, code = _swap(tmp_path, monkeypatch, "echo x >> '{tmp}/starts'\n[ $(wc -l < '{tmp}/starts') -ge 2 ] || exit 1\n"
+                                             "sleep 1; echo $$ > '{cache}/started'; sleep 2\n")
+    assert code == 0 and updater.bundle_version(app) == "2.0"
+    assert (tmp_path / "starts").read_text() == "x\nx\n"
+    assert updater.bad_version() == "" and updater.rolled_back_version() == ""
 
 
 def test_an_update_that_crashes_at_start_is_taken_back_out_and_the_old_one_opens(tmp_path, monkeypatch):

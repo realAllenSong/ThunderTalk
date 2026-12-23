@@ -1747,6 +1747,9 @@ def main() -> None:
         window.activateWindow()
 
     tray.open_action.triggered.connect(_show_settings_window)
+    from thundertalk.core.platform_utils import on_reopen
+    # Opened again while it sits in the menu bar. Once the event loop runs: AppKit sets its own handler as it starts.
+    QTimer.singleShot(0, lambda: setattr(app, "_reopen", on_reopen(_show_settings_window)))
     tray.toggle_requested.connect(pipe.toggle)
     tray.quit_action.triggered.connect(app.quit)
     tray.show()

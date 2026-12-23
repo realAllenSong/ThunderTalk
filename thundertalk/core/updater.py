@@ -498,13 +498,26 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool
 _WATCH = r"""STARTED=@STARTED@
 BIN="$OLD/Contents/MacOS/ThunderTalk"
 running() { ps -axwwo command= | BIN="$BIN" awk 'BEGIN { p = ENVIRON["BIN"] } length($0) >= length(p) && substr($0, length($0) - length(p) + 1) == p { f = 1 } END { exit !f }'; }
-up=""; gone=0; seen=""
+up=""
+watch() {
+gone=0; seen=""
 for i in $(seq 1 ${THUNDERTALK_WATCH_TICKS:-1200}); do
     if [ -f "$STARTED" ]; then up=1; break; fi
     if running; then seen=1; gone=0; else gone=$((gone + 1)); fi
     if [ -n "$seen" ] && [ "$gone" -ge 6 ]; then break; fi
     if [ -z "$seen" ] && [ "$gone" -ge 20 ]; then break; fi
     sleep 0.5
+done
+}
+watch
+# macOS can end the first start after a swap by mistake (its scan of the new app failed to read it);
+# the same app passes a moment later. Only a version that goes away three times is taken back out.
+for again in 1 2; do
+    if [ -n "$up" ] || running; then break; fi
+    echo 'the new version went away; opening it again'
+    sleep "${THUNDERTALK_REOPEN_S:-3}"
+    open "$OLD"
+    watch
 done
 if [ -z "$up" ] && ! running; then
     echo 'the new version did not start; putting the previous one back'
