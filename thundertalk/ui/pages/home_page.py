@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from thundertalk.core.history import HistoryStore
     from thundertalk.core.state import AppState
 
-_PAGE_SIZE = 60
+_PAGE_SIZE = 30          # rows are rebuilt after every dictation; about four screens
 _CLAMP_CHARS = 300
 _STAT_SIZES = (34, 30, 27, 24, 21)
 
@@ -541,9 +541,12 @@ class HomePage(QWidget):
         head.addWidget(self._clear_btn)
         self._root.addLayout(head)
 
-        self._list = QVBoxLayout()
+        self._list_host = QWidget()              # its own widget: hidden while refilled, search keeps the focus
+        self._list_host.setStyleSheet("background: transparent;")
+        self._list = QVBoxLayout(self._list_host)
+        self._list.setContentsMargins(0, 0, 0, 0)
         self._list.setSpacing(0)
-        self._root.addLayout(self._list)
+        self._root.addWidget(self._list_host)
         self._root.addStretch()
 
         # Permission polling only while this page is on screen.
@@ -626,6 +629,14 @@ class HomePage(QWidget):
         return q in entry.text.lower() or q in (entry.translation or "").lower()
 
     def _rebuild_list(self) -> None:
+        # Added to a visible list, every row lays the whole page out again (0.7 s for 60 rows).
+        self._list_host.hide()
+        try:
+            self._fill_list()
+        finally:
+            self._list_host.show()
+
+    def _fill_list(self) -> None:
         while self._list.count():
             item = self._list.takeAt(0)
             if item.widget():

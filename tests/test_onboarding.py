@@ -396,3 +396,134 @@ def test_no_string_is_defined_twice_and_every_setup_string_exists():
     ui = root.parent / "ui"
     used = set(re.findall(r'"(onb\.[a-z0-9_.]+[a-z0-9])"', (ui / "onboarding.py").read_text() + (ui / "setup_art.py").read_text()))
     assert len(used) > 50 and not [k for k in used if t(k) == k]
+
+
+# ── language: the example too, and no work for pages nobody sees ──
+
+def _painted(art, scene, monkeypatch):
+    """Every string a scene draws, at a moment when all of it is on screen."""
+    from PySide6.QtGui import QImage, QPainter
+    seen = []
+    monkeypatch.setattr(type(art), "_text", lambda self, p, r, s, *a, **k: seen.append(s))
+    monkeypatch.setattr(type(art), "_reveal", lambda self, p, r, line, *a: seen.append(line))
+    art.resize(500, 700)
+    art.scene = scene
+    img = QImage(500, 700, QImage.Format.Format_ARGB32)
+    for now in [x * 0.7 for x in range(30)]:
+        p = QPainter(img)
+        art.paint(p, now)
+        p.end()
+    return {x for x in seen if x and x not in ("ThunderTalk", art.key)}
+
+
+@pytest.mark.parametrize("scene", ["speak", "permissions", "tour:0", "tour:1", "tour:2", "tour:3", "try", "tips"])
+def test_the_picture_speaks_the_chosen_language(wizard, monkeypatch, scene):
+    import re
+    overlay, *_ = wizard
+    cjk = re.compile("[\u4e00-\u9fff]")
+    overlay._langs["en"].click()
+    english = _painted(overlay._art, scene, monkeypatch)
+    assert not [x for x in english if cjk.search(x)]
+    overlay._langs["zh"].click()
+    chinese = _painted(overlay._art, scene, monkeypatch)
+    assert not [x for x in chinese if re.search("[A-Za-z]{3}", x.replace("ThunderTalk", "")) and not cjk.search(x)]
+    assert scene == "try" or [x for x in chinese if cjk.search(x)]
+
+
+def test_changing_language_starts_the_example_over(wizard, monkeypatch):
+    overlay, *_ = wizard
+    restarted = []
+    monkeypatch.setattr(overlay._art, "restart", lambda: restarted.append(i18n.LANG))
+    overlay._langs["zh"].click()
+    overlay._langs["zh"].click()
+    assert restarted == ["zh"]
+
+
+# ── another model, without leaving setup ──
+
+def test_other_models_are_chosen_inside_setup(wizard):
+    overlay, page, _, _, _ = wizard
+    ended = []
+    overlay.finished.connect(ended.append)
+    overlay._go(onb.MODEL, animate=False)
+    best = overlay._best
+    overlay._m_other.click()
+    assert overlay._choices.isVisible() and not overlay._m_card.isVisible() and overlay._step == onb.MODEL
+    assert overlay._choice_rows[best.id].isChecked()
+    overlay._back.click()                              # back closes the list, not the step
+    assert overlay._step == onb.MODEL and overlay._m_card.isVisible() and not overlay._choices.isVisible()
+    overlay._m_other.click()
+    overlay._choice_rows["sensevoice-small-int8"].click()
+    assert overlay._m_card.isVisible() and overlay._m_name.text() == "SenseVoice-Small"
+    assert overlay._m_for.text() == t("onb.model.chosen")
+    page.hardware_detected.emit(page.hardware)         # detected late: their choice stands
+    assert overlay._rec.id == "sensevoice-small-int8"
+    overlay._next.click()
+    assert overlay._step == onb.PERMISSIONS and page.started == ["sensevoice-small-int8"] and not ended
+
+
+def test_continuing_from_the_open_list_uses_the_marked_model(wizard):
+    overlay, page, _, _, _ = wizard
+    overlay._go(onb.MODEL, animate=False)
+    overlay._m_other.click()
+    overlay._next.click()
+    assert page.started == [overlay._best.id] and overlay._step == onb.PERMISSIONS
+    overlay._back.click()
+    assert overlay._m_card.isVisible() and not overlay._choices.isVisible()
+
+
+def test_a_working_model_is_replaced_only_when_another_is_picked(wizard, monkeypatch):
+    overlay, page, _, state, _ = wizard
+    monkeypatch.setattr("thundertalk.ui.onboarding.is_downloaded", lambda mid: True)
+    state.set_model_ready("sensevoice-small-int8")
+    overlay._go(onb.MODEL, animate=False)
+    overlay._next.click()
+    assert not page.activated
+    overlay._go(onb.MODEL, animate=False)
+    overlay._m_other.click()
+    overlay._choice_rows[overlay._best.id].click()     # even when it is the recommended one
+    assert overlay._next.text() == t("onb.model.use")
+    overlay._next.click()
+    assert page.activated == [overlay._best.id]
+
+
+def test_choices_fit_the_mac(monkeypatch):
+    monkeypatch.setattr("thundertalk.ui.onboarding.is_downloaded", lambda mid: False)
+    by = {m.id: m for m in models.BUILTIN_MODELS}
+    small = onb.model_choices(by["qwen3-asr-06b-int8"])
+    assert small[0].id == "qwen3-asr-06b-int8" and all(m.runs_on_cpu for m in small) and len(small) >= 3
+    big = [m.id for m in onb.model_choices(by["qwen3-asr-06b-tuned-mlx"])]
+    assert big[0] == "qwen3-asr-06b-tuned-mlx" and "qwen3-asr-06b-int8" not in big and "apple-speech" not in big
+    assert set(onb._CHOICES) <= set(by)
+
+
+def test_a_picked_model_resumes_after_a_restart(qapp, isolated_home, monkeypatch):
+    monkeypatch.setattr("thundertalk.ui.onboarding.is_downloaded", lambda mid: False)
+    settings, page, host = Settings(), FakeModels(), QWidget()
+    settings.set("pending_model", "sensevoice-small-int8")
+    settings.set("onboarding_step", onb.TOUR)
+    overlay = OnboardingOverlay(host, settings, AppState(), page)
+    assert overlay._step == onb.TOUR and page.started == ["sensevoice-small-int8"]
+    overlay._perm_timer.stop()
+
+
+def test_covered_pages_wait_until_setup_ends(qapp, isolated_home, monkeypatch):
+    from thundertalk.core.history import HistoryStore
+    from thundertalk.ui.main_window import MainWindow
+    monkeypatch.setattr(MainWindow, "_setup_macos_titlebar", lambda self: None, raising=False)
+    i18n.set_language("en")
+    window = MainWindow(Settings(), HistoryStore(), AppState())
+    window.show()
+    window.show_onboarding()
+    calls = []
+    monkeypatch.setattr(window.home_page, "retranslate", lambda: calls.append(i18n.LANG))
+    window._onboarding._langs["zh"].click()
+    assert not calls and not window._stack.isVisible()
+    for _ in range(8):
+        window._catch_up_one()
+    assert not calls and window._stale_pages == [window.home_page]
+    window._onboarding._finish(True)
+    assert calls == ["zh"] and window._stack.isVisible() and not window._stale_pages
+    i18n.set_language("en")
+    assert calls == ["zh", "en"]                       # without setup: at once
+    window.close()

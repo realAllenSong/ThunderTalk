@@ -1700,6 +1700,7 @@ def main() -> None:
         if state.model_status in (st.MODEL_NONE, st.MODEL_ERROR):
             if model_id == settings.get("pending_model"):
                 _tell_when_ready["id"] = model_id
+        if state.model_status in (st.MODEL_NONE, st.MODEL_ERROR) or model_id == settings.get("pending_model"):
             window.models_page.activate_model(model_id)
         if model_id == settings.get("pending_model"):
             settings.set("pending_model", "")
@@ -1748,15 +1749,17 @@ def main() -> None:
 
     # First run → guided setup. Anyone who already has a model (i.e. every
     # existing user) is marked done silently so upgrades don't nag.
+    # Setup left half way (macOS asks for a restart after a permission) is not
+    # such a user, even though its model may already be active.
     if not settings.get("onboarding_done"):
-        if settings.active_model_id:
+        if settings.active_model_id and not settings.get("onboarding_step"):
             settings.set("onboarding_done", True)
         else:
             window.show_onboarding()       # resumes an unfinished download itself
     else:
         from thundertalk.core.models import find, is_downloaded
         pending = settings.get("pending_model")
-        if pending and find(pending) is not None and not settings.active_model_id:
+        if pending and find(pending) is not None:
             if is_downloaded(pending):
                 window.models_page.activate_model(pending)
                 settings.set("pending_model", "")

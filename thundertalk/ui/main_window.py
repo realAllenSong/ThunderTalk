@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,7 +26,7 @@ from thundertalk.core.history import HistoryStore
 from thundertalk.core.i18n import bus as i18n_bus, t
 from thundertalk.core.settings import Settings
 from thundertalk.core.state import AppState
-from thundertalk.ui import theme
+from thundertalk.ui import motion, theme
 from thundertalk.ui.pages.about_page import AboutPage
 from thundertalk.ui.pages.home_page import HomePage
 from thundertalk.ui.pages.hotwords_page import HotwordsPage
@@ -358,6 +358,10 @@ class MainWindow(QMainWindow):
         self._state.model_changed.connect(self._refresh_status)
         self._state.recording_changed.connect(lambda _s: self._refresh_status())
         self._state.hotkey_changed.connect(lambda _k: self._refresh_status())
+        self._stale_pages: list[QWidget] = []
+        self._catch_up_timer = QTimer(self)
+        self._catch_up_timer.setSingleShot(True)
+        self._catch_up_timer.timeout.connect(self._catch_up_one)
         i18n_bus.language_changed.connect(self._retranslate)
         self._refresh_status()
 
@@ -397,10 +401,27 @@ class MainWindow(QMainWindow):
     def _retranslate(self) -> None:
         for btn, label in zip(self._nav_buttons, _nav_items()):
             btn.set_label(label)
-        for page in self._pages():
-            if page is not self._proofread_page and hasattr(page, "retranslate"):
-                page.retranslate()
+        # These two listen for themselves.
+        self._stale_pages = [p for p in self._pages() if hasattr(p, "retranslate")
+                             and p not in (self._proofread_page, self._settings_page)]
+        if self._onboarding is None:
+            self._catch_up()
+        else:                           # out of sight behind setup: one at a time, once its motion is over
+            self._catch_up_timer.start(600)
         self._refresh_status()
+
+    def _catch_up_one(self) -> None:
+        # Home rebuilds its whole list (0.2 s): it waits for the moment it is shown.
+        page = next((p for p in self._stale_pages if p is not self._home_page), None)
+        if page is not None:
+            self._stale_pages.remove(page)
+            page.retranslate()
+            self._catch_up_timer.start(80)
+
+    def _catch_up(self) -> None:
+        self._catch_up_timer.stop()
+        while self._stale_pages:
+            self._stale_pages.pop(0).retranslate()
 
     # ── Navigation ───────────────────────────────────────────────
 
@@ -500,19 +521,25 @@ class MainWindow(QMainWindow):
         self._onboarding = ov
 
         def _done(completed: bool) -> None:
-            self._onboarding = None
+            def reveal() -> None:
+                self._onboarding = None
+                ov.hide()
+                self._catch_up()
+                self._stack.show()
+            motion.swap(self.centralWidget(), reveal, QColor(theme.BG_BASE), 0, 320)
             ov.deleteLater()
-            if completed:
+            if completed and self._state.model_status == st.MODEL_READY and self._state.permissions_ok:
                 self.show_toast(t("toast.setup_done"), "success", 3600)
             if on_finished:
                 on_finished(completed)
 
         ov.finished.connect(_done)
-        ov.navigate_requested.connect(self.navigate)
         ov.setGeometry(self.centralWidget().rect())
         ov.show()
         ov.raise_()
         self._title_strip.raise_()
+        # Covered pages still lay out and paint: a long history cost setup most of a second per change.
+        self._stack.hide()
 
     def accept_onboarding_dictation(self, text: str) -> bool:
         if self._onboarding is None or not self._onboarding.isVisible():

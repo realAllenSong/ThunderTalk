@@ -45,6 +45,11 @@ class SetupArt(QWidget):
             self._clock.restart()
         self.update()
 
+    def restart(self) -> None:
+        """Play the scene from its beginning (the language changed: no half-typed old line)."""
+        self._clock.restart()
+        self.update()
+
     def set_permissions(self, mic: bool, acc: bool) -> None:
         self.mic, self.acc = mic, acc
         if not self._timer.isActive():

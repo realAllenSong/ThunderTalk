@@ -8,6 +8,7 @@ import secrets
 import time
 from typing import Optional
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 _DIR = Path.home() / ".thundertalk"
@@ -15,6 +16,7 @@ _JSONL_PATH = _DIR / "history.jsonl"
 _LEGACY_PATH = _DIR / "history.json"
 
 
+@lru_cache(maxsize=20000)          # every total asks for every take again
 def count_units(text: str) -> int:
     """Rough "word" count that works for mixed English/CJK dictation:
     one unit per latin word plus one per CJK character (which is how

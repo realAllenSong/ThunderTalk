@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QStackedWidget,
     QTextEdit,
     QVBoxLayout,
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
 from thundertalk.core import i18n
 from thundertalk.core import state as st
 from thundertalk.core.i18n import t
-from thundertalk.core.models import BUILTIN_MODELS, is_downloaded
+from thundertalk.core.models import BUILTIN_MODELS, find, is_downloaded
 from thundertalk.ui import motion, theme
 from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
@@ -65,6 +66,39 @@ def recommended_model(hardware=None):
         mlx_ok = asr._IS_APPLE_SILICON and all(find_spec(n) for n in ("mlx", "mlx_qwen3_asr"))
     rid = TUNED_QWEN_ID if mlx_ok and tuned_fits(hw) else "qwen3-asr-06b-int8"
     return next(m for m in BUILTIN_MODELS if m.id == rid)
+
+
+# Worth offering for dictation, best first. Everything else (other builds, cloud models)
+# stays on the Models page, for after setup.
+_CHOICES = ("qwen3-asr-06b-tuned-mlx", "qwen3-asr-06b-int8", "cohere-transcribe-2-8bit-mlx",
+            "cohere-transcribe-2-nano-8bit-mlx", "qwen3-asr-17b-mlx", "sensevoice-small-int8",
+            "parakeet-tdt-06b-v3-int8", "apple-speech")
+
+
+def model_choices(recommended) -> list:
+    """The recommended model first, then the others that run well on this Mac."""
+    mlx = not recommended.runs_on_cpu
+    out = [recommended]
+    for m in BUILTIN_MODELS:
+        if m.id not in _CHOICES or m.id == recommended.id:
+            continue
+        if m.built_in:
+            if not is_downloaded(m.id):           # macOS has no on-device language here
+                continue
+        elif (not m.runs_on_cpu and not mlx) or (m.id == "qwen3-asr-06b-int8" and mlx):
+            continue
+        out.append(m)
+    return out[:1] + sorted(out[1:], key=lambda m: _CHOICES.index(m.id))
+
+
+def _model_line(m) -> str:
+    parts = [t("onb.model.builtin") if m.built_in else _fmt_size(m.size_mb),
+             f"{m.language_count} {t('models.languages')}"]
+    if not m.supports_chinese:
+        parts.append(t("onb.model.no_chinese"))
+    if not m.built_in and is_downloaded(m.id):
+        parts.append(t("onb.model.fact.here"))
+    return " · ".join(parts)
 
 
 def _download_failure_key(message: str) -> str:
@@ -113,14 +147,14 @@ class _Steps(QWidget):
 class _Option(QAbstractButton):
     """A large single choice: name, a line under it, and a ring that fills."""
 
-    def __init__(self, title: str, sub: str) -> None:
+    def __init__(self, title: str, sub: str, tag: str = "", height: int = 72) -> None:
         super().__init__()
-        self._title, self._sub = title, sub
+        self._title, self._sub, self._tag = title, sub, tag
         self.setText(title)
-        self.setAccessibleName(f"{title}, {sub}")
+        self.setAccessibleName(", ".join(x for x in (title, tag, sub) if x))
         self.setCheckable(True)
         self.setAutoExclusive(True)
-        self.setFixedHeight(72)
+        self.setFixedHeight(height)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
@@ -134,12 +168,18 @@ class _Option(QAbstractButton):
                  QPen(theme._BORDER_STRONG_C if self.underMouse() or self.hasFocus() else theme._BORDER_DEFAULT_C, 1))
         p.drawRoundedRect(r, 10, 10)
         p.setPen(QColor(theme.TEXT_PRIMARY))
-        p.setFont(theme.font_serif(18))
+        p.setFont(theme.font_serif(18 if self.height() >= 72 else 15))
         left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        p.drawText(QRectF(20, 12, r.width() - 80, 26), left, self._title)
+        top = self.height() / 2 - 24
+        p.drawText(QRectF(20, top, r.width() - 80, 26), left, self._title)
+        if self._tag:
+            x = 20 + p.fontMetrics().horizontalAdvance(self._title) + 10
+            p.setFont(theme.font(11, bold=True))
+            p.setPen(QColor(theme.ACCENT_ORANGE_HOVER))
+            p.drawText(QRectF(x, top, r.width() - 60 - x, 26), left, self._tag)
         p.setPen(QColor(theme.TEXT_MUTED))
         p.setFont(theme.font(12))
-        p.drawText(QRectF(20, 39, r.width() - 80, 20), left, self._sub)
+        p.drawText(QRectF(20, top + 27, r.width() - 80, 20), left, self._sub)
         ring = QRectF(r.right() - 40, r.center().y() - 10, 20, 20)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(theme.INK), 6) if on else QPen(theme._BORDER_STRONG_C, 1.5))
@@ -311,7 +351,6 @@ def _page() -> tuple[QWidget, QVBoxLayout]:
 
 class OnboardingOverlay(QWidget):
     finished = Signal(bool)            # completed?
-    navigate_requested = Signal(str)
 
     def __init__(self, parent: QWidget, settings: "Settings", state: "AppState",
                  models_page: Optional["ModelsPage"] = None) -> None:
@@ -322,7 +361,11 @@ class OnboardingOverlay(QWidget):
         self._first_run = not settings.get("onboarding_done")
         self._step = LANGUAGE
         self._hardware = getattr(models_page, "hardware", None)
-        self._rec = recommended_model(self._hardware)
+        self._best = recommended_model(self._hardware)
+        self._rec = self._best           # the model to use: the recommended one, or the one they picked
+        if self._first_run:
+            self._rec = find(settings.get("pending_model") or "") or self._rec
+        self._picked = self._rec is not self._best       # their own choice, not ours
         self._failure_key = "onb.model.failed"
         self._trial_succeeded = False
         self._dl_phase = "idle"          # idle | downloading | cancelling | failed
@@ -403,9 +446,24 @@ class OnboardingOverlay(QWidget):
         # Setup closed half way (macOS asks for a restart after some permissions): carry on there.
         at = self._settings.get("onboarding_step") if self._first_run else LANGUAGE
         self._step = at if isinstance(at, int) and LANGUAGE <= at <= _LAST else LANGUAGE
+        self._warm = False
         self.retranslate()
         if self._first_run and self._settings.get("pending_model") == self._rec.id:
             self._on_model_action()
+
+    def _warm_type(self) -> None:
+        """Rehearse the other language once, unseen: its typefaces load now (about 80 ms),
+        not on the first click."""
+        if self._closing or not motion.enabled():
+            return
+        chosen = i18n.LANG
+        i18n.LANG = "en" if chosen == "zh" else "zh"
+        try:
+            self.retranslate()
+            self._stack.grab()
+        finally:
+            i18n.LANG = chosen
+            self.retranslate()
 
     # ── painting ──
     def paintEvent(self, ev) -> None:
@@ -482,8 +540,19 @@ class OnboardingOverlay(QWidget):
         self._m_status = _sub(px=13)
         ly.addWidget(self._m_status)
         self._m_other = theme.make_button("", "ghost", 32, font_px=12)
-        self._m_other.clicked.connect(self._on_other_model)
+        self._m_other.clicked.connect(lambda: self._show_choices(True))
         ly.addWidget(self._m_other, alignment=Qt.AlignmentFlag.AlignLeft)
+        # The other models, in the same place: choosing one never leaves setup.
+        self._choices = QScrollArea()
+        self._choices.setWidgetResizable(True)
+        self._choices.setFrameShape(QScrollArea.Shape.NoFrame)
+        self._choices.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._choices.setStyleSheet("background: transparent;")
+        self._choices.hide()
+        ly.addWidget(self._choices, stretch=20)
+        self._m_more = _sub(px=12, color=theme.TEXT_MUTED)
+        self._m_more.hide()
+        ly.addWidget(self._m_more)
         ly.addStretch(1)
         return w
 
@@ -563,6 +632,8 @@ class OnboardingOverlay(QWidget):
         forward = step >= self._step
         moved = step != self._step
         self._step = step
+        if moved:
+            self._set_choices(False)
         if animate and moved:
             motion.swap(self._stack, self._show_step, QColor(theme.BG_BASE), 28 if forward else -28)
         else:
@@ -595,20 +666,23 @@ class OnboardingOverlay(QWidget):
         self._refresh_model()
 
     def _on_back(self) -> None:
+        if self._choosing:
+            self._show_choices(False)
+            return
         self._go(self._step - 1)
 
     def _on_next(self) -> None:
         if self._step == DONE:
             self._finish(True)
             return
-        if self._step == MODEL and self._state.model_status not in (st.MODEL_READY, st.MODEL_LOADING):
+        if self._step == MODEL and self._needs_model():
             self._on_model_action()
         self._go(self._step + 1)
 
     def _update_next(self) -> None:
         s, kind, enabled = self._step, "primary", True
         text = t("onb.next")
-        if s == MODEL and self._state.model_status not in (st.MODEL_READY, st.MODEL_LOADING):
+        if s == MODEL and self._needs_model():
             if self._dl_phase in ("idle", "failed"):
                 text = t("onb.model.use" if is_downloaded(self._rec.id) else "onb.model.background")
         elif s == PERMISSIONS and not self._state.permissions_ok:
@@ -641,6 +715,7 @@ class OnboardingOverlay(QWidget):
         self._settings.set("language", code)
         # retranslate() runs from the bus, for this overlay and the window behind it.
         motion.swap(self._stack, lambda: i18n.set_language(code), QColor(theme.BG_BASE), 0, 260)
+        self._art.restart()              # the example starts over, in the language just chosen
 
     # ── what it does ──
     def _show_feature(self, i: int, chosen: bool = False) -> None:
@@ -696,6 +771,9 @@ class OnboardingOverlay(QWidget):
         self._state.refresh_permissions()
 
     def showEvent(self, event) -> None:
+        if not self._warm:
+            self._warm = True
+            QTimer.singleShot(0, self._warm_type)      # sized by now, and before anything moves
         super().showEvent(event)
         if self._step >= PERMISSIONS and not self._closing:
             self._state.refresh_permissions()
@@ -707,22 +785,71 @@ class OnboardingOverlay(QWidget):
 
     # ── model ──
     def _on_hardware(self, hardware) -> None:
-        if self._step > MODEL or self._dl_phase != "idle":
-            return  # Never switch the model after consent or during a transfer.
+        if self._step > MODEL or self._dl_phase != "idle" or self._picked:
+            return  # Never switch the model after consent, a choice of their own, or during a transfer.
         self._hardware = hardware
-        self._rec = recommended_model(hardware)
+        self._rec = self._best = recommended_model(hardware)
         self._refresh_recommendation()
         self._refresh_model()
 
     def _refresh_recommendation(self) -> None:
         rec = self._rec
+        self._m_for.setText(t("onb.model.for" if rec is self._best else "onb.model.chosen"))
         self._m_name.setText(rec.name)
-        facts = (("onb.model.fact.size", _fmt_size(rec.size_mb)),
+        here = is_downloaded(rec.id)
+        self._m_sub.setText(t("onb.model.sub.here" if here else "onb.model.sub"))
+        facts = (("onb.model.fact.size", t("onb.model.builtin") if rec.built_in else _fmt_size(rec.size_mb)),
                  ("onb.model.fact.languages", str(rec.language_count)),
-                 ("onb.model.fact.network", t("onb.model.fact.offline")))
+                 ("onb.model.fact.here" if here else "onb.model.fact.network", t("onb.model.fact.offline")))
         for (a, b), (key, value) in zip(self._m_facts, facts):
             a.setText(t(key))
             b.setText(value)
+
+    # ── choosing another model, without leaving ──
+    _choosing = False
+
+    def _needs_model(self) -> bool:
+        """Is there something to load or fetch? Not when a model works and they did not pick another."""
+        s = self._state
+        if s.model_status in (st.MODEL_READY, st.MODEL_LOADING):
+            return self._picked and s.model_id != self._rec.id
+        return True
+
+    def _fill_choices(self) -> None:
+        holder = QWidget()
+        ly = QVBoxLayout(holder)
+        ly.setContentsMargins(0, 0, 0, 0)
+        ly.setSpacing(8)
+        self._choice_rows = {}
+        for m in model_choices(self._best):
+            row = _Option(m.name, _model_line(m), t("onb.model.tag") if m is self._best else "", 60)
+            row.setChecked(m.id == self._rec.id)
+            row.clicked.connect(lambda _=False, m=m: self._choose(m))
+            ly.addWidget(row)
+            self._choice_rows[m.id] = row
+        ly.addStretch(1)
+        self._choices.setWidget(holder)
+
+    def _set_choices(self, on: bool) -> None:
+        self._choosing = on
+        if on:
+            self._fill_choices()
+        self._m_title.setText(t("onb.model.pick" if on else "onb.model.title"))
+        self._m_sub.setVisible(not on)
+        self._m_card.setVisible(not on)
+        self._choices.setVisible(on)
+        self._m_more.setVisible(on)
+        self._refresh_model()
+
+    def _show_choices(self, on: bool) -> None:
+        motion.swap(self._stack, lambda: self._set_choices(on), QColor(theme.BG_BASE), 28 if on else -28)
+
+    def _choose(self, model) -> None:
+        self._rec, self._picked = model, True
+        if self._dl_phase == "failed":
+            self._dl_phase = "idle"
+        self._refresh_recommendation()
+        self._show_choices(False)
 
     def _can_try(self) -> bool:
         return self._state.model_status == st.MODEL_READY and self._state.permissions_ok
@@ -733,7 +860,7 @@ class OnboardingOverlay(QWidget):
         s, line = self._state, self._line
         busy = self._dl_phase in ("downloading", "cancelling")
         failed = ""
-        if s.model_status == st.MODEL_READY:
+        if s.model_status == st.MODEL_READY and (self._dl_phase == "idle" or s.model_id == self._rec.id):
             line.show_state("✓ " + t("onb.model.ready"), theme.SUCCESS, False)
         elif s.model_status == st.MODEL_LOADING:
             line.show_state(t("onb.model.loading"), theme.TEXT_SECONDARY, True)
@@ -753,8 +880,8 @@ class OnboardingOverlay(QWidget):
         in_use = s.model_status == st.MODEL_READY and s.model_name
         self._m_status.setText(failed or (t("onb.model.in_use").format(name=s.model_name) if in_use else ""))
         self._m_status.setStyleSheet(f"color: {theme.ERROR if failed else theme.SUCCESS}; font-size: 13px; background: transparent;")
-        self._m_status.setVisible(bool(self._m_status.text()))
-        self._m_other.setVisible(not busy and s.model_status not in (st.MODEL_READY, st.MODEL_LOADING))
+        self._m_status.setVisible(bool(self._m_status.text()) and not self._choosing)
+        self._m_other.setVisible(not busy and s.model_status != st.MODEL_LOADING and not self._choosing)
         self._refresh_try_status()
         self._refresh_done()
         self._update_next()
@@ -787,10 +914,6 @@ class OnboardingOverlay(QWidget):
             self._models.cancel_download(self._rec.id)
         self._dl_phase = "cancelling"
         self._refresh_model()
-
-    def _on_other_model(self) -> None:
-        self._finish(False)
-        self.navigate_requested.emit("models")
 
     def _on_dl_progress(self, model_id: str, pct: int, msg: str) -> None:
         if model_id != self._rec.id or self._dl_phase != "downloading":
@@ -828,7 +951,8 @@ class OnboardingOverlay(QWidget):
         self._art.key = key
         self._art.live = r == st.REC_RECORDING
         self._art.update()
-        waiting = self._dl_phase in ("downloading", "cancelling") or s.model_status == st.MODEL_LOADING
+        waiting = s.model_status != st.MODEL_READY and (
+            self._dl_phase in ("downloading", "cancelling") or s.model_status == st.MODEL_LOADING)
         missing = not waiting and s.model_status != st.MODEL_READY
         self._t_get.setVisible(missing)
         self._t_get.setText(t("onb.model.use") if is_downloaded(self._rec.id)
@@ -889,9 +1013,8 @@ class OnboardingOverlay(QWidget):
         self._langs[i18n.LANG].setChecked(True)
         self._l_title.setText(t("onb.lang.title"))
         self._l_sub.setText(t("onb.lang.sub"))
-        self._m_title.setText(t("onb.model.title"))
-        self._m_sub.setText(t("onb.model.sub"))
-        self._m_for.setText(t("onb.model.for"))
+        self._m_title.setText(t("onb.model.pick" if self._choosing else "onb.model.title"))
+        self._m_more.setText(t("onb.model.more"))
         self._m_other.setText(t("onb.model.other"))
         self._refresh_recommendation()
         self._p_title.setText(t("onb.perm.title"))
