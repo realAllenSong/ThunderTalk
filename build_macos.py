@@ -159,7 +159,7 @@ def _developer_id() -> str:
 
 
 def lay_out_dmg(app_path: str, out: str, volume: str) -> str:
-    """An unsigned disk image with our background: the app, an arrow and Applications.
+    """An unsigned disk image with our background and one icon: the app.
 
     Laid out under a one-time volume name and renamed at the end: once an app has run from
     /Volumes/<volume>, macOS (App Management) refuses to write an app to that path again."""
@@ -192,7 +192,7 @@ def _check_dmg(app_path: str, out: str) -> None:
         subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount, out], check=True)
         try:
             inside = Path(mount) / Path(app_path).name
-            if not inside.is_dir() or not (Path(mount) / "Applications").is_symlink():
+            if not inside.is_dir():
                 raise RuntimeError(f"{out} is incomplete: {sorted(os.listdir(mount))}")
             subprocess.run(["diff", "-rq", "--no-dereference", app_path, str(inside)], check=True)
         finally:
@@ -212,8 +212,8 @@ def _seal_dmg(out: str, identity: str) -> str:
 
 
 def make_dmg(app_path: str = APP_PATH, version: str = "") -> str:
-    """The website download, complete: nothing is fetched later. Drag the app across, or double-click
-    it there and it moves itself (mover/Mover.swift). The zip stays for the in-app updater and Homebrew."""
+    """The website download, complete: nothing is fetched later. A double-click there
+    installs it and opens it (mover/Mover.swift). The zip stays for the in-app updater and Homebrew."""
     version = version or _version()
     identity = _developer_id()
     out = lay_out_dmg(app_path, f"dist/ThunderTalk-v{version}-macOS.dmg", f"ThunderTalk {version}")

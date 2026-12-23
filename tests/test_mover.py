@@ -110,23 +110,29 @@ def test_the_hook_hands_over_before_anything_heavy():
 
 
 def test_only_our_own_disk_image_is_put_away(tmp_path, monkeypatch):
-    def volume(name, link=True, app=True):
+    def volume(name, app=True):
         v = tmp_path / name
         v.mkdir()
         if app:
             (v / "ThunderTalk.app").mkdir()
-        if link:
-            (v / "Applications").symlink_to("/Applications")
         return v
-    ours = volume("ThunderTalk 1.30.0")
-    volume("ThunderTalk backup", link=False)
-    volume("ThunderTalk music", app=False)
+    ours = [volume("ThunderTalk 1.30.0"), volume("ThunderTalk 1.30.0 1")]
+    volume("ThunderTalk backup")
+    volume("ThunderTalk 2.0", app=False)
     volume("Photos")
     gone = []
-    assert relocate.put_away_images(tmp_path, gone.append, lambda v: True) == [ours] == gone
+    assert sorted(relocate.put_away_images(tmp_path, gone.append, lambda v: True)) == ours == sorted(gone)
     assert relocate.put_away_images(tmp_path, gone.append, lambda v: False) == []       # a writable disk is not an image
     monkeypatch.setattr(relocate, "needs_move", lambda a: True)
     assert relocate.put_away_images(tmp_path, gone.append, lambda v: True) == []
+
+
+def test_the_disk_image_shows_one_icon_and_nothing_to_drag():
+    said = {"app": "/x/ThunderTalk.app", "background": "b.png"}
+    window = {"defines": said}
+    exec((ROOT / "tools/dmg_settings.py").read_text(encoding="utf-8"), window)
+    assert window["files"] == [said["app"]] and "symlinks" not in window
+    assert list(window["icon_locations"]) == ["ThunderTalk.app"]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="disk images")
@@ -136,7 +142,6 @@ def test_an_incomplete_disk_image_stops_the_build(tmp_path):
     def image(name, fill):
         src = tmp_path / name
         src.mkdir()
-        (src / "Applications").symlink_to("/Applications")
         fill(src)
         out = str(tmp_path / f"{name}.dmg")
         subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-srcfolder", str(src), out], check=True)

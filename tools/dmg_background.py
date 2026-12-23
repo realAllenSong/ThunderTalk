@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter  # noqa: E402
 
-W, H = 640, 400
+W, H = 560, 400
 
 
 def text(p, y, s, px, color, serif=False):
@@ -28,17 +28,18 @@ def draw(scale: int, out: Path) -> None:
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.scale(scale, scale)
-    p.fillRect(QRectF(0, 284, W, H - 284), QColor("#FBFBFA"))
-    p.fillRect(QRectF(0, 284, W, 1), QColor("#E4E0D6"))
-    # the dotted path of the window that follows a double-click (mover/Mover.swift)
+    # our voice wave, coming out from behind the icon on both sides
     p.setPen(Qt.PenStyle.NoPen)
-    for i in range(16):
-        loud = max(0.0, 1 - abs(i - 11) / 3)
-        h = 4 + 13 * loud
-        p.setBrush(QColor("#111111" if loud > 0.3 else "#BDB7A9"))
-        p.drawRoundedRect(QRectF(258 + i * 8.2, 142 - h / 2, 4, h), 2, 2)
-    text(p, 300, "拖进“应用程序”，或双击图标自动安装", 21, "#171614", True)
-    text(p, 338, "Drag to Applications, or double-click to install automatically", 14, "#6B6963")
+    for side in (-1, 1):
+        for i in range(13):
+            h = (30, 52, 38, 62, 44, 28, 40, 22, 30, 16, 20, 10, 6)[i]
+            c = QColor("#111111")
+            c.setAlphaF(0.16 * (1 - i / 13))
+            p.setBrush(c)
+            p.drawRoundedRect(QRectF(W / 2 + side * (98 + i * 11) - 2, 196 - h / 2, 4, h), 2, 2)
+    text(p, 30, "双击图标，安装 ThunderTalk", 24, "#171614", True)
+    text(p, 68, "Double-click the icon to install ThunderTalk", 13, "#6B6963")
+    text(p, 330, "装好会自动打开  ·  It opens by itself when it's done", 13, "#6B6963")
     p.end()
     img.setDevicePixelRatio(1)
     img.setDotsPerMeterX(2835 * scale)

@@ -5,10 +5,14 @@ frozen app runs hand_over() before it loads anything else."""
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
+
+
+_OUR_IMAGE = re.compile(r"ThunderTalk \d+(\.\d+)+( \d+)?")      # "ThunderTalk 1.29.0"; a second one gets " 1"
 
 
 def running_bundle() -> Optional[Path]:
@@ -51,7 +55,7 @@ def put_away_images(volumes: Path = Path("/Volumes"), eject=None, read_only=None
     gone = []
     try:
         for v in volumes.glob("ThunderTalk *"):
-            if (v / "ThunderTalk.app").is_dir() and (v / "Applications").is_symlink() and read_only(v):
+            if _OUR_IMAGE.fullmatch(v.name) and (v / "ThunderTalk.app").is_dir() and read_only(v):
                 eject(v)
                 gone.append(v)
     except OSError as exc:

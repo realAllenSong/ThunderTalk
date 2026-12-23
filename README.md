@@ -168,7 +168,7 @@ brew install --cask realallensong/tap/thundertalk
 
 (If Homebrew says the tap isn't trusted, run `brew trust realallensong/tap` once, then the line above.)
 
-Or download the disk image (`.dmg`) from the [website](https://thundertalk.entropinia.com/) or [Releases](https://github.com/realAllenSong/ThunderTalk/releases/latest), open it and double-click **ThunderTalk**: it moves into **Applications**, opens, and ejects the disk image. (Dragging it into Applications yourself works too.) On first launch, grant **Microphone** and **Accessibility** access when prompted (Accessibility is what lets ThunderTalk type the text for you).
+Or download the disk image (`.dmg`) from the [website](https://thundertalk.entropinia.com/) or [Releases](https://github.com/realAllenSong/ThunderTalk/releases/latest), open it and double-click **ThunderTalk**: it moves into **Applications**, opens, and ejects the disk image. On first launch, grant **Microphone** and **Accessibility** access when prompted (Accessibility is what lets ThunderTalk type the text for you).
 
 ThunderTalk is signed with an Apple Developer ID and notarised by Apple, so it opens like any other downloaded app.
 
