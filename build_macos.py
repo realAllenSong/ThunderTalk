@@ -158,16 +158,15 @@ def _developer_id() -> str:
     return identity
 
 
-def lay_out_dmg(app_path: str, out: str, volume: str, kind: str) -> str:
-    """An unsigned disk image with our background: "full" (drag to Applications) or "installer"."""
+def lay_out_dmg(app_path: str, out: str, volume: str) -> str:
+    """An unsigned disk image with our background: the app, an arrow and Applications."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix="thundertalk-dmg-") as art:
         subprocess.run([sys.executable, "tools/dmg_background.py", art], check=True)
         if os.path.exists(out):
             os.remove(out)
-        subprocess.run([_uv(), "tool", "run", "--from", DMGBUILD, "dmgbuild", "-s", "installer/dmg_settings.py",
-                        "-D", f"app={os.path.abspath(app_path)}", "-D", f"background={art}/dmg-{kind}.png",
-                        "-D", f"link={int(kind == 'full')}", volume, out], check=True)
+        subprocess.run([_uv(), "tool", "run", "--from", DMGBUILD, "dmgbuild", "-s", "tools/dmg_settings.py",
+                        "-D", f"app={os.path.abspath(app_path)}", "-D", f"background={art}/dmg.png", volume, out], check=True)
     return out
 
 
@@ -184,66 +183,25 @@ def _seal_dmg(out: str, identity: str) -> str:
 
 
 def make_dmg(app_path: str = APP_PATH, version: str = "") -> str:
-    """The complete download: the notarized app beside a shortcut to Applications, with an
-    arrow between them. Works offline. The zip stays for the installer, the in-app updater
-    and Homebrew."""
+    """The website download, complete: nothing is fetched later. Drag the app across, or double-click
+    it there and it moves itself (mover/Mover.swift). The zip stays for the in-app updater and Homebrew."""
     version = version or _version()
     identity = _developer_id()
-    out = lay_out_dmg(app_path, f"dist/ThunderTalk-v{version}-macOS.dmg", f"ThunderTalk {version}", "full")
+    out = lay_out_dmg(app_path, f"dist/ThunderTalk-v{version}-macOS.dmg", f"ThunderTalk {version}")
     return _seal_dmg(out, identity)
 
 
-def build_installer_app(folder: str = "dist/installer") -> str:
-    """Compile installer/Installer.swift into "Install ThunderTalk.app" (unsigned). Universal and
-    back to macOS 12, so a Mac that cannot run ThunderTalk is told so in words."""
-    import plistlib
-    import shutil
-    version = _version()
-    app = Path(folder) / "Install ThunderTalk.app"
-    shutil.rmtree(folder, ignore_errors=True)
-    (app / "Contents/MacOS").mkdir(parents=True)
-    res = app / "Contents/Resources"
-    exe = app / "Contents/MacOS/Installer"
-    slices = []
-    for arch in ("arm64", "x86_64"):
-        slices.append(f"{folder}/{arch}")
-        subprocess.run(["xcrun", "swiftc", "-O", "-parse-as-library", "-target", f"{arch}-apple-macos12.0",
-                        "installer/Installer.swift", "-o", slices[-1]], check=True)
-    subprocess.run(["lipo", "-create", *slices, "-output", str(exe)], check=True)
-    for s in slices:
-        os.remove(s)
-    subprocess.run(["strip", "-x", str(exe)], check=True)
-    for lang, name in (("en", "Install ThunderTalk"), ("zh-Hans", "安装 ThunderTalk"), ("zh-Hant", "安裝 ThunderTalk")):
-        (res / f"{lang}.lproj").mkdir(parents=True)
-        (res / f"{lang}.lproj/InfoPlist.strings").write_text(
-            f'"CFBundleDisplayName" = "{name}";\n"CFBundleName" = "{name}";\n', encoding="utf-8")
-    shutil.copy("assets/icon.icns", res / "icon.icns")
-    with open(app / "Contents/Info.plist", "wb") as f:
-        plistlib.dump({
-            "CFBundleIdentifier": INSTALLER_ID, "CFBundleName": "Install ThunderTalk",
-            "CFBundleDisplayName": "Install ThunderTalk", "LSHasLocalizedDisplayName": True,
-            "CFBundleExecutable": "Installer", "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon",
-            "CFBundleDevelopmentRegion": "en", "CFBundleShortVersionString": version, "CFBundleVersion": version,
-            "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
-            "NSHumanReadableCopyright": "© 2024–2026 Zhiyuan Song · AGPL-3.0",
-        }, f)
-    return str(app)
-
-
-INSTALLER_ID = "com.thundertalk.installer"
-
-
-def make_installer() -> str:
-    """The small website download: a disk image with one icon, whose app fetches the rest."""
-    identity = _developer_id()
-    app = build_installer_app()
-    subprocess.run(["codesign", "--force", "--sign", identity, "--options", "runtime", "--timestamp", app], check=True)
-    notarize(app)
-    return _seal_dmg(lay_out_dmg(app, "dist/ThunderTalk-Installer.dmg", "Install ThunderTalk", "installer"), identity)
+def add_mover(app_path: str = APP_PATH) -> None:
+    """Compile mover/Mover.swift into the app: the window that moves it out of the disk image."""
+    out = Path(app_path) / "Contents/MacOS/Mover"
+    subprocess.run(["xcrun", "swiftc", "-O", "-parse-as-library", "-target", "arm64-apple-macos15.0",
+                    "mover/Mover.swift", "-o", str(out)], check=True)
+    subprocess.run(["strip", "-x", str(out)], check=True)
 
 
 def main() -> None:
     subprocess.run([sys.executable, "-m", "PyInstaller", "ThunderTalk.spec", "--noconfirm", "--clean"], check=True)
+    add_mover()
     identity = sign_app()
     if os.environ.get("NOTARIZE") == "1":
         if not identity.startswith("Developer ID Application:"):

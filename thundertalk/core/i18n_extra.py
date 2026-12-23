@@ -284,13 +284,6 @@ EXTRA: dict[str, dict[str, str]] = {
     "onb.skip": {"en": "Skip", "zh": "跳过设置"},
     "onb.finish": {"en": "Start using ThunderTalk", "zh": "开始使用"},
 
-    "move.title": {"en": "Move ThunderTalk to Applications?", "zh": "把 ThunderTalk 放进“应用程序”？"},
-    "move.body": {
-        "en": "It is running from the disk image. In Applications it can update itself, and macOS remembers its permissions.",
-        "zh": "它现在是从安装包里直接打开的。放进“应用程序”后才能自动更新，macOS 也会记住它的权限。",
-    },
-    "move.yes": {"en": "Move and open", "zh": "放进去并打开"},
-    "move.no": {"en": "Not now", "zh": "暂时不用"},
 
     "onb.lang.title": {"en": "Hello. Pick a language", "zh": "你好，先选个语言"},
     "onb.lang.sub": {"en": "You can change it any time in Settings.", "zh": "之后随时可以在设置里改。"},

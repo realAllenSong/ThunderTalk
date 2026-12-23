@@ -82,19 +82,14 @@ def test_language_comes_first_and_switches_everything_live(wizard):
     assert settings.get("language") == "en" and overlay._next.text() == "Continue"
 
 
-@pytest.mark.parametrize("system,installer,saved,expected", [
-    (["zh-Hans-CN", "en-US"], None, None, "zh"), (["zh-Hant-TW"], None, None, "zh"),
-    (["en-US", "zh-Hans"], None, None, "en"), (["ja-JP"], None, None, "en"), ([], None, None, "en"),
-    (["en-US"], "zh", None, "zh"),            # chosen in the installer on an English Mac
-    (["en-US"], "nonsense", None, "en"),
-    (["zh-Hans-CN"], "zh", "en", "en"),       # a saved choice always wins
+@pytest.mark.parametrize("system,saved,expected", [
+    (["zh-Hans-CN", "en-US"], None, "zh"), (["zh-Hant-TW"], None, "zh"),
+    (["en-US", "zh-Hans"], None, "en"), (["ja-JP"], None, "en"), ([], None, "en"),
+    (["zh-Hans-CN"], "en", "en"),       # a saved choice always wins
 ])
-def test_first_language(tmp_path, monkeypatch, system, installer, saved, expected):
+def test_first_language(tmp_path, monkeypatch, system, saved, expected):
     monkeypatch.setattr(i18n, "_SETTINGS_PATH", tmp_path / "settings.json")
-    monkeypatch.setattr(first_language, "SETUP_LANGUAGE", tmp_path / "setup-language")
     monkeypatch.setattr(first_language, "system_languages", lambda: system)
-    if installer:
-        (tmp_path / "setup-language").write_text(installer + "\n")
     if saved:
         (tmp_path / "settings.json").write_text('{"language": "%s"}' % saved)
     assert i18n._read_language() == expected

@@ -1,0 +1,128 @@
+"""Leaving the disk image: the native mover window and what hands over to it."""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from thundertalk.core import relocate, updater
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = (ROOT / "mover/Mover.swift").read_text(encoding="utf-8")
+IMAGE = Path("/Volumes/ThunderTalk 1.30.0/ThunderTalk.app")
+HIDDEN = Path("/private/var/folders/a/b/T/AppTranslocation/X/d/ThunderTalk.app")
+
+
+@pytest.fixture(scope="module")
+def tool(tmp_path_factory):
+    if sys.platform != "darwin" or subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True).returncode:
+        pytest.skip("needs the Swift compiler")
+    out = tmp_path_factory.mktemp("mover") / "Mover"
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-target", "arm64-apple-macos15.0",
+                    str(ROOT / "mover/Mover.swift"), "-o", str(out)], check=True)
+    return out
+
+
+def move(tool, app, into):
+    return subprocess.run([str(tool), "--app", str(app), "--into", str(into), "--headless"],
+                          capture_output=True, text=True, timeout=120)
+
+
+def bundle(folder, mark):
+    exe = folder / "ThunderTalk.app/Contents/MacOS/ThunderTalk"
+    exe.parent.mkdir(parents=True)
+    exe.write_text(mark)
+    return folder / "ThunderTalk.app"
+
+
+def test_same_team_and_bundle_as_the_updater():
+    team = re.search(r'teamID = "(\w+)"', SRC).group(1)
+    assert team in Path(updater.__file__).read_text(encoding="utf-8")
+    assert 'bundleID = "com.thundertalk.app"' in SRC
+
+
+def test_every_word_has_both_languages():
+    table = SRC.split("let words")[1].split("\n]\n")[0]
+    keys = re.findall(r'^    "([a-z.]+)": \["[^"]+", "[^\n]+"\],$', table, re.M)
+    assert len(keys) >= 20
+    for used in set(re.findall(r'\bw\("([a-z.]+)"\)', SRC)) | {"e." + t for t in ("space", "trust", "running", "copy")}:
+        assert used in keys, used
+
+
+def test_nothing_is_downloaded():
+    assert "http" not in SRC and "URLSession" not in SRC
+
+
+def test_an_app_that_is_not_ours_never_replaces_the_working_one(tool, tmp_path):
+    new, apps = bundle(tmp_path / "vol", "new"), tmp_path / "apps"
+    bundle(apps, "old")
+    r = move(tool, new, apps)
+    assert r.returncode == 1 and "e.trust" in r.stdout
+    assert (apps / "ThunderTalk.app/Contents/MacOS/ThunderTalk").read_text() == "old"
+    assert os.listdir(apps) == ["ThunderTalk.app"]
+
+
+def test_a_missing_source_changes_nothing(tool, tmp_path):
+    apps = tmp_path / "apps"
+    bundle(apps, "old")
+    r = move(tool, tmp_path / "gone.app", apps)
+    assert r.returncode == 1 and "failed" in r.stdout and os.listdir(apps) == ["ThunderTalk.app"]
+
+
+@pytest.mark.parametrize("path,want", [
+    (IMAGE, True), (HIDDEN, True),
+    (Path("/Applications/ThunderTalk.app"), False), (Path("/Users/x/Applications/ThunderTalk.app"), False), (None, False),
+])
+def test_only_a_copy_that_cannot_stay_is_moved(path, want):
+    assert relocate.needs_move(path) is want
+
+
+def test_hands_over_only_a_plain_double_click(tmp_path, monkeypatch):
+    app = bundle(tmp_path, "x")
+    mover = app / "Contents/MacOS/Mover"
+    became = []
+    go = lambda argv: relocate.hand_over(app, argv, lambda exe, args: became.append((exe, args)))  # noqa: E731
+    monkeypatch.setattr(relocate, "needs_move", lambda a: True)
+    monkeypatch.delenv("THUNDERTALK_STAY", raising=False)
+    go(["ThunderTalk"])
+    assert not became                                   # a build without the window starts as usual
+    mover.write_text("m")
+    go(["ThunderTalk", "--mcp"])
+    go(["ThunderTalk", "--cli", "status"])
+    assert not became
+    go(["ThunderTalk"])
+    assert became == [(str(mover), [str(mover)])]
+    monkeypatch.setenv("THUNDERTALK_STAY", "1")         # "Not now"
+    go(["ThunderTalk"])
+    assert len(became) == 1
+
+
+def test_the_hook_hands_over_before_anything_heavy():
+    hook = (ROOT / "tools/runtime_hook.py").read_text(encoding="utf-8")
+    assert hook.index("hand_over()") < hook.index("runtime_stdlib") < hook.index("activate()")
+    r = subprocess.run([sys.executable, "-c", "import sys, thundertalk.core.relocate; "
+                        "print([m for m in ('PySide6', 'numpy', 'mlx', 'torch') if m in sys.modules])"],
+                       capture_output=True, text=True, cwd=ROOT)
+    assert r.stdout.strip() == "[]", r.stderr
+
+
+def test_only_our_own_disk_image_is_put_away(tmp_path, monkeypatch):
+    def volume(name, link=True, app=True):
+        v = tmp_path / name
+        v.mkdir()
+        if app:
+            (v / "ThunderTalk.app").mkdir()
+        if link:
+            (v / "Applications").symlink_to("/Applications")
+        return v
+    ours = volume("ThunderTalk 1.30.0")
+    volume("ThunderTalk backup", link=False)
+    volume("ThunderTalk music", app=False)
+    volume("Photos")
+    gone = []
+    assert relocate.put_away_images(tmp_path, gone.append, lambda v: True) == [ours] == gone
+    assert relocate.put_away_images(tmp_path, gone.append, lambda v: False) == []       # a writable disk is not an image
+    monkeypatch.setattr(relocate, "needs_move", lambda a: True)
+    assert relocate.put_away_images(tmp_path, gone.append, lambda v: True) == []

@@ -6,8 +6,6 @@ import plistlib
 import sys
 from pathlib import Path
 
-SETUP_LANGUAGE = Path.home() / ".thundertalk" / "setup-language"      # written by the small installer
-
 
 def system_languages() -> list[str]:
     """The Mac's preferred languages, first choice first."""
@@ -21,12 +19,6 @@ def system_languages() -> list[str]:
 
 
 def first_language() -> str:
-    """What the installer was used in, else the Mac's language, else English."""
-    try:
-        code = SETUP_LANGUAGE.read_text(encoding="utf-8").strip()
-        if code in ("en", "zh"):
-            return code
-    except (OSError, ValueError):
-        pass
+    """The Mac's language, else English."""
     names = system_languages()
     return "zh" if names and names[0].lower().startswith("zh") else "en"

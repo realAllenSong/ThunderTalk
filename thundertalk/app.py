@@ -524,9 +524,6 @@ def main() -> None:
     _theme.force_light(app)          # the palette is light-only
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("ThunderTalk")
-    from thundertalk.core import relocate
-    if relocate.offer():             # opened from the disk image, and now moved to Applications
-        sys.exit(0)
     recover_system_audio()
     import atexit
     atexit.register(shutdown_system_audio)
@@ -832,6 +829,8 @@ def main() -> None:
         threading.Thread(target=netsource.warm_up, name="net-sources", daemon=True).start()
 
     QTimer.singleShot(3000, _probe_sources)
+    from thundertalk.core.relocate import put_away_images
+    QTimer.singleShot(4000, put_away_images)      # dragged in by hand: close the disk image it came from
 
     from thundertalk.core import text_output
     proofread = window.proofread_page
