@@ -32,7 +32,7 @@ EDGE = 1024                # the recorder fades a finished take in and out; igno
 FILE = "tt-pse-v2.npz"
 SHA256 = "807621eeb3db657fc57149d5013df2efdcec56fa4d9fa1238db6b5158117deec"
 SIZE_MB = 5
-URLS: tuple = ()           # filled in when the weights are published
+REPO = "ThunderTalk-Own-Voice"      # Hugging Face Oulasong/…, ModelScope oulasong/…; R2 keeps a copy
 
 BANDS = [4] * 8 + [8] * 8 + [16] * 6
 BANDS += [(257 - sum(BANDS)) // 2, 257 - sum(BANDS) - (257 - sum(BANDS)) // 2]
@@ -59,9 +59,32 @@ def available() -> bool:
     return mx is not None and model_path().is_file()
 
 
+def missing() -> bool:
+    """This Mac can run the model but does not have it yet."""
+    return mx is not None and not model_path().is_file()
+
+
+def urls() -> list[str]:
+    """Every place that serves the weights, the one this network suits first."""
+    from thundertalk.core import netsource as ns
+    hf = [f"{h}/Oulasong/{REPO}/resolve/main/{FILE}" for h in ns.hf_endpoints()]
+    ms = f"{ns.MODELSCOPE}/models/oulasong/{REPO}/resolve/master/{FILE}"
+    r2 = f"{ns.R2}/models/{FILE}"
+    return [ms, r2, *hf] if ns.in_mainland_china() else [hf[0], r2, ms, *hf[1:]]
+
+
+_fetching = threading.Lock()
+
+
 def ensure(cancel: Optional[threading.Event] = None) -> bool:
     """Fetch the weights if they are not here yet; False when they could not be
-    had (offline, a bad download): only-my-voice then works without extraction."""
+    had (offline, a bad download): only-my-voice then works without extraction.
+    A second caller waits for the download that is already running."""
+    with _fetching:
+        return _fetch(cancel)
+
+
+def _fetch(cancel: Optional[threading.Event]) -> bool:
     if mx is None:
         return False
     if available():
@@ -70,12 +93,14 @@ def ensure(cancel: Optional[threading.Event] = None) -> bool:
     dest = model_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part")
-    for url in URLS:
+    for url in urls():
         try:
-            models._curl_download(url, tmp, lambda *_: None, cancel, 0, 99)
+            models._curl_download(url, tmp, lambda *_: None, cancel, 0, 99, mirrors=False)
             if hashlib.sha256(tmp.read_bytes()).hexdigest() == SHA256:
                 tmp.replace(dest)
                 return True
+        except models.DownloadCancelled:
+            return False
         except Exception:   # noqa: BLE001 — try the next source
             pass
         finally:

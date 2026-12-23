@@ -1388,7 +1388,9 @@ def main() -> None:
             _voice["t"].stop()
         _voice["t"] = None
         if settings.get("my_voice_only") and not pipe.asr.labels_speakers:
-            from thundertalk.core import speaker_check
+            from thundertalk.core import speaker_check, voice_extract
+            if voice_extract.missing():
+                threading.Thread(target=voice_extract.ensure, daemon=True, name="my-voice-extract").start()
             if speaker_check.available():
                 prof = my_voice.load_profile()
                 # until the profile is ready nothing is silenced; the take still teaches it

@@ -589,16 +589,15 @@ EXTRA: dict[str, dict[str, str]] = {
         "en": "It no longer waits for most of the memory to be free; it still stops before your Mac would slow to a crawl.",
         "zh": "不用再等大部分内存空出来才开始；快要拖慢电脑之前仍会自动停下。",
     },
+    "whatsnew.my_voice": {"en": "Only my voice.", "zh": "只识别我的声音。"},
+    "whatsnew.my_voice.detail": {
+        "en": "People talking near you are left out of your dictation. Turn it on in Settings; it learns your voice from your own dictations, on this Mac.",
+        "zh": "身边有人说话时，只写下你说的话。在设置里打开即可，它会在这台 Mac 上从你自己的听写里认识你的声音。"},
     "whatsnew.auto_update": {"en": "Updates arrive on their own.", "zh": "更新会自己准备好。"},
     "whatsnew.auto_update.detail": {
         "en": "ThunderTalk checks quietly, downloads and verifies a new version in the background, then shows "
               "Restart to Update. Not now? It installs when you quit. Never during a dictation.",
         "zh": "ThunderTalk 会在后台悄悄检查，下载并校验新版本，然后显示「重启以更新」。不想现在重启？退出时会自动装好。听写时绝不打扰。",
-    },
-    "whatsnew.this_note": {"en": "A short note after every update.", "zh": "每次更新后，告诉你改了什么。"},
-    "whatsnew.this_note.detail": {
-        "en": "Like this one. Find it again any time under About ▸ What's new.",
-        "zh": "就像这条。随时可以在「关于 ▸ 新功能」里再看。",
     },
     "whatsnew.longcat": {"en": "A fourth local voice engine: LongCat.", "zh": "第四个本地语音引擎：LongCat。"},
     "whatsnew.longcat.detail": {

@@ -644,8 +644,9 @@ class SettingsPage(QWidget):
     def _on_my_voice(self, on: bool) -> None:
         self._settings.set("my_voice_only", bool(on))
         if on:
-            from thundertalk.core import my_voice, speaker_check
-            if not speaker_check.available() or not my_voice.ready(my_voice.load_profile()):
+            from thundertalk.core import my_voice, speaker_check, voice_extract
+            if not speaker_check.available() or voice_extract.missing() \
+                    or not my_voice.ready(my_voice.load_profile()):
                 self._build_voiceprint(force=False)
                 return
         self._show_voice_state("")
@@ -658,14 +659,18 @@ class SettingsPage(QWidget):
         self._show_voice_state("building")
 
         def run() -> None:
-            from thundertalk.core import speaker_check
-            if not speaker_check.available():
+            from thundertalk.core import speaker_check, voice_extract
+            if not speaker_check.available() or voice_extract.missing():
                 self._voice_status.emit("download")
-                if not speaker_check.ensure():
+                got = speaker_check.ensure()
+                voice_extract.ensure()          # without it only separate turns are handled
+                if not got:
                     self._voice_status.emit("download_failed")
                     return
                 self._voice_status.emit("building")
             try:
+                if not force and my_voice.ready(my_voice.load_profile()):
+                    return                      # only a model was missing
                 prof = my_voice.make_profile(my_voice.history_takes(), source="history")
                 if prof is not None:
                     old = None if force else my_voice.load_profile()
@@ -675,7 +680,8 @@ class SettingsPage(QWidget):
                     prof.save()
             except Exception as exc:
                 print(f"[MyVoice] building the voiceprint failed ({type(exc).__name__})")
-            self._voice_status.emit("")
+            finally:
+                self._voice_status.emit("")
         threading.Thread(target=run, daemon=True, name="my-voice-build").start()
 
     def _delete_voiceprint(self) -> None:
@@ -684,12 +690,14 @@ class SettingsPage(QWidget):
         self._show_voice_state("")
 
     def _show_voice_state(self, phase: str) -> None:
-        from thundertalk.core import my_voice
+        from thundertalk.core import my_voice, speaker_check, voice_extract
         on = self._settings.get("my_voice_only") is True
         prof = my_voice.load_profile()
         busy = phase in ("building", "download")
         if phase == "download":
-            text = t("settings.my_voice.download").format(mb=28)
+            text = t("settings.my_voice.download").format(
+                mb=(0 if speaker_check.available() else speaker_check.SIZE_MB)
+                + (voice_extract.SIZE_MB if voice_extract.missing() else 0))
         elif phase == "download_failed":
             text = t("settings.my_voice.download_failed")
         elif on and self._settings.get("moss_speaker_labels") is True \
@@ -699,6 +707,8 @@ class SettingsPage(QWidget):
             text = t("settings.my_voice.building")
         elif my_voice.ready(prof):
             text = t("settings.my_voice.ready").format(s=int(round(prof.seconds)))
+            if on and voice_extract.missing():
+                text += "\n" + t("settings.my_voice.no_extract")
         elif prof is not None and prof.prints:
             text = t("settings.my_voice.learning").format(
                 s=max(1, int(round(my_voice.MIN_ENROLL_S - prof.seconds))))

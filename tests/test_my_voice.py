@@ -231,3 +231,46 @@ def test_streamed_extraction_equals_one_pass():
         assert len(live(x[:n])) == n
     assert np.allclose(live(x), one, atol=1e-4)
     assert not np.allclose(live(x[::-1].copy()), one, atol=1e-2)      # other audio: started over, not continued
+
+
+# ── fetching the separation model ──
+def _fetcher(monkeypatch, tmp_path, good_from=None, data=b"weights"):
+    import hashlib
+    from thundertalk.core import models, voice_extract as ve
+    monkeypatch.setattr(ve, "mx", object())
+    monkeypatch.setattr(ve, "model_path", lambda: tmp_path / "speaker" / ve.FILE)
+    monkeypatch.setattr(ve, "SHA256", hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(ve, "urls", lambda: ["https://a/x", "https://b/x", "https://c/x"])
+    asked = []
+
+    def curl(url, dest, *a, **k):
+        asked.append(url)
+        if url == "https://a/x":
+            raise RuntimeError("offline")
+        dest.write_bytes(data if url == good_from else b"something else")
+    monkeypatch.setattr(models, "_curl_download", curl)
+    return ve, asked
+
+
+def test_model_comes_from_the_first_source_with_the_right_file(monkeypatch, tmp_path):
+    ve, asked = _fetcher(monkeypatch, tmp_path, good_from="https://c/x")
+    assert ve.missing() and ve.ensure() and not ve.missing()
+    assert asked == ["https://a/x", "https://b/x", "https://c/x"]
+    assert ve.ensure() and len(asked) == 3                      # not fetched twice
+
+
+def test_a_wrong_or_unreachable_model_is_never_installed(monkeypatch, tmp_path):
+    ve, _ = _fetcher(monkeypatch, tmp_path)
+    assert not ve.ensure() and ve.missing()
+    assert not list((tmp_path / "speaker").iterdir())           # nothing left behind
+
+
+def test_model_sources_follow_the_region(monkeypatch):
+    from thundertalk.core import netsource as ns, voice_extract as ve
+    monkeypatch.setattr(ns, "hf_endpoints", lambda: [ns.HF_OFFICIAL, ns.HF_MIRROR])
+    monkeypatch.setenv("THUNDERTALK_REGION", "cn")
+    assert [u.split("/")[2] for u in ve.urls()] == [
+        "www.modelscope.cn", "dl.entropinia.com", "huggingface.co", "hf-mirror.com"]
+    monkeypatch.setenv("THUNDERTALK_REGION", "global")
+    assert [u.split("/")[2] for u in ve.urls()] == [
+        "huggingface.co", "dl.entropinia.com", "www.modelscope.cn", "hf-mirror.com"]

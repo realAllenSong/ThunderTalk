@@ -243,6 +243,19 @@ def check_apple() -> bool:
     return ok_all
 
 
+def check_voice(path: str) -> bool:
+    """Only my voice: the voiceprint and the separation model run, and a speaker's own voice survives it."""
+    import numpy as np
+    from thundertalk.core import audio_io, speaker_check, voice_extract
+    x = audio_io.decode_audio(path, 16000)
+    if not (speaker_check.ensure() and voice_extract.ensure()):
+        return _say(False, "voice", error="model not available")
+    z = np.array(voice_extract.ExtractStream(speaker_check.embed(x, 16000))(x))
+    kept_db = round(float(20 * np.log10(np.std(z) / (np.std(x) + 1e-9) + 1e-9)), 1)
+    ok = len(z) == len(x) and bool(np.isfinite(z).all()) and -6 < kept_db < 3
+    return _say(ok, "voice", seconds=round(len(x) / 16000, 1), kept_db=kept_db)
+
+
 def check_vad(path: str) -> bool:
     """Bundled Silero VAD: hears the voice in --file, nothing in white noise."""
     import numpy as np
@@ -339,7 +352,7 @@ def check_music(model: str = "turbo", project: str = "", dit: str = "mlx") -> bo
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="ThunderTalk --selftest")
-    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "runtime", "apple", "music", "vad", "all"])
+    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "runtime", "apple", "music", "vad", "voice", "all"])
     ap.add_argument("--file", default="")
     ap.add_argument("--text", default="")
     ap.add_argument("--model", default="", help="ASR model id, or turbo | xl for music")
@@ -363,6 +376,8 @@ def run(argv: list[str]) -> int:
             ok &= check_music(a.model or "turbo", a.model_dir, a.dit)
         if a.what == "vad":
             ok &= check_vad(a.file)
+        if a.what == "voice":
+            ok &= check_voice(a.file)
         if a.what == "runtime":
             ok &= check_runtime()
         if a.what == "translate":

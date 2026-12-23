@@ -28,6 +28,7 @@ FILE = "campplus_sv_zh_en_16k.onnx"
 SIZE_MB = 28
 
 _lock = threading.Lock()
+_fetching = threading.Lock()
 _extractor = None
 
 
@@ -43,7 +44,13 @@ def available() -> bool:
 def ensure(progress: Optional[Callable[[int, str], None]] = None,
            cancel: Optional[threading.Event] = None) -> bool:
     """Fetch the model if it is not here yet. False when it could not be had
-    (offline, a bad download): the caller goes on without the check."""
+    (offline, a bad download): the caller goes on without the check. A second
+    caller waits for the download that is already running."""
+    with _fetching:
+        return _fetch(progress, cancel)
+
+
+def _fetch(progress, cancel) -> bool:
     if available():
         return True
     from thundertalk.core import models

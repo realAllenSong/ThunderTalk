@@ -416,6 +416,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings.my_voice.download": {"en": "Downloading the voice model ({mb} MB)…", "zh": "正在下载声纹模型（{mb} MB）…"},
     "settings.my_voice.download_failed": {"en": "Could not download the voice model; it is tried again at the next dictation",
                                           "zh": "声纹模型没能下载，下次听写时会再试"},
+    "settings.my_voice.no_extract": {
+        "en": "People talking at the same time as you are not separated yet: that model has not downloaded. It is tried again at the next dictation.",
+        "zh": "暂时分不开和你同时说话的人：分离模型还没下载好，下次听写时会再试。"},
     "settings.my_voice.labels": {"en": "Not applied now: your dictation model writes down every speaker (speaker labels are on)",
                                  "zh": "当前不生效：你的听写模型开着「说话人标签」，会记下每一位说话人"},
     "settings.my_voice.rebuild": {"en": "Rebuild from my recordings", "zh": "从我的录音重建"},
