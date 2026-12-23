@@ -535,6 +535,9 @@ EXTRA: dict[str, dict[str, str]] = {
         "en": "Whatever the voice, the result is brought to the same loudness, so clips for one video match.",
         "zh": "不管用哪个音色，成品都调到同一个响度，同一个视频里的几段不会忽大忽小。",
     },
+    "toast.update_rolled_back": {
+        "en": "v{version} could not start on this Mac, so your previous version is back. Nothing was lost.",
+        "zh": "v{version} 在这台 Mac 上没能打开，已换回之前的版本，内容都在。"},
     "update.restart": {"en": "Restart to Update", "zh": "重启以更新"},
     "update.ready": {"en": "v{version} is downloaded and verified. Or it installs when you quit.",
                      "zh": "v{version} 已下载并校验。不重启的话，退出时会自动安装。"},

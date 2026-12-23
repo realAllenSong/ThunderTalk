@@ -286,6 +286,11 @@ def prepare_update(zip_path: pathlib.Path) -> pathlib.Path:
         shutil.rmtree(tmpdir, ignore_errors=True)
         zip_path.unlink(missing_ok=True)
         raise RuntimeError(f"Update refused: {problem}. Re-download manually from Releases.")
+    if not starts(new_app):
+        note_bad_version(bundle_version(new_app))
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        zip_path.unlink(missing_ok=True)
+        raise RuntimeError("Update refused: the new version does not start on this Mac.")
     zip_path.unlink(missing_ok=True)   # extracted; no need to keep ~300 MB around
     return new_app
 
@@ -322,6 +327,87 @@ def verify_signature(app: pathlib.Path) -> str:
     return ""
 
 
+# ── rollback: an update that does not start never costs the user their app ──
+# 1. Before it is offered, the new version starts once, hidden, in an empty home (``starts``).
+# 2. After "Restart to Update" the helper keeps the old app until the new one says it is up
+#    (``mark_started``); if it goes away before that, the old one is put back and opened.
+# Either way the version is remembered and not installed by itself again.
+
+def _started_file() -> pathlib.Path:
+    return _CACHE_DIR / "started"
+
+
+def _bad_file() -> pathlib.Path:
+    return _CACHE_DIR / "did-not-start"
+
+
+def bundle_version(app: pathlib.Path) -> str:
+    import plistlib
+    try:
+        return str(plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("CFBundleShortVersionString", ""))
+    except (OSError, ValueError):
+        return ""
+
+
+def starts(app: pathlib.Path, timeout: float = 300) -> bool:
+    """Run the new version's own ``--selftest start``: hidden, no arguments of the user's, an empty
+    home. Every release from 1.29 on has it. Too slow to answer is not a failure (a busy Mac
+    checks a new app for a long time); the helper still watches the real start."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="thundertalk-start-") as home:
+        env = {**os.environ, "HOME": home, "QT_QPA_PLATFORM": "offscreen"}
+        try:
+            r = subprocess.run(["/usr/bin/nice", "-n", "15", str(app / "Contents/MacOS/ThunderTalk"),
+                                "--selftest", "start"], capture_output=True, text=True, timeout=timeout, env=env,
+                               stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            print("[Updater] the new version's start check took too long; going on")
+            return True
+        except OSError as exc:
+            print(f"[Updater] the new version cannot run: {exc}")
+            return False
+    if "SELFTEST PASS" in r.stdout:
+        return True
+    print(f"[Updater] the new version did not start (exit {r.returncode}): {(r.stdout + r.stderr)[-600:]}")
+    return False
+
+
+def mark_started() -> None:
+    """The app is up and its event loop runs: the update helper can drop the old copy."""
+    try:
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        _started_file().write_text(str(os.getpid()), encoding="utf-8")
+    except OSError as exc:
+        print(f"[Updater] {exc}")
+
+
+def note_bad_version(version: str) -> None:
+    try:
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        _bad_file().write_text(version, encoding="utf-8")
+    except OSError as exc:
+        print(f"[Updater] {exc}")
+
+
+def bad_version() -> str:
+    """The version that did not start here, or ''."""
+    try:
+        return _bad_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def rolled_back_version() -> str:
+    """Said once: the version the helper took back out, on the first start after it did."""
+    told = _CACHE_DIR / "rolled-back"
+    try:
+        version = told.read_text(encoding="utf-8").strip()
+        told.unlink()
+        return version
+    except OSError:
+        return ""
+
+
 def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool = True) -> None:
     """Schedule a detached helper that swaps the running .app once this
     process exits, then (``relaunch``) opens the new one. *new_app* comes
@@ -333,6 +419,10 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool
     are never waited on or killed (they keep the old code until they end).
     """
     open_new = "open \"$OLD\"\n" if relaunch else "echo 'not relaunching (installed on quit)'\n"
+    watch = _WATCH.replace("@STARTED@", shlex_quote(str(_started_file()))).replace(
+        "@BAD@", shlex_quote(str(_bad_file()))).replace("@ROLLED@", shlex_quote(str(_CACHE_DIR / "rolled-back"))).replace(
+        "@VERSION@", shlex_quote(bundle_version(new_app))) if relaunch else ""
+    forget = f"rm -f {shlex_quote(str(_started_file()))}\n" if relaunch else ""
     tmpdir = new_app.parent
     helper = tmpdir / "install.sh"
     helper.write_text(
@@ -380,7 +470,7 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool
         "    exit 1\n"
         "fi\n"
         "xattr -dr com.apple.quarantine \"$OLD\" 2>/dev/null || true\n"
-        + open_new +
+        + forget + open_new + watch +
         "# Housekeeping after the relaunch, off the critical path.\n"
         "rm -rf \"$BAK\"\n"
         "echo 'codesign verify:'\n"
@@ -398,6 +488,32 @@ def install_update(new_app: pathlib.Path, app_path: pathlib.Path, relaunch: bool
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
+
+
+# Runs after the new version was opened. It ends as soon as that version says it is up. Gone
+# before that (a crash, or force-quit because it hung): the previous version comes back. Only a
+# process without arguments counts, so MCP servers and CLI jobs do not; nothing is ever killed.
+# (The path goes to awk through its environment: as `-v p=…` macOS shows it at the end of awk's own
+# command line, and awk then found itself.)
+_WATCH = r"""STARTED=@STARTED@
+BIN="$OLD/Contents/MacOS/ThunderTalk"
+running() { ps -axwwo command= | BIN="$BIN" awk 'BEGIN { p = ENVIRON["BIN"] } length($0) >= length(p) && substr($0, length($0) - length(p) + 1) == p { f = 1 } END { exit !f }'; }
+up=""; gone=0; seen=""
+for i in $(seq 1 ${THUNDERTALK_WATCH_TICKS:-1200}); do
+    if [ -f "$STARTED" ]; then up=1; break; fi
+    if running; then seen=1; gone=0; else gone=$((gone + 1)); fi
+    if [ -n "$seen" ] && [ "$gone" -ge 6 ]; then break; fi
+    if [ -z "$seen" ] && [ "$gone" -ge 20 ]; then break; fi
+    sleep 0.5
+done
+if [ -z "$up" ] && ! running; then
+    echo 'the new version did not start; putting the previous one back'
+    printf %s @VERSION@ > @BAD@
+    printf %s @VERSION@ > @ROLLED@
+    rm -rf "$OLD" && mv "$BAK" "$OLD" && open "$OLD"
+    exit 1
+fi
+"""
 
 
 def shlex_quote(s: str) -> str:

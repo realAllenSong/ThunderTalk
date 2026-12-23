@@ -275,6 +275,23 @@ def check_vad(path: str) -> bool:
                 rumble_db=rumble_db)
 
 
+def check_start() -> bool:
+    """The app comes up: every page is built, hidden, and Qt runs. The updater asks a new version
+    this before it replaces the old one, so this name and its PASS line must stay in every release."""
+    from PySide6.QtWidgets import QApplication
+    qapp = QApplication.instance() or QApplication(["ThunderTalk"])
+    from thundertalk import app as _app
+    from thundertalk.core.history import HistoryStore
+    from thundertalk.core.settings import Settings
+    from thundertalk.core.state import AppState
+    settings = Settings()
+    pipe = _app.Pipeline(settings)
+    window = _app.MainWindow(settings, HistoryStore(), AppState(settings.hotkey))
+    for _ in range(5):
+        qapp.processEvents()
+    return _say(window.width() > 0 and pipe is not None, "start")
+
+
 def check_runtime() -> bool:
     from thundertalk.core import runtime
     runtime.install(lambda pct, msg: _say(True, "runtime-progress", percent=pct, message=msg), component="music")
@@ -352,7 +369,7 @@ def check_music(model: str = "turbo", project: str = "", dit: str = "mlx") -> bo
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="ThunderTalk --selftest")
-    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "runtime", "apple", "music", "vad", "voice", "all"])
+    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "start", "runtime", "apple", "music", "vad", "voice", "all"])
     ap.add_argument("--file", default="")
     ap.add_argument("--text", default="")
     ap.add_argument("--model", default="", help="ASR model id, or turbo | xl for music")
@@ -362,6 +379,8 @@ def run(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     ok = True
     try:
+        if a.what == "start":
+            ok &= check_start()
         if a.what in ("audio", "all"):
             ok &= check_audio()
         if a.what in ("tts", "all"):

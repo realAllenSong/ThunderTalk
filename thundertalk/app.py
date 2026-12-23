@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -517,7 +518,11 @@ def main() -> None:
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         from thundertalk import selftest
-        sys.exit(selftest.run(sys.argv[2:]))
+        code = selftest.run(sys.argv[2:])
+        if sys.argv[2:3] == ["start"]:          # pages may have started threads of their own
+            sys.stdout.flush()
+            os._exit(code)
+        sys.exit(code)
     qInstallMessageHandler(_qt_message_filter)
     app = QApplication(sys.argv)
     from thundertalk.ui import theme as _theme
@@ -1864,6 +1869,13 @@ def main() -> None:
     _sig_tick = QTimer()                 # lets Python run its signal handlers inside Qt's loop
     _sig_tick.timeout.connect(lambda: None)
     _sig_tick.start(500)
+
+    from thundertalk.core import updater as _updater
+    QTimer.singleShot(0, _updater.mark_started)          # an update that got this far stays
+    _taken_back = _updater.rolled_back_version()
+    if _taken_back:
+        QTimer.singleShot(2500, lambda: window.show_toast(
+            t("toast.update_rolled_back").format(version=_taken_back), "info", 9000))
 
     code = app.exec()
     _exit_within(8.0, code)

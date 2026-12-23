@@ -129,6 +129,11 @@ class AutoUpdater(QObject):
             self.state = IDLE
             self.changed.emit()
             return
+        if not manual and info.version == updater.bad_version():
+            print(f"[AutoUpdate] {info.version} did not start on this Mac; waiting for the next release")
+            self.state = IDLE
+            self.changed.emit()
+            return
         # A newer release (or newer than the one already prepared): fetch it in the background.
         self.info, self.version, self.progress = info, info.version, (0, 0)
         self.state = DOWNLOADING

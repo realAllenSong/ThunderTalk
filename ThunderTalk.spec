@@ -171,6 +171,9 @@ a = Analysis(
 )
 # The frozen archive compiles its own copy of _sysconfigdata (sysconfig imports it): swap in the
 # sanitized file there too, or the user name ships inside PYZ.pyz.
+# Transformers' own test helpers carry a dummy Hugging Face token of their CI: nothing here needs them.
+a.pure = [e for e in a.pure if e[0] != "transformers.testing_utils"]
+a.datas = [e for e in a.datas if e[0] != "transformers/testing_utils.py"]
 a.pure = [(n, str(_sanitized / Path(src).name) if n.startswith("_sysconfigdata") else src, t)
           for n, src, t in a.pure]
 pyz = PYZ(a.pure)
