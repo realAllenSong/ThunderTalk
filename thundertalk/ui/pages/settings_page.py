@@ -293,6 +293,7 @@ class SettingsPage(QWidget):
     def __init__(self, settings: "Settings") -> None:
         super().__init__()
         self._settings = settings
+        self.dictating = lambda: False       # main_window sets it: a sample waits for a dictation
         self._cards: list[FormCard] = []
         self._section_labels: list[SectionLabel] = []
 
@@ -526,20 +527,28 @@ class SettingsPage(QWidget):
         self._voice_toggle = theme.ToggleSwitch(self._settings.get("my_voice_only") is True)
         self._voice_toggle.toggled_signal.connect(self._on_my_voice)
         card2.add_row("settings.my_voice.label", "settings.my_voice.desc", self._voice_toggle, sep=True)
+        vbox = QVBoxLayout()                 # the line first, what you can do about it below
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(8)
         vrow = QHBoxLayout()
         vrow.setContentsMargins(0, 0, 0, 0)
         vrow.setSpacing(8)
         self._voice_state = QLabel("")
         self._voice_state.setWordWrap(True)
         self._voice_state.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
-        vrow.addWidget(self._voice_state, stretch=1)
+        vbox.addWidget(self._voice_state)
+        vbox.addLayout(vrow)
         self._voice_rebuild = theme.make_button(t("settings.my_voice.rebuild"), "ghost", height=28, font_px=12)
         self._voice_rebuild.clicked.connect(lambda: self._build_voiceprint(force=True))
         self._voice_delete = theme.make_button(t("settings.my_voice.delete"), "ghost", height=28, font_px=12)
         self._voice_delete.clicked.connect(self._delete_voiceprint)
+        self._voice_record = theme.make_button(t("settings.my_voice.record"), "secondary", height=28, font_px=12)
+        self._voice_record.clicked.connect(self._record_voice)
+        vrow.addWidget(self._voice_record)
         vrow.addWidget(self._voice_rebuild)
         vrow.addWidget(self._voice_delete)
-        card2.add_layout(vrow)
+        vrow.addStretch(1)
+        card2.add_layout(vbox)
         self._voice_status.connect(self._show_voice_state)
         self._show_voice_state("")
 
@@ -684,6 +693,16 @@ class SettingsPage(QWidget):
                 self._voice_status.emit("")
         threading.Thread(target=run, daemon=True, name="my-voice-build").start()
 
+    def _record_voice(self) -> None:
+        from thundertalk.ui.voice_sample import VoiceSampleDialog
+        VoiceSampleDialog(self.window(), self._settings, self.dictating).exec()
+        self.sync_my_voice()
+
+    def sync_my_voice(self) -> None:
+        """The switch and its line after setup or a new sample changed them."""
+        self._voice_toggle.setChecked(self._settings.get("my_voice_only") is True)
+        self._show_voice_state("")
+
     def _delete_voiceprint(self) -> None:
         from thundertalk.core import my_voice
         my_voice.delete_profile()
@@ -715,7 +734,7 @@ class SettingsPage(QWidget):
         else:
             text = t("settings.my_voice.none")
         self._voice_state.setText(text)
-        self._voice_state.setVisible(on or prof is not None)
+        self._voice_record.setVisible(not busy)
         self._voice_rebuild.setVisible(on and not busy)
         self._voice_delete.setVisible(prof is not None and not busy)
 
@@ -741,6 +760,7 @@ class SettingsPage(QWidget):
         self._open_btn.setText(t("settings.logs.open"))
         self._setup_btn.setText(t("onb.rerun"))
         self._mic_combo.setItemText(0, self._auto_label())
+        self._voice_record.setText(t("settings.my_voice.record"))
         self._voice_rebuild.setText(t("settings.my_voice.rebuild"))
         self._voice_delete.setText(t("settings.my_voice.delete"))
         self._show_voice_state("")

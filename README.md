@@ -43,7 +43,7 @@ The interface is deliberately quiet: warm paper background, near-black ink, one 
 
 ## What's new in v1.29
 
-- **Only my voice**: on a train or in an open office, only what you say is written. What others say in your pauses is silenced, and when they talk over you, a small model I trained lifts your voice out. It learns your voice from about 20 seconds of your own dictations, and the voiceprint stays on your Mac. Off by default, in **Settings**.
+- **Only my voice**: on a train or in an open office, only what you say is written. What others say in your pauses is silenced, and when they talk over you, a small model I trained lifts your voice out. Read a few lines aloud (about 30 seconds) and it knows your voice, or let it learn from your dictations; the voiceprint stays on your Mac. Off by default, in **Settings**.
 - **It installs itself**: open the download, double-click the icon, and ThunderTalk moves into Applications and opens. A rebuilt first-run setup starts with your language and downloads the model in the background.
 - **Updates arrive on their own**: they download quietly and go in when you click **Restart to Update** or quit, never during a dictation.
 
@@ -112,7 +112,7 @@ Command line and agents: `thundertalk foley VIDEO --out OUT [--prompt …] [--fa
 - **The text arrives within a second, however long you speak:** finished stretches are recognized while you keep talking.
 - **Live Preview** shows provisional words in the recording bar as you speak. **Esc** cancels a dictation and nothing is pasted. The bar sits at the top or bottom of the screen, or wherever you drag it, on the display you are typing on.
 - Chinese, English, and both in one sentence. Spoken numbers become digits ("twenty five" → 25, "三百五十二" → 352).
-- **Only my voice** (off by default): the people around you are left out of your text. The voiceprint is learned from your own dictations and stays on this Mac.
+- **Only my voice** (off by default): the people around you are left out of your text. Read a few lines aloud or let it learn from your dictations; the voiceprint stays on this Mac.
 - **Names come out right:** ThunderTalk ASR is trained on product names and technical terms. Add your own **hotwords** (they change only the places that sound like them), and names already in the text box you dictate into are spelled the way they are written there.
 - No sentences invented from background noise, and quiet voices are kept. A dictation is never lost: long takes are recognized in pieces at your pauses, and every take is saved to **History**.
 - **Recent recordings:** on by default; the last 20 dictations are kept as small audio files with their recognition details in `~/.thundertalk/recordings/`, on this Mac only (**Settings ▸ Keep recent recordings**).

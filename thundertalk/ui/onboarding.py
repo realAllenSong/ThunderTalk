@@ -34,6 +34,7 @@ from thundertalk.ui import motion, theme
 from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
 from thundertalk.ui.setup_art import SetupArt
+from thundertalk.ui.voice_sample import VoiceSample
 from thundertalk.ui.widgets import BrandMark, ThinProgress, paint_canvas
 
 if TYPE_CHECKING:
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
     from thundertalk.core.state import AppState
     from thundertalk.ui.pages.models_page import ModelsPage
 
-LANGUAGE, MODEL, PERMISSIONS, TOUR, TRY, DONE = range(6)
+LANGUAGE, MODEL, PERMISSIONS, TOUR, TRY, VOICE, DONE = range(7)
 _LAST = DONE
 _TOUR = ("dictate", "mine", "files", "voices")
 _TOUR_MS = 5200
@@ -401,7 +402,7 @@ class OnboardingOverlay(QWidget):
         self._stack = QStackedWidget()
         self._stack.setStyleSheet("background: transparent;")
         for build in (self._build_language, self._build_model, self._build_permissions,
-                      self._build_tour, self._build_try, self._build_done):
+                      self._build_tour, self._build_try, self._build_voice, self._build_done):
             self._stack.addWidget(build())
         ly.addWidget(self._stack, stretch=1)
 
@@ -615,6 +616,30 @@ class OnboardingOverlay(QWidget):
         ly.addStretch(1)
         return w
 
+    def _build_voice(self) -> QWidget:
+        """Read a short text: "Only my voice" works from the first dictation on. Can be left out."""
+        w, ly = _page()
+        self._v_title = _title()
+        ly.addWidget(self._v_title)
+        self._v_sub = _sub()
+        ly.addWidget(self._v_sub)
+        ly.addSpacing(8)
+        self._sample = VoiceSample(self._settings, lambda: self._state.recording != st.REC_IDLE)
+        self._sample.changed.connect(self._on_sample)
+        ly.addWidget(self._sample)
+        ly.addStretch(1)
+        return w
+
+    @staticmethod
+    def _knows_voice() -> bool:
+        from thundertalk.core import my_voice
+        return my_voice.ready(my_voice.load_profile())
+
+    def _on_sample(self) -> None:
+        if self._step == VOICE and not self._closing:
+            self._art.restart()
+            self._update_next()
+
     def _build_done(self) -> QWidget:
         w, ly = _page()
         ly.addWidget(BrandMark(48), alignment=Qt.AlignmentFlag.AlignLeft)
@@ -631,6 +656,8 @@ class OnboardingOverlay(QWidget):
         step = max(LANGUAGE, min(_LAST, step))
         forward = step >= self._step
         moved = step != self._step
+        if moved:
+            self._sample.cancel()
         self._step = step
         if moved:
             self._set_choices(False)
@@ -647,7 +674,7 @@ class OnboardingOverlay(QWidget):
         self._dots.set_current(s)
         self._back.setVisible(s > LANGUAGE)
         self._skip.setVisible(LANGUAGE < s < DONE)
-        self._art.set_scene({MODEL: "speak", PERMISSIONS: "permissions", TRY: "try", DONE: "tips"}.get(s, "speak"))
+        self._art.set_scene({MODEL: "speak", PERMISSIONS: "permissions", TRY: "try", VOICE: f"tour:{_TOUR.index('mine')}", DONE: "tips"}.get(s, "speak"))
         self._perm_timer.stop()
         self._tour_timer.stop()
         if s in (PERMISSIONS, TOUR, TRY, DONE):
@@ -691,6 +718,8 @@ class OnboardingOverlay(QWidget):
             enabled = self._state.recording == st.REC_IDLE
             if self._can_try() and not self._trial_succeeded:
                 text, kind = t("onb.try.later"), "secondary"
+        elif s == VOICE and self._sample.phase != "done" and not self._knows_voice():
+            text, kind = t("vs.later"), "secondary"
         elif s == DONE:
             text = t("onb.finish")
         theme.restyle_button(self._next, kind, 44, 14)
@@ -702,6 +731,7 @@ class OnboardingOverlay(QWidget):
         if self._closing:
             return
         self._closing = True
+        self._sample.cancel()
         self._perm_timer.stop()
         self._tour_timer.stop()
         self._settings.set("onboarding_done", True)
@@ -1027,6 +1057,9 @@ class OnboardingOverlay(QWidget):
             item.retranslate()
         self._t_title.setText(t("onb.try.title"))
         self._t_edit.setPlaceholderText(t("onb.try.placeholder"))
+        self._v_title.setText(t("vs.title"))
+        self._v_sub.setText(t("vs.known" if self._knows_voice() and self._sample.phase == "idle" else "vs.sub"))
+        self._sample.retranslate()
         self._back.setText(t("onb.back"))
         self._skip.setText(t("onb.skip"))
         self._show_step()

@@ -33,10 +33,10 @@ def needs_move(app: Optional[Path]) -> bool:
 
 
 def hand_over(app: Optional[Path] = None, argv: Optional[list] = None, become=os.execv) -> None:
-    """Become the mover window. Command-line use (any argument) and "Not now" start as usual."""
+    """Become the mover window. Command-line use (any argument) starts as usual."""
     app = app or running_bundle()
     argv = sys.argv if argv is None else argv
-    if len(argv) > 1 or os.environ.get("THUNDERTALK_STAY") or not needs_move(app):
+    if len(argv) > 1 or not needs_move(app):
         return
     mover = app / "Contents/MacOS/Mover"
     if mover.is_file():

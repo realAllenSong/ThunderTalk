@@ -42,6 +42,7 @@ from thundertalk.core.system_audio import (
 from thundertalk.core.text_output import paste_text, save_frontmost_app
 from thundertalk.ui.main_window import MainWindow
 from thundertalk.ui.overlay import VoiceOverlay
+from thundertalk.ui import voice_sample
 from thundertalk.ui.tray import TrayIcon
 
 import numpy as np
@@ -551,6 +552,7 @@ def main() -> None:
         session = pipe._ducking_session or pipe._stopping_session
         if session is not None:
             session.microphone_transition("close")
+        voice_sample.interrupt()
         from thundertalk.ui.studio.clone_dialog import CloneDialog
         for widget in app.topLevelWidgets():
             if isinstance(widget, CloneDialog):
@@ -1386,6 +1388,7 @@ def main() -> None:
             listener.set_escape_armed(pipe.dictation_active or state.recording != st.REC_IDLE)
 
     def _start_capture() -> bool:
+        voice_sample.interrupt()             # reading a voice sample: the dictation goes first
         mic = settings.microphone
         try:
             audio_diagnostic("microphone_open")
@@ -1803,6 +1806,7 @@ def main() -> None:
                 or bool(getattr(pipe, "dictation_active", False))
                 or window.studio_page.busy())
     app_activity.register(dictation_or_studio)
+    app_activity.register(voice_sample.recording)
     # A newer copy double-clicked from its disk image quits this one by itself, but not mid-sentence.
     from thundertalk.core.relocate import BusyLock
     busy_lock, busy_poll = BusyLock(), QTimer(app)

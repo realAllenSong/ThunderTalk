@@ -324,6 +324,7 @@ class MainWindow(QMainWindow):
         self._hotwords_page = HotwordsPage(settings, self._state)
         self._proofread_page = ProofreadPage(settings)
         self._settings_page = SettingsPage(settings)
+        self._settings_page.dictating = lambda: self._state.recording != st.REC_IDLE
         self._studio_page.transcribe_tab.set_provider_source(self._proofread_page)
         self._about_page = AboutPage()
         # One-time popups (what's new after an update, a recommend prompt per milestone).
@@ -526,6 +527,7 @@ class MainWindow(QMainWindow):
                 ov.hide()
                 self._catch_up()
                 self._stack.show()
+                self._settings_page.sync_my_voice()        # setup may have made a voiceprint
             motion.swap(self.centralWidget(), reveal, QColor(theme.BG_BASE), 0, 320)
             ov.deleteLater()
             if completed and self._state.model_status == st.MODEL_READY and self._state.permissions_ok:

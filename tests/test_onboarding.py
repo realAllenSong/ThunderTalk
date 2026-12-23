@@ -221,6 +221,10 @@ def test_typed_text_is_not_dictation_and_next_waits_for_recording(wizard):
     assert overlay._t_edit.toPlainText() == "Recognized sentence"
     assert overlay._t_status.text().endswith(t("onb.try.success"))
     overlay._next.click()
+    assert overlay._step == onb.VOICE and overlay._next.text() == t("vs.later")      # can be left out
+    overlay._sample.phase = "recording"
+    overlay._next.click()                               # leaving stops the recording; nothing was switched on
+    assert overlay._sample.phase == "idle" and not settings.get("my_voice_only")
     assert overlay._step == onb.DONE and overlay._art.scene == "tips" and not settings.get("onboarding_done")
     assert overlay._next.text() == t("onb.finish") and not overlay._skip.isVisible()
     overlay._next.click()

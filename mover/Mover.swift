@@ -3,8 +3,8 @@
 // Double-clicked inside the disk image, the app is not started there (that takes far longer, and
 // permissions and updates would belong to a copy that disappears). tools/runtime_hook.py hands
 // over to this small native window instead: it copies the app out, checks the copy, opens it and
-// puts the disk image away. Nothing is downloaded. A copy macOS runs from a hidden place (opened
-// in Downloads, say) gets the same window, but asks first: drag the icon across, or click.
+// puts the disk image away. Nothing is downloaded and nothing is asked: the double-click was the
+// yes. A copy macOS runs from a hidden place (opened in Downloads, say) is installed the same way.
 //
 // Built into the app by build_macos.py add_mover(). Checks: --into <folder> [--headless]
 // [--old <pid> --lock <file>] (a stand-in for the open ThunderTalk), --render, --film.
@@ -20,12 +20,8 @@ let isZh = (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("zh")
 
 let words: [String: [String]] = [
     // key: [English, Chinese]
-    "title": ["Install ThunderTalk", "安装 ThunderTalk"],
     "sub": ["Speak. It types.", "开口，即成文字。"],
-    "drag": ["Drag the icon to Applications, or click Install. It opens by itself.", "把图标拖进“应用程序”，或者点“安装”，装好会自动打开。"],
     "applications": ["Applications", "应用程序"],
-    "install": ["Install", "安装"],
-    "later": ["Not now", "暂时不用"],
     "installing": ["Installing ThunderTalk", "正在安装 ThunderTalk"],
     "copying": ["Moving to Applications", "正在放进“应用程序”"],
     "checking": ["Checking the copy", "正在核对"],
@@ -153,7 +149,6 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
     @Published var total: Int64 = 0
     var zh: Bool
     var rehearsal = false                                 // --film: the window without the work
-    var fromImage: Bool                                   // no question then: opening it there was the request
     let app: URL, image: String?, folder: URL, quiet: Bool
     private var last = Date.distantPast
 
@@ -162,7 +157,6 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
         self.app = app; self.zh = zh
         let place = original(app)
         image = diskImage(place)
-        fromImage = image != nil
         quiet = folder != nil
         let apps = URL(fileURLWithPath: "/Applications")
         self.folder = folder ?? (FileManager.default.isWritableFile(atPath: apps.path) ? apps
@@ -276,16 +270,6 @@ func copy(_ from: URL, _ to: URL, _ tell: @escaping (Int64) -> Void) -> Bool {
         }
         NSApp.terminate(nil)
     }
-
-    /// "Not now": the app runs from where it is.
-    func stay() {
-        setenv("THUNDERTALK_STAY", "1", 1)
-        setenv("PYINSTALLER_RESET_ENVIRONMENT", "1", 1)
-        let exe = app.appendingPathComponent("Contents/MacOS/ThunderTalk").path
-        var args: [UnsafeMutablePointer<CChar>?] = [strdup(exe), nil]
-        execv(exe, &args)
-        NSApp.terminate(nil)
-    }
 }
 
 // MARK: - The window
@@ -321,21 +305,19 @@ struct Tick: Shape {
     }
 }
 
-/// One row of marks with two jobs. Between the icon and the folder it is a dotted path that sounds
-/// where the icon passes; after the drop it widens into a voice, and each bar is a share of the download.
+/// One row of marks with two jobs. Between the icon and the folder it is a dotted
+/// path; once the icon is in, it widens into a voice, and each bar is a share of the copying.
 struct Voice: View, Animatable {
     var spread: Double          // 0 the path, 1 the progress
     var fraction: Double
-    var pull: Double            // how hard the icon is being moved, 0...1
-    var at: Double              // where it is
     var busy: Double            // 1 while there is work without a number
     var time: Double
 
     typealias Two = AnimatablePair<Double, Double>
-    var animatableData: AnimatablePair<Two, AnimatablePair<Two, Double>> {
-        get { .init(.init(spread, fraction), .init(.init(pull, at), busy)) }
+    var animatableData: AnimatablePair<Two, Double> {
+        get { .init(.init(spread, fraction), busy) }
         set { spread = newValue.first.first; fraction = newValue.first.second
-              pull = newValue.second.first.first; at = newValue.second.first.second; busy = newValue.second.second }
+              busy = newValue.second }
     }
 
     static let count = 52
@@ -350,10 +332,9 @@ struct Voice: View, Animatable {
                 let u = Double(i) / Double(Self.count - 1)
                 let x = (264 + 192 * u) * (1 - spread) + (118 + 484 * u) * spread
                 let y = 226 * (1 - spread) + 304 * spread
-                // the path: a slow nudge to the right, louder around a moving icon
-                let nudge = exp(-pow((u - (time.truncatingRemainder(dividingBy: 3.2) / 1.5)) / 0.11, 2)) * (1 - pull)
-                let near = exp(-pow((x - at) / 58, 2)) * pull
-                let path = 7 * nudge + 40 * near * (0.45 + 0.55 * abs(sin(time * 8 + Double(i) * 1.7)))
+                // the path: a slow nudge to the right
+                let nudge = exp(-pow((u - (time.truncatingRemainder(dividingBy: 3.2) / 1.5)) / 0.11, 2))
+                let path = 7 * nudge
                 // the progress
                 let level = min(1, max(0, fraction * Double(Self.count) - Double(i)))
                 let breath = 1 + 0.13 * sin(time * 3.1 + Double(i) * 0.75)
@@ -376,35 +357,10 @@ struct Ground: NSViewRepresentable {
     func updateNSView(_ v: V, context: Context) {}
 }
 
-/// Holds the icon: plain mouse events, so a drag starts at once and never moves the window instead.
-struct Grip: NSViewRepresentable {
-    var moved: (CGSize) -> Void
-    var released: (_ to: CGSize, _ speed: Double, _ clicks: Int) -> Void
-    final class V: NSView {
-        var grip: Grip?
-        private var from = NSPoint.zero, last = (x: 0.0, t: 0.0), speed = 0.0
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
-        private func gone(_ e: NSEvent) -> CGSize { CGSize(width: e.locationInWindow.x - from.x, height: from.y - e.locationInWindow.y) }
-        override func mouseDown(with e: NSEvent) { from = e.locationInWindow; last = (from.x, e.timestamp); speed = 0 }
-        override func mouseDragged(with e: NSEvent) {
-            if e.timestamp > last.t { speed = (e.locationInWindow.x - last.x) / (e.timestamp - last.t) }
-            last = (e.locationInWindow.x, e.timestamp)
-            grip?.moved(gone(e))
-        }
-        override func mouseUp(with e: NSEvent) { grip?.released(gone(e), e.timestamp - last.t < 0.1 ? speed : 0, e.clickCount) }
-    }
-    func makeNSView(context: Context) -> V { let v = V(); v.grip = self; return v }
-    func updateNSView(_ v: V, context: Context) { v.grip = self }
-}
-
 struct Pane: View {
     @ObservedObject var it: Mover
     @State private var dropped: Bool            // the icon went into the folder
     @State private var arrived: Bool            // the row and the folder took their working places
-    @State private var drag = CGSize.zero
-    @State private var held = false
     @State private var bump = false
     @State private var shown: Bool
     @State private var tick: CGFloat = 0
@@ -424,7 +380,6 @@ struct Pane: View {
         }
     }
     private var done: Bool { it.phase == .done }
-    private var over: Bool { iconHome.x + drag.width > 430 && abs(drag.height) < 130 }
     private func w(_ k: String) -> String { say(k, it.zh) }
     private func spring(_ response: Double, _ damping: Double) -> Animation { still ? .easeOut(duration: 0.2) : .spring(response: response, dampingFraction: damping) }
 
@@ -435,17 +390,15 @@ struct Pane: View {
             words.position(x: 360, y: 88)
             Group {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: still)) { t in
-                    Voice(spread: arrived ? 1 : 0, fraction: fraction, pull: held ? 1 : 0, at: iconHome.x + drag.width,
+                    Voice(spread: arrived ? 1 : 0, fraction: fraction,
                           busy: it.phase == .checking ? 1 : 0,
                           time: still ? 0 : t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3200))
                         .animation(.linear(duration: 0.18), value: fraction)
                         .animation(.easeInOut(duration: 0.35), value: it.phase)
-                        .animation(.easeOut(duration: 0.22), value: held)
                 }.opacity(shown ? 1 : 0)
                 folder
             }
             icon
-            if !dropped && !it.fromImage { Grip(moved: move, released: release).frame(width: 124, height: 124).position(iconHome) }
             controls.frame(width: 720, height: 100, alignment: .top).position(x: 360, y: arrived ? 396 : 405)
             close.position(x: 26, y: 26)
         }
@@ -455,7 +408,7 @@ struct Pane: View {
         .environment(\.colorScheme, .light)
         .onAppear {
             withAnimation(spring(0.6, 0.8).delay(0.05)) { shown = true }
-            if it.fromImage && it.phase == .welcome { after(0.75) { install() } }       // opening it here was the request
+            if it.phase == .welcome { after(0.75) { install() } }       // opening it was the request, wherever it was opened
         }
     }
 
@@ -466,7 +419,7 @@ struct Pane: View {
             case .done: return (w("done"), w("opening"))
             case .waiting: return (w("almost"), w("sub"))
             case .failed: return (w("notyet"), w("sub"))
-            default: return dropped || it.fromImage ? (w("installing"), w("sub")) : (w("title"), w("drag"))
+            default: return (w("installing"), w("sub"))
             }
         }()
         return VStack(spacing: 9) {
@@ -481,17 +434,16 @@ struct Pane: View {
 
     private var icon: some View {
         let inside = dropped && !done
-        let p = done ? centre : inside ? (arrived ? centre : folderHome) : CGPoint(x: iconHome.x + drag.width, y: iconHome.y + drag.height)
+        let p = done ? centre : inside ? (arrived ? centre : folderHome) : iconHome
         return VStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 116, height: 116)
-                .shadow(color: .black.opacity(held ? 0.24 : 0), radius: held ? 16 : 0, y: held ? 10 : 0)
                 .overlay(badge, alignment: .bottomTrailing)
         }
-        .scaleEffect(inside ? 0.22 : done ? 1.08 : held ? (over ? 0.86 : 1.05) : shown || still ? 1 : 0.86)
+        .scaleEffect(inside ? 0.22 : done ? 1.08 : shown || still ? 1 : 0.86)
         .opacity(inside ? 0 : shown ? 1 : 0)
         .allowsHitTesting(false)
         .position(p)
-        .accessibilityHidden(true)                       // the Install button does the same
+        .accessibilityHidden(true)
         .overlay(alignment: .topLeading) {
             Text("ThunderTalk").font(.system(size: 13)).foregroundColor(.muted).fixedSize()
                 .position(x: iconHome.x, y: 306).opacity(shown && !dropped ? 1 : 0).allowsHitTesting(false)
@@ -512,8 +464,7 @@ struct Pane: View {
     private var folder: some View {
         VStack(spacing: 0) {
             Image(nsImage: Self.applications).resizable().frame(width: 116, height: 116)
-                .scaleEffect(done ? 0.6 : bump ? 1.13 : held && over ? 1.09 : 1)
-                .animation(spring(0.32, 0.6), value: held && over)
+                .scaleEffect(done ? 0.6 : bump ? 1.13 : 1)
         }
         .opacity(done ? 0 : shown ? 1 : 0)
         .position(arrived ? centre : folderHome)
@@ -527,51 +478,20 @@ struct Pane: View {
         let i = NSWorkspace.shared.icon(forFile: "/Applications"); i.size = NSSize(width: 256, height: 256); return i
     }()
 
-    // Dragging. Let go anywhere near the folder and it goes in; anywhere else and it comes back.
-    private func move(_ by: CGSize) {
-        guard !dropped, held || hypot(by.width, by.height) > 3 else { return }
-        if !held {
-            withAnimation(spring(0.25, 0.7)) { held = true }
-            NSCursor.closedHand.push()
-        }
-        drag = CGSize(width: min(max(by.width, 64 - iconHome.x), paneSize.width - 64 - iconHome.x),
-                      height: min(max(by.height, 64 - iconHome.y), paneSize.height - 64 - iconHome.y))
-    }
-
-    private func release(_ to: CGSize, _ speed: Double, _ clicks: Int) {
-        guard !dropped else { return }
-        if held {
-            NSCursor.pop()
-            if over || speed > 500 && iconHome.x + to.width + speed * 0.25 > 430 { return install() }        // or a throw
-            withAnimation(spring(0.45, 0.7)) { held = false; drag = .zero }
-            return
-        }
-        if clicks > 1 { return install() }
-        withAnimation(spring(0.28, 0.7)) { drag = CGSize(width: 34, height: 0) }          // a click: show which way it goes
-        after(0.2) { if !held && !dropped { withAnimation(spring(0.5, 0.6)) { drag = .zero } } }
-    }
-
     private func install() {
         guard !dropped else { return }
         Task { await it.start() }                         // the work starts now, behind the movement
-        let near = held                                   // let go at the folder, or a click from across the window
-        withAnimation(spring(near ? 0.32 : 0.62, 0.86)) { dropped = true; held = false }
-        after(near ? 0.16 : 0.34) { withAnimation(spring(0.2, 0.6)) { bump = true } }
-        after(near ? 0.32 : 0.5) { withAnimation(spring(0.4, 0.6)) { bump = false } }
-        after(near ? 0.42 : 0.62) { withAnimation(spring(0.7, 0.86)) { arrived = true } }
+        withAnimation(spring(0.62, 0.86)) { dropped = true }
+        after(0.34) { withAnimation(spring(0.2, 0.6)) { bump = true } }
+        after(0.5) { withAnimation(spring(0.4, 0.6)) { bump = false } }
+        after(0.62) { withAnimation(spring(0.7, 0.86)) { arrived = true } }
     }
     private func after(_ s: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0 : s), execute: f) }
 
     @ViewBuilder private var controls: some View {
         ZStack {
             switch it.phase {
-            case .welcome:
-                if !it.fromImage {
-                    HStack(spacing: 8) {
-                        Button(w("later")) { it.stay() }.buttonStyle(InkButton(quiet: true))
-                        Button(w("install")) { install() }.buttonStyle(InkButton()).keyboardShortcut(.defaultAction)
-                    }.opacity(shown ? 1 : 0).disabled(dropped).transition(.opacity)
-                }
+            case .welcome, .done: EmptyView()
             case .copying, .checking:
                 Text(w(it.phase == .copying ? "copying" : "checking")).font(.system(size: 13)).foregroundColor(.muted).transition(.opacity)
             case .waiting:
@@ -583,7 +503,6 @@ struct Pane: View {
                     Button(w("folder")) { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications")) }.buttonStyle(InkButton(quiet: true))
                     Button(w("retry")) { Task { await it.start() } }.buttonStyle(InkButton()).keyboardShortcut(.defaultAction)
                 }
-            case .done: EmptyView()
             }
         }.animation(.easeInOut(duration: 0.25), value: it.phase)
     }
@@ -656,7 +575,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     exit(it.phase == .done ? 0 : 1)
                 }
             } else if let folder = value("--render") { Task { await render(folder, here); exit(0) }
-            } else if let folder = value("--film") { Task { await film(folder, here, zh: value("--lang") != "en", image: args.contains("--image")); exit(0) }
+            } else if let folder = value("--film") { Task { await film(folder, here, zh: value("--lang") != "en"); exit(0) }
             } else {
                 let w = Sheet.make(Mover(app: here, folder: into))
                 w.center()
@@ -686,7 +605,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     for zh in [true, false] {
         for (name, phase) in [("1-welcome", Phase.welcome), ("2-copying", .copying), ("3-waiting", .waiting), ("4-failed", .failed("e.copy")), ("5-done", .done)] {
             let it = Mover(app: app, folder: URL(fileURLWithPath: folder), zh: zh)
-            it.phase = phase; it.total = 690; it.done = 300; it.fromImage = false
+            it.phase = phase; it.total = 690; it.done = 300
             let view = NSHostingView(rootView: Pane(it: it, shown: true))
             view.frame = NSRect(origin: .zero, size: paneSize)
             let w = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -698,10 +617,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Plays the whole visit with made-up events in a window off screen; the real pointer is not touched.
-@MainActor func film(_ folder: String, _ app: URL, zh: Bool, image: Bool) async {
+/// Plays the whole visit in a window off screen.
+@MainActor func film(_ folder: String, _ app: URL, zh: Bool) async {
     let it = Mover(app: app, folder: URL(fileURLWithPath: folder), zh: zh)
-    it.rehearsal = true; it.fromImage = image
+    it.rehearsal = true
     let w = Sheet.make(it), view = w.contentView!, began = Date()
     w.setFrameOrigin(NSPoint(x: -4000, y: -4000)); w.orderFrontRegardless()
     func pass(_ seconds: Double) async {
@@ -711,21 +630,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(nanoseconds: 12_000_000)
         }
     }
-    func mouse(_ type: NSEvent.EventType, _ x: Double, _ y: Double) {
-        if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: paneSize.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
-    }
-    func pull(to x: Double, _ y: Double) async {
-        mouse(.leftMouseDown, iconHome.x, iconHome.y)
-        for i in 1...12 { let t = Double(i) / 12; mouse(.leftMouseDragged, iconHome.x + (x - iconHome.x) * t, iconHome.y + (y - iconHome.y) * t); await pass(0.03) }
-        await pass(0.15); mouse(.leftMouseUp, x, y)
-    }
-    if image { await pass(2.2) } else {
-        await pass(0.8)
-        await pull(to: 300, 300); await pass(0.7)         // let go too early: it comes back
-        print("early:", it.phase)
-        await pull(to: 500, 240); await pass(0.9)
-    }
+    await pass(2.2)
     print("dropped:", it.phase)
     it.total = 690; it.phase = .copying
     for i in 1...16 { it.done = Int64(i) * 690 / 16; await pass(0.1) }

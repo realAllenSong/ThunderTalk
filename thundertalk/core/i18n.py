@@ -403,9 +403,9 @@ _STRINGS: dict[str, dict[str, str]] = {
     "settings.my_voice.label": {"en": "Only my voice", "zh": "只识别我的声音"},
     "settings.my_voice.desc": {
         "en": "When people near you talk too (a train, an open office), only your words are written. "
-              "Your voiceprint is made from your own dictations and stays on this Mac. "
+              "Your voiceprint is made from your own voice and stays on this Mac. "
               "Turn it off to dictate someone else's words or a recording you play.",
-        "zh": "身边有人说话时（火车上、开放办公室），只写下你说的话。声纹来自你自己的听写，只保存在这台 Mac 上。"
+        "zh": "身边有人说话时（火车上、开放办公室），只写下你说的话。声纹只用你自己的声音建立，只保存在这台 Mac 上。"
               "要听写别人说的话或外放的录音时，先关掉它。",
     },
     "settings.my_voice.building": {"en": "Making your voiceprint from your recordings…", "zh": "正在用你的录音建立声纹…"},
@@ -413,8 +413,8 @@ _STRINGS: dict[str, dict[str, str]] = {
                                 "zh": "声纹已就绪（来自约 {s} 秒你的声音）"},
     "settings.my_voice.learning": {"en": "Learning your voice: about {s} s more of dictation and it starts working",
                                    "zh": "正在学习你的声音：再听写约 {s} 秒就开始生效"},
-    "settings.my_voice.none": {"en": "No voiceprint yet: it is learned from your next dictations",
-                               "zh": "还没有声纹：会从你接下来的听写中学习"},
+    "settings.my_voice.none": {"en": "No voiceprint yet. Record a short text now, or it is learned from your next dictations.",
+                               "zh": "还没有声纹。现在读一段话就能建好，或者从你接下来的听写中慢慢学。"},
     "settings.my_voice.download": {"en": "Downloading the voice model ({mb} MB)…", "zh": "正在下载声纹模型（{mb} MB）…"},
     "settings.my_voice.download_failed": {"en": "Could not download the voice model; it is tried again at the next dictation",
                                           "zh": "声纹模型没能下载，下次听写时会再试"},

@@ -47,7 +47,7 @@ def test_same_team_and_bundle_as_the_updater():
 def test_every_word_has_both_languages():
     table = SRC.split("let words")[1].split("\n]\n")[0]
     keys = re.findall(r'^    "([a-z.]+)": \["[^"]+", "[^\n]+"\],$', table, re.M)
-    assert len(keys) >= 20
+    assert len(keys) >= 17
     for used in set(re.findall(r'\bw\("([a-z.]+)"\)', SRC)) | {"e." + t for t in ("space", "trust", "running", "copy")}:
         assert used in keys, used
 
@@ -86,7 +86,6 @@ def test_hands_over_only_a_plain_double_click(tmp_path, monkeypatch):
     became = []
     go = lambda argv: relocate.hand_over(app, argv, lambda exe, args: became.append((exe, args)))  # noqa: E731
     monkeypatch.setattr(relocate, "needs_move", lambda a: True)
-    monkeypatch.delenv("THUNDERTALK_STAY", raising=False)
     go(["ThunderTalk"])
     assert not became                                   # a build without the window starts as usual
     mover.write_text("m")
@@ -95,9 +94,6 @@ def test_hands_over_only_a_plain_double_click(tmp_path, monkeypatch):
     assert not became
     go(["ThunderTalk"])
     assert became == [(str(mover), [str(mover)])]
-    monkeypatch.setenv("THUNDERTALK_STAY", "1")         # "Not now"
-    go(["ThunderTalk"])
-    assert len(became) == 1
 
 
 def test_the_hook_hands_over_before_anything_heavy():
@@ -154,6 +150,11 @@ def test_an_incomplete_disk_image_stops_the_build(tmp_path):
 
 
 # ── the double-click is the yes: an open ThunderTalk is replaced without another click ──
+def test_the_installer_starts_by_itself_wherever_it_was_opened():
+    assert "if it.phase == .welcome { after(0.75) { install() } }" in SRC
+    assert "fromImage" not in SRC and "mouseDragged" not in SRC and '"later"' not in SRC
+
+
 def test_the_installer_has_no_question_about_quitting():
     assert "quitinstall" not in SRC and "askQuit" not in SRC
     copied, asked = SRC.index("copy(app, staged)"), SRC.index("try await quitOld()")
