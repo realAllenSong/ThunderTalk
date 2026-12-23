@@ -10,6 +10,10 @@ import pytest
 from thundertalk import cli
 from thundertalk.core import links, transcribe
 
+# Burning subtitles starts a QGuiApplication when none runs; the widget tests that
+# share this process need a full QApplication, so it has to exist first.
+pytestmark = pytest.mark.usefixtures("qapp")
+
 
 class Events:
     def __init__(self):
