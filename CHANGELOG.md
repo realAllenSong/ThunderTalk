@@ -4,7 +4,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.30.1 (2026-12-24)
 
-- **Dictation is fast again with Only my voice on.** Since 1.29.0 the own-voice step could push speech recognition from the graphics chip to the processor whenever the two ran at the same moment: the live text froze for seconds, and now and then the final text came one or two seconds late. The own-voice step no longer shares anything with recognition. With both running, one recognition of an 11.6 s take went from about 12 s back to 0.24 s. What Only my voice keeps and leaves out is unchanged: same result on 20 of 20 real takes.
+- **Dictation is fast again with Only my voice on.** Since 1.29.0 the own-voice step could push speech recognition from the graphics chip to the processor whenever the two ran at the same moment: the live text froze for seconds, and now and then the final text came one or two seconds late. The own-voice step no longer shares anything with recognition. With both running nonstop, one recognition of an 11.6 s take went from about 11 s back to 0.23 s; replaying that take at speaking speed, the longest stall while talking went from 5.7 s to 0.23 s. What Only my voice keeps and leaves out is unchanged: same result on 20 of 20 real takes.
 - **The diagnostic log records the whole wait,** from the key to the paste, step by step; before, only recognition was timed, so this slowdown did not show. A Bluetooth speaker whose microphone is in use no longer fills that log within minutes.
 
 ## v1.30.0 (2026-12-23)
