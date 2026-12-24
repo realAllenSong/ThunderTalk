@@ -240,11 +240,13 @@ class _DuckingController:
             device = self.backend.devices().get(uid) if uid is not None else None
         except Exception:
             device = None
-        if event == "mute_skipped":
+        if event in ("mute_skipped", "controls_unstable"):
+            # Polled many times a second: written once per state. A Bluetooth speaker whose
+            # microphone is in use filled the whole log in four minutes.
             signature = json.dumps([sorted(self.sessions), fields], sort_keys=True)
-            if self._last_skip.get(uid) == signature:
+            if self._last_skip.get((uid, event)) == signature:
                 return
-            self._last_skip[uid] = signature
+            self._last_skip[uid, event] = signature
         audio_diagnostic(event, owners=sorted(self.sessions), device_id=device, **fields)
 
     def transition(self, generation, phase):

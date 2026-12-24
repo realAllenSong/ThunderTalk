@@ -6,16 +6,19 @@ people talk at once the user's words lie under the other voice, and this model
 
 It is causal, so it runs along while the user speaks: ``ExtractStream`` is
 handed the recording so far, computes only what is new and gives the same
-result as one pass over the whole take. It runs on the CPU (0.04 s per second
-of audio on an M3 Max) and never takes the GPU from recognition. All MLX work
-happens on one thread: compiled MLX graphs belong to the thread that made them.
+result as one pass over the whole take.
+
+Plain numpy on the CPU (0.04 s per second of audio on an M3 Max), on purpose.
+It used to run in MLX inside ``with mx.stream(mx.cpu)``, and MLX's default
+device belongs to the whole process, not to the thread: while this ran, a
+recognition under way in another thread was sent to the CPU as well and took
+seconds instead of 0.2 s. Nothing here may touch MLX.
 """
 
 from __future__ import annotations
 
 import hashlib
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -38,15 +41,6 @@ BANDS = [4] * 8 + [8] * 8 + [16] * 6
 BANDS += [(257 - sum(BANDS)) // 2, 257 - sum(BANDS) - (257 - sum(BANDS)) // 2]
 WIN = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(N_FFT) / N_FFT)).astype(np.float32)   # periodic Hann
 
-try:
-    import mlx.core as mx
-except Exception:           # noqa: BLE001 — no MLX: the caller goes on without extraction
-    mx = None
-
-
-def _compiled(fn):
-    return mx.compile(fn) if mx is not None else fn
-
 
 # ── the weights file ─────────────────────────────────────────────────────
 
@@ -56,12 +50,12 @@ def model_path() -> Path:
 
 
 def available() -> bool:
-    return mx is not None and model_path().is_file()
+    return model_path().is_file()
 
 
 def missing() -> bool:
-    """This Mac can run the model but does not have it yet."""
-    return mx is not None and not model_path().is_file()
+    """The model is not here yet."""
+    return not model_path().is_file()
 
 
 def urls() -> list[str]:
@@ -85,8 +79,6 @@ def ensure(cancel: Optional[threading.Event] = None) -> bool:
 
 
 def _fetch(cancel: Optional[threading.Event]) -> bool:
-    if mx is None:
-        return False
     if available():
         return True
     from thundertalk.core import models
@@ -110,44 +102,46 @@ def _fetch(cancel: Optional[threading.Event]) -> bool:
 
 # ── the network (same as training, checked against it) ───────────────────
 def layer_norm(x, w, b, eps=1e-5):
-    return mx.fast.layer_norm(x, w, b, eps)
+    y = x - x.mean(-1, keepdims=True)
+    y /= np.sqrt(np.einsum("...i,...i->...", y, y)[..., None] / x.shape[-1] + eps)
+    return y * w + b
 
 
 def linear(x, p):
-    return x @ p["w"].T + p["b"]
+    return x @ p["wt"] + p["b"]
+
+
+def _sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-x))
 
 
 def gru(x, p, h=None):
     """x (N, L, in) -> all hidden (N, L, H), last hidden. PyTorch GRU equations, gates r, z, n."""
-    H = p["whh"].shape[1]
-    xi = x @ p["wih"].T + p["bih"]
-    bhr, bhn = p["bhh"][:2 * H], p["bhh"][2 * H:]
-    whh_t = p["whh"].T
-    if h is None: h = mx.zeros((x.shape[0], H), dtype=x.dtype)
-    outs = []
-    for t in range(x.shape[1]):
-        h = _gru_step(xi[:, t], h, whh_t, bhr, bhn)
-        outs.append(h)
-    return mx.stack(outs, axis=1), h
-
-
-@_compiled
-def _gru_step(xt, h, whh_t, bhr, bhn):
-    H = h.shape[-1]
-    hh = h @ whh_t
-    rz = mx.sigmoid(xt[:, :2 * H] + hh[:, :2 * H] + bhr)
-    r, z = rz[:, :H], rz[:, H:]
-    n = mx.tanh(xt[:, 2 * H:] + r * (hh[:, 2 * H:] + bhn))
-    return (1 - z) * n + z * h
+    whh_t, H = p["whh_t"], p["whh_t"].shape[0]
+    N, L, D = x.shape
+    xi = (x.reshape(N * L, D) @ p["wih_t"] + p["bih"]).reshape(N, L, 3 * H)
+    xi[..., :2 * H] += p["bhh"][:2 * H]
+    bhn = p["bhh"][2 * H:]
+    if h is None: h = np.zeros((N, H), np.float32)
+    out = np.empty((N, L, H), np.float32)
+    for t in range(L):
+        xt, hh = xi[:, t], h @ whh_t
+        rz = _sigmoid(xt[:, :2 * H] + hh[:, :2 * H])
+        r, z = rz[:, :H], rz[:, H:]
+        n = np.tanh(xt[:, 2 * H:] + r * (hh[:, 2 * H:] + bhn))
+        h = (1 - z) * n + z * h
+        out[:, t] = h
+    return out, h
 
 
 class PSE:
     def __init__(self, weights):
         """weights: dict name -> np.ndarray, as written by export_npz() (torch state_dict names)."""
-        W = {k: mx.array(np.asarray(v, np.float32)) for k, v in weights.items()}
+        W = {k: np.ascontiguousarray(v, np.float32) for k, v in weights.items()}
+        T = lambda name: np.ascontiguousarray(W[name].T)
         self.n_blocks = 1 + max(int(k.split(".")[1]) for k in W if k.startswith("blocks."))
-        lin = lambda pre: {"w": W[pre + ".weight"], "b": W[pre + ".bias"]}
-        g = lambda pre, sfx="": {"wih": W[f"{pre}.weight_ih_l0{sfx}"], "whh": W[f"{pre}.weight_hh_l0{sfx}"],
+        lin = lambda pre: {"wt": T(pre + ".weight"), "b": W[pre + ".bias"]}
+        g = lambda pre, sfx="": {"wih_t": T(f"{pre}.weight_ih_l0{sfx}"), "whh_t": T(f"{pre}.weight_hh_l0{sfx}"),
                                  "bih": W[f"{pre}.bias_ih_l0{sfx}"], "bhh": W[f"{pre}.bias_hh_l0{sfx}"]}
         self.inp = [(lin(f"inp.{k}.0"), W[f"inp.{k}.1.weight"], W[f"inp.{k}.1.bias"]) for k in range(len(BANDS))]
         self.spk = (lin("spk_in.0"), W["spk_in.1.weight"], lin("spk_in.2"))
@@ -163,18 +157,18 @@ class PSE:
 
     def speaker(self, spk):
         l0, a, l2 = self.spk
-        y = linear(mx.array(np.asarray(spk, np.float32))[None], l0)
-        y = mx.maximum(y, 0) + a * mx.minimum(y, 0)                 # PReLU (one slope)
+        y = linear(np.asarray(spk, np.float32)[None], l0)
+        y = np.maximum(y, 0) + a * np.minimum(y, 0)                 # PReLU (one slope)
         return linear(y, l2)                                         # (1, 192)
 
     def spec(self, Xr, Xi, s, states=None):
-        """Xr, Xi: (257, T) mx arrays; s: speaker() output. -> mask (Mr, Mi), new states."""
-        mag = mx.log1p(mx.sqrt(Xr * Xr + Xi * Xi))
+        """Xr, Xi: (257, T) float32; s: speaker() output. -> mask (Mr, Mi), new states."""
+        mag = np.log1p(np.sqrt(Xr * Xr + Xi * Xi))
         feats, i = [], 0
         for (l, nw, nb), w in zip(self.inp, BANDS):
-            f = mx.concatenate([Xr[i:i + w], Xi[i:i + w], mag[i:i + w]], axis=0).T       # (T, 3w)
+            f = np.concatenate([Xr[i:i + w], Xi[i:i + w], mag[i:i + w]], axis=0).T       # (T, 3w)
             feats.append(layer_norm(linear(f, l), nw, nb)); i += w
-        x = mx.stack(feats, axis=0)                                  # (K, T, D)
+        x = np.stack(feats, axis=0)                                  # (K, T, D)
         K, T, D = x.shape
         new = []
         for j, b in enumerate(self.blocks):
@@ -184,21 +178,20 @@ class PSE:
             y = layer_norm(x, *b["n2"]).transpose(1, 0, 2)           # (T, K, D)
             yf, _ = gru(y, b["bf"])
             yb, _ = gru(y[:, ::-1], b["bb"])
-            y = mx.concatenate([yf, yb[:, ::-1]], axis=-1)
+            y = np.concatenate([yf, yb[:, ::-1]], axis=-1)
             x = x + linear(y, b["bp"]).transpose(1, 0, 2)
             gb = linear(s, b["film"])[0]
             x = x * (1 + gb[:D]) + gb[D:]
         Mr, Mi = [], []
         for k, ((nw, nb, l1, l3), w) in enumerate(zip(self.out, BANDS)):
-            m = linear(mx.tanh(linear(layer_norm(x[k], nw, nb), l1)), l3).T             # (4w, T)
-            m = m[:2 * w] * mx.sigmoid(m[2 * w:])
+            m = linear(np.tanh(linear(layer_norm(x[k], nw, nb), l1)), l3).T             # (4w, T)
+            m = m[:2 * w] * _sigmoid(m[2 * w:])
             Mr.append(m[:w]); Mi.append(m[w:])
-        return mx.concatenate(Mr, 0), mx.concatenate(Mi, 0), new
+        return np.concatenate(Mr, 0), np.concatenate(Mi, 0), new
 
 
 # ── running along with a recording ───────────────────────────────────────
 
-_worker = ThreadPoolExecutor(1, thread_name_prefix="voice-extract")
 _net: Optional[PSE] = None
 
 
@@ -247,23 +240,18 @@ class ExtractStream:
 
     def __call__(self, x: np.ndarray) -> np.ndarray:
         x = np.asarray(x, np.float32).reshape(-1)
-        return _worker.submit(self._run, x).result()
-
-    # ── worker thread ──
-    def _run(self, x: np.ndarray) -> np.ndarray:
-        with mx.stream(mx.cpu):
-            if self._net is None:
-                self._net = _load()
-            if len(x) < N_FFT:
-                return x.copy()
-            n = self._n
-            same = n <= len(x) and (n <= 2 * EDGE or np.array_equal(self._seen[EDGE:n - EDGE:7], x[EDGE:n - EDGE:7]))
-            level = float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) + 1e-9
-            want = LEVEL / level
-            off = abs(20 * np.log10(want / self._gain)) if self._gain > 0 else 1e9
-            if not same or self._gain <= 0 or (not self.settled and off > REGAIN_DB and len(x) <= REGAIN_UNTIL_S * SR):
-                self._begin(want)
-            return self._advance(x)
+        if self._net is None:
+            self._net = _load()
+        if len(x) < N_FFT:
+            return x.copy()
+        n = self._n
+        same = n <= len(x) and (n <= 2 * EDGE or np.array_equal(self._seen[EDGE:n - EDGE:7], x[EDGE:n - EDGE:7]))
+        level = float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) + 1e-9
+        want = LEVEL / level
+        off = abs(20 * np.log10(want / self._gain)) if self._gain > 0 else 1e9
+        if not same or self._gain <= 0 or (not self.settled and off > REGAIN_DB and len(x) <= REGAIN_UNTIL_S * SR):
+            self._begin(want)
+        return self._advance(x)
 
     def _advance(self, x: np.ndarray) -> np.ndarray:
         # Frame t is centred on sample t*HOP; it is final once it does not reach past the end.
@@ -305,18 +293,14 @@ class ExtractStream:
         return x[i] * self._gain
 
     def _frames_out(self, x, a, b, spk, states):
-        """Frames a..b, a couple of seconds at a time: MLX builds the graph of everything
-        asked for before it runs, which for a long stretch would take gigabytes."""
+        """Frames a..b, about a second at a time (a long stretch in one go would take gigabytes)."""
         parts = []
         for i in range(a, b, CHUNK):
             j = min(b, i + CHUNK)
             idx = np.arange(N_FFT)[None, :] + HOP * np.arange(j - i)[:, None]
             X = np.fft.rfft(self._audio(x, i * HOP, (j - 1) * HOP + N_FFT)[idx] * WIN, axis=1).T.astype(np.complex64)
-            Xr, Xi = mx.array(X.real), mx.array(X.imag)
-            Mr, Mi, states = self._net.spec(Xr, Xi, spk, states)
-            Yr, Yi = Xr * Mr - Xi * Mi, Xr * Mi + Xi * Mr
-            mx.eval(Yr, Yi, states)
-            Y = np.array(Yr) + 1j * np.array(Yi)
+            Mr, Mi, states = self._net.spec(X.real, X.imag, spk, states)
+            Y = X * (Mr + 1j * Mi)
             parts.append(np.fft.irfft(Y.T, n=N_FFT, axis=1).astype(np.float32) * WIN)
         return np.concatenate(parts), states
 

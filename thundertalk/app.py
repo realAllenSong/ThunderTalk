@@ -166,22 +166,34 @@ class AsrWorker(QThread):
         self._preview_text = preview_text
         self._initial = initial
         self.result = None
+        self.stages: dict = {}          # ms per step of the wait, for the diagnostic log
 
     def run(self) -> None:
+        t = time.perf_counter()
+
+        def stage(name: str) -> None:
+            nonlocal t
+            now = time.perf_counter()
+            self.stages[name] = round((now - t) * 1000)
+            t = now
         try:
             if self._wait_before is not None:
                 self._wait_before()     # let a live-preview decode finish first
+            stage("wait_ms")
             if self._prepare is not None:
                 self._samples = self._prepare(self._samples)
+            stage("voice_ms")
             lock = self._lock if getattr(self._engine, "uses_gpu", False) else None
             if lock is not None and not lock.acquire(blocking=False):
                 # Studio jobs pause for dictation between units of work, so
                 # this is at most one span (or MOSS's start-up pass).
                 self.waiting.emit()
                 lock.acquire()
+            stage("gpu_ms")
             try:
                 result = recover_final(self._engine, self._samples, self._preview_text, initial=self._initial)
                 self.result = result
+                stage("asr_ms")
             finally:
                 if lock is not None:
                     lock.release()
@@ -996,6 +1008,11 @@ def main() -> None:
             if pipe._last_paste is not None:
                 pipe._last_paste.invalidate()
             pipe._last_paste = ticket
+            if recording and "t_stop" in recording:
+                # The whole wait as the user feels it, key to paste; inference_ms is recognition alone.
+                audio_diagnostic("dictation_done", seconds=round(dur, 1), model=recording["model"],
+                                 after_key_ms=round((time.perf_counter() - recording["t_stop"]) * 1000),
+                                 mic_ms=recording["mic_ms"], **recording.get("stages", {}))
             notify_auto_learn(text)
             paste_dispatch_ms = int((time.perf_counter() - t_start) * 1000)
             print(f"[Toggle] Post-ASR dispatch took {paste_dispatch_ms}ms")
@@ -1219,6 +1236,7 @@ def main() -> None:
                     return
 
                 recording = _recording_of(samples, take)
+                recording["t_stop"], recording["mic_ms"] = t_stop, stop_ms
 
                 def _done(text, ms, dur, backend, rtf):
                     result = getattr(worker, "result", None)
@@ -1226,6 +1244,7 @@ def main() -> None:
                         recording["recovery_attempted"] = True
                         recording["recovery_source"] = result.recovery_source or "final"
                         recording["truncated"] = result.truncated
+                    recording["stages"] = getattr(worker, "stages", {})
                     _on_asr_done(text, ms, dur, backend, rtf, recording=recording)
 
                 def _error(msg):

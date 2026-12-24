@@ -1,5 +1,7 @@
 """Only my voice: other people's stretches are silenced, the user's never."""
 import os
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -237,7 +239,6 @@ def test_streamed_extraction_equals_one_pass():
 def _fetcher(monkeypatch, tmp_path, good_from=None, data=b"weights"):
     import hashlib
     from thundertalk.core import models, voice_extract as ve
-    monkeypatch.setattr(ve, "mx", object())
     monkeypatch.setattr(ve, "model_path", lambda: tmp_path / "speaker" / ve.FILE)
     monkeypatch.setattr(ve, "SHA256", hashlib.sha256(data).hexdigest())
     monkeypatch.setattr(ve, "urls", lambda: ["https://a/x", "https://b/x", "https://c/x"])
@@ -274,3 +275,42 @@ def test_model_sources_follow_the_region(monkeypatch):
     monkeypatch.setenv("THUNDERTALK_REGION", "global")
     assert [u.split("/")[2] for u in ve.urls()] == [
         "huggingface.co", "dl.entropinia.com", "www.modelscope.cn", "hf-mirror.com"]
+
+
+# ── the voice step and recognition run at the same time ──
+def test_extraction_never_moves_recognition_off_the_gpu():
+    """MLX's default device is one per process: switching it in the voice step sent
+    a recognition running in another thread to the CPU, 0.2 s became seconds (1.29–1.30)."""
+    import ast
+    from pathlib import Path
+    import thundertalk
+    from thundertalk.core import voice_extract as V
+    tree = ast.parse(Path(V.__file__).read_text("utf-8"))
+    names = [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+    assert not [n for n in names if n.split(".")[0] == "mlx"]
+    # nowhere else in the app either
+    for f in Path(thundertalk.__file__).parent.rglob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text("utf-8"))):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+                assert not (n.func.attr == "set_default_device"
+                            or n.func.attr == "stream" and getattr(n.func.value, "id", "") == "mx"), f"{f.name}:{n.lineno}"
+
+
+def test_the_default_device_stays_put_while_extraction_runs():
+    mx = pytest.importorskip("mlx.core")
+    from thundertalk.core import voice_extract as V
+    if not V.available():
+        pytest.skip("extractor weights not here")
+    seen, stop, before = set(), threading.Event(), str(mx.default_device())
+
+    def watch():
+        while not stop.is_set():
+            seen.add(str(mx.default_device()))
+            time.sleep(0.001)
+    th = threading.Thread(target=watch)
+    th.start()
+    V.ExtractStream(ME)(0.05 * rng.standard_normal(SR * 6).astype(np.float32))
+    stop.set()
+    th.join()
+    assert seen == {before}

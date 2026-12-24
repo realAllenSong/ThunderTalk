@@ -2,6 +2,11 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.30.1 (2026-12-24)
+
+- **Dictation is fast again with Only my voice on.** Since 1.29.0 the own-voice step could push speech recognition from the graphics chip to the processor whenever the two ran at the same moment: the live text froze for seconds, and now and then the final text came one or two seconds late. The own-voice step no longer shares anything with recognition. With both running, one recognition of an 11.6 s take went from about 12 s back to 0.24 s. What Only my voice keeps and leaves out is unchanged: same result on 20 of 20 real takes.
+- **The diagnostic log records the whole wait,** from the key to the paste, step by step; before, only recognition was timed, so this slowdown did not show. A Bluetooth speaker whose microphone is in use no longer fills that log within minutes.
+
 ## v1.30.0 (2026-12-23)
 
 - **Only my voice works from the first minute.** Read a short text aloud, about 30 seconds, and ThunderTalk knows your voice; before, a new user had to dictate for a while first. It is a step in first-run setup (you can leave it for later) and a button in Settings ▸ Voice, also for making a new voiceprint. The recording stops by itself when there is enough, is checked, and is then dropped: only the voiceprint is saved, on this Mac. It says what to do when the microphone was silent, the voice too faint, the reading too short or somebody else audible. If the two small models (33 MB, once) cannot be downloaded, your reading is kept in memory until they can. A dictation always goes first: the hotkey stops the sample. Measured on 8 real dictations with another voice mixed in: a voiceprint from one 20-second sitting did as well as one learned from 12 kept dictations (text that differs, someone talking right after you: 46.1 % without it, 15.0 % against 15.6 %; talking over you the whole time: 58.3 %, 31.0 % against 33.8 %), and the dictations without anyone else came out unchanged. The check for a second voice was right on all 60 test recordings from 20 speakers.
