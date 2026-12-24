@@ -9,6 +9,18 @@
   <title>ThunderTalk — Free, open-source voice input for macOS</title>
   <meta name="description" content="ThunderTalk: free, open-source macOS voice input. Its local ThunderTalk ASR 0.6B is default on Apple Silicon (16 GB+). Studio transcribes with speaker labels, reads aloud in cloned voices, adds sound to video and composes music. Optional cloud engines use your API key. CLI and MCP server for agents." />
   <link rel="canonical" href="https://thundertalk.entropinia.com/" />
+  <link rel="alternate" hreflang="en" href="https://thundertalk.entropinia.com/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://thundertalk.entropinia.com/zh/" />
+  <link rel="alternate" hreflang="x-default" href="https://thundertalk.entropinia.com/" />
+  <script>
+    /* One address per language: Chinese readers go to /zh/. ?lang= decides for one visit, then an earlier click, then the browser. */
+    (function () {
+      var l = (/[?&]lang=(en|zh)/.exec(location.search) || [])[1];
+      if (!l) { try { l = localStorage.getItem("tt-lang"); } catch (e) {} }
+      if (!l) l = /^zh/i.test(navigator.language || "") ? "zh" : "en";
+      if (l === "zh" && location.protocol !== "file:") location.replace("/zh/" + location.search.replace(/([?&])lang=zh(&|$)/, "$1").replace(/[?&]$/, "") + location.hash);
+    })();
+  </script>
   <meta name="robots" content="index, follow" />
 
   <!-- Open Graph -->
@@ -576,6 +588,7 @@
     :lang(zh-CN) .close h2 { max-width: none; }
     .close-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: end; }
     .close .fine { color: rgba(251,251,250,0.6); margin-top: 16px; max-width: 46ch; }
+    .close code { background: rgba(251,251,250,0.12); color: inherit; }
     .close-btns { display: flex; gap: 10px; flex-wrap: wrap; }
     .foot { margin-top: clamp(56px, 8vw, 96px); padding: 26px 0; border-top: 1px solid rgba(251,251,250,0.16); display: flex; justify-content: space-between; align-items: center; gap: 18px 32px; flex-wrap: wrap; font-size: 13.5px; color: rgba(251,251,250,0.62); position: relative; z-index: 1; }
     .foot .fb { display: flex; align-items: center; gap: 10px; color: var(--bg); font: 700 16px/1 var(--serif); }
@@ -1189,8 +1202,9 @@
           <a href="https://github.com/realAllenSong/ThunderTalk/blob/main/README.zh.md" rel="noopener" lang="zh-CN">中文 README</a>
           <a href="https://github.com/realAllenSong/ThunderTalk#license" rel="noopener" data-i18n="foot.lic">License</a>
           <a href="guides/" data-i18n="foot.guides">Guides</a>
+          <a href="/zh/" lang="zh-CN" hreflang="zh-CN">中文</a>
         </nav>
-        <a class="osa" href="https://www.opensourcealternatives.to" rel="noopener"><img src="assets/badge-osa.svg" alt="As seen on Open Source Alternatives" height="28" /></a>
+        <a class="osa" href="https://www.opensourcealternatives.to" rel="noopener"><img src="assets/badge-osa.svg" alt="As seen on Open Source Alternatives" width="270" height="20" /></a>
       </div>
     </div>
     <div class="wrap"><div class="wm" aria-hidden="true">ThunderTalk</div></div>
@@ -1403,7 +1417,16 @@
     }
     function onLang(fn) { langListeners.push(fn); }
     $$(".lang button").forEach(function (b) {
-      b.addEventListener("click", function () { setLang(b.getAttribute("data-lang"), true); });
+      b.addEventListener("click", function () {   // each language has its own page; arrive at the section being read
+        var l = b.getAttribute("data-lang"), at = "";
+        if (l === lang) return;
+        $$(".links a").forEach(function (a) {
+          var s = $(a.getAttribute("href"));
+          if (s && s.getBoundingClientRect().top < innerHeight / 2) at = a.getAttribute("href");
+        });
+        try { localStorage.setItem("tt-lang", l); } catch (e) {}
+        location.href = (l === "zh" ? "/zh/" : "/?lang=en") + at;
+      });
     });
     var qs = /[?&]lang=(en|zh)/.exec(location.search);
     var saved = qs ? qs[1] : null;

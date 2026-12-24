@@ -3,6 +3,7 @@
 # UTF-8 charset rule for every text file (Cloudflare omits the charset).
 set -eu
 cd "$(dirname "$0")/.."
+python3 tools/build_zh_home.py   # docs/zh/index.html from docs/index.html
 rm -rf .cf-site
 mkdir .cf-site
 rsync -a --exclude .nojekyll --exclude .DS_Store docs/ .cf-site/
