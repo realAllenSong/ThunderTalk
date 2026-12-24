@@ -51,6 +51,59 @@ Last release (v1.29): Only my voice; quiet updates with **Restart to Update**, n
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## Features
+
+**Dictation**
+
+- **Talk as long as you like, the text is there when you stop.** It recognizes while you speak: after 4.5 minutes of talking, the wait was 0.76 seconds.
+- **Accurate.** 2.8% errors on public test sets, against 4.7% for Whisper. [How it was measured](#how-accurate-is-it)
+- **Other people talking? Only your words are written.** A model I trained separates your voice. When someone spoke right after you, the share of text affected fell from 46% to 15%. Turn it on in Settings and read a few lines aloud.
+- **Names come out right.** Add them as hotwords and the share spelled correctly goes from 55% to 69%, with nothing else changed. Names already in the text box are spelled the way they are written there.
+- **Chinese and English in one sentence.** 6.4% errors on a public mixed-speech test set, against 7.6% for the original Qwen3-ASR.
+- **No speech, no text.** Of 771 clips of music, laughter and noise, the ones that produced text went from 130 to 4.
+- **The app crashes or the Mac shuts down, and your recording is still there.** It is saved every second as you speak, then recognized and put in History the next time you open the app.
+- **Spoken numbers become digits.** "Twenty five" is written 25, and "两万五" is written 25000.
+
+Also:
+
+- One global hotkey in any app (default Right ⌘): press to start and press to stop, or hold while you speak.
+- Live Preview shows the words as you speak. The recording bar sits at the top or bottom of the screen, or wherever you drag it.
+- **Esc** cancels. Nothing is pasted, and the text stays in History.
+- If the microphone is silent for 0.8 seconds, the bar tells you which one it is. With the MacBook lid closed, it switches to an external microphone.
+- Speak Chinese, paste English: SeamlessM4T v2 translates 100+ languages on your Mac.
+- "Um" and repeated starts are removed. You can turn that off in Settings.
+- **AI Proofread** uses the AI you already have: Codex, Claude Code, Gemini, Grok or Cursor CLI, Ollama, LM Studio, Cherry Studio, or any OpenAI-compatible API.
+- Audio of the last 20 dictations is kept in `~/.thundertalk/recordings/`, on this Mac only. You can turn that off in Settings.
+- You can change the speech model: ThunderTalk ASR, Qwen3-ASR, Cohere Transcribe, Parakeet, SenseVoice and more, listed in [Supported models](#supported-models). `thundertalk eval` measures them on your own Mac.
+
+**Studio** ([full guide](#studio))
+
+- **Transcribe recordings, videos and web links, and see who said what.** A five-minute interview with two people had its speakers labelled in 0.9 seconds.
+- **Subtitles that follow the words.** Every word gets its own time, 43 milliseconds off on average, and subtitles can be burned into the video.
+- **Read text aloud in your own voice.** 5 to 15 seconds of recording is enough to clone it. Measured speaker similarity: 0.97 to 0.98.
+- **Add sound to a silent video.** You hear footsteps when a foot lands. An 8-second clip takes about a minute.
+- **Write the lyrics and it sings them.** A one-minute song takes about 32 seconds.
+
+**For agents and scripts** ([command line](#command-line))
+
+- **Agents can use everything in Studio.** There is a command line and an MCP server, for Claude Code, Codex, Cursor and others.
+- **Agents don't hold up your dictation.** While one generates a voice-over in the background, dictation takes 0.38 seconds. It used to take 14.
+- **A local streaming speech API for voice agents.** `thundertalk serve` sends the final text 3 milliseconds after the last audio arrives.
+
+**Less to look after**
+
+- **Updates don't interrupt you.** They download in the background, are checked for signature and notarization, and go in when you restart or quit. Never during a dictation.
+- **Downloads work in mainland China.** If Hugging Face is out of reach, they switch to a mirror, and every file is checked. With Hugging Face blocked, a 110 MB model arrived in 7.7 seconds.
+- **Memory is given back.** Studio models leave after three idle minutes. Idle memory went from about 9 GB to under 2 GB. A memory profile in Settings saves roughly 3 GB more.
+- **It can mute your speakers while you record.** The volume goes back to where it was, even after a crash.
+
+**Privacy**
+
+- No account, no subscription, no usage limits.
+- Audio is recognized on your Mac and is not uploaded, unless you connect a cloud engine yourself.
+- Network traffic includes model/component downloads, GitHub update checks and fetching Studio links. AI Proofread is off by default; optional proofreading and meeting notes use your selected provider. Cloud CLIs send dictated or transcript text to that provider using your account. Ollama and LM Studio inference stays local; Cherry Studio and custom APIs may forward text to cloud models.
+- The code is open. Read it, build it, fork it.
+
 ## Studio
 
 Studio has Transcribe, Speak, Sound and Compose (on supported Macs).
@@ -103,43 +156,6 @@ It runs [HunyuanVideo-Foley](https://github.com/Tencent-Hunyuan/HunyuanVideo-Fol
 **From a description.** Describe a sound and get a few takes. **Stable Audio 3** (fast, 44.1 kHz stereo) takes about 0.3 s a take once loaded and peaks at 2.9 GB; **MOSS-SoundEffect** (best, 48 kHz) takes about 46 s a take and peaks at about 9 GB. Detailed descriptions match better than terse ones. Every take is levelled to −1 dBFS. Jobs queue, and recent takes stay listed; click one to play it.
 
 Command line and agents: `thundertalk foley VIDEO --out OUT [--prompt …] [--fast]` (MCP `add_sound_to_video`) and `thundertalk sfx "DESCRIPTION" --out x.wav [--engine fast|best]` (MCP `make_sound_effect`); both work in `thundertalk batch`.
-
-## Features
-
-**Dictation**
-
-- One global hotkey in any app (default Right ⌘). **Toggle** (press to start, press to stop) or **Hold to Record** (hold while you speak; quick taps and key combinations are ignored). Recording starts the moment you press.
-- **The text arrives within a second, however long you speak:** finished stretches are recognized while you keep talking.
-- **Live Preview** shows provisional words in the recording bar as you speak. **Esc** cancels a dictation and nothing is pasted. The bar sits at the top or bottom of the screen, or wherever you drag it, on the display you are typing on.
-- Chinese, English, and both in one sentence. Spoken numbers become digits ("twenty five" → 25, "三百五十二" → 352).
-- **Only my voice** (off by default): the people around you are left out of your text. Read a few lines aloud or let it learn from your dictations; the voiceprint stays on this Mac.
-- **Names come out right:** ThunderTalk ASR is trained on product names and technical terms. Add your own **hotwords** (they change only the places that sound like them), and names already in the text box you dictate into are spelled the way they are written there.
-- No sentences invented from background noise, and quiet voices are kept. A dictation is never lost: long takes are recognized in pieces at your pauses, and every take is saved to **History**.
-- **Recent recordings:** on by default; the last 20 dictations are kept as small audio files with their recognition details in `~/.thundertalk/recordings/`, on this Mac only (**Settings ▸ Keep recent recordings**).
-- Optional: remove fillers and restarts; **AI Proofread** with the AI you already use (Codex, Claude Code, Gemini, Grok or Cursor CLI, Ollama, LM Studio, Cherry Studio or any OpenAI-compatible API; nothing is bundled); translation into 100+ languages with SeamlessM4T v2; cloud engines with your own API key.
-
-**Speech models**
-
-- ThunderTalk ASR 0.6B (the default, tuned for names and dictation), Qwen3-ASR 0.6B and 1.7B, Fun-ASR-Nano, SenseVoice-Small, NVIDIA Parakeet-TDT, MOSS-Transcribe-Diarize (speaker labels) and Apple's built-in recognizer (nothing to download). The app reads your hardware and recommends one; `thundertalk eval` measures them on your own Mac. Details: [Supported models](#supported-models).
-
-**Studio:** transcribe files and links (YouTube, Bilibili and more), batch exports, subtitles, meeting notes, text to speech with cloned voices, and original songs. Sound effects for silent video from the command line. See [Studio](#studio).
-
-**For agents and scripts:** the `thundertalk` command line covers every Studio feature with JSON-lines output and batches; `ThunderTalk --mcp` is an MCP server for Claude Code, Codex, Cursor and other agents. While the app is open, their jobs wait in one queue and give way to your dictation. `thundertalk serve` is a local streaming speech API for voice agents. See [Command line](#command-line).
-
-**Everyday details**
-
-- A guided first run: language, model, permissions, a short tour, and a first try. The model downloads in the background meanwhile.
-- Updates download in the background and go in when you restart or quit, with a short note on what changed. Model downloads show real progress, resume after an interruption, and cancel at once.
-- Optional speaker mute while recording, so the microphone does not pick up your own audio.
-- A memory profile (Settings, Performance) for roughly 3 GB less RAM. Studio models free their memory after three minutes idle; dictation keeps its model resident.
-- Signed with an Apple Developer ID and notarized by Apple; microphone and Accessibility permissions survive updates.
-
-**Privacy**
-
-- No account, no subscription, no usage limits.
-- Audio is recognised on your Mac and never uploaded.
-- Network traffic includes model/component downloads, GitHub update checks and fetching Studio links. AI Proofread is off by default; optional proofreading and meeting notes use your selected provider. Cloud CLIs send dictated or transcript text to that provider using your account. Ollama and LM Studio inference stays local; Cherry Studio and custom APIs may forward text to cloud models.
-- The code is open. Read it, build it, fork it.
 
 ## How accurate is it?
 
@@ -234,15 +250,17 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 
 | Model | Size | Backend | Languages | Accuracy | Hotwords |
 |-------|------|---------|-----------|----------|----------|
-| SenseVoice-Small | 241 MB | ONNX (CPU) | 5 | ★★★☆☆ | No |
+| SenseVoice-Small | 163 MB | ONNX (CPU) | 5 | ★★★☆☆ | No |
 | **ThunderTalk ASR 0.6B** (default, tuned Qwen3-ASR-0.6B, 8-bit, ThunderTalk Model License) | 1.2 GB | MLX (Metal GPU) | 52 | ★★★★★ | Yes |
-| Qwen3-ASR-0.6B | 940 MB | ONNX (CPU) | 52 | ★★★★★ | Yes |
+| Qwen3-ASR-0.6B | 879 MB | ONNX (CPU) | 52 | ★★★★★ | Yes |
 | Qwen3-ASR-0.6B | ~1.9 GB | MLX (Metal GPU) | 52 | ★★★★★ | Yes |
 | Qwen3-ASR-1.7B | ~4.7 GB | MLX (Metal GPU) | 52 | ★★★★★ | Yes |
 | MOSS-Transcribe-Diarize 0.9B | ~1.8 GB | MLX (Metal GPU) | 50+ | ★★★★★ | No |
-| Parakeet-TDT 0.6B v3 | 640 MB | ONNX (CPU) | 25 (European) | ★★★★★ | No |
-| Parakeet-TDT 0.6B v2 | 640 MB | ONNX (CPU) | English | ★★★★★ | No |
+| Parakeet-TDT 0.6B v3 | 487 MB | ONNX (CPU) | 25 (European) | ★★★★★ | No |
+| Parakeet-TDT 0.6B v2 | 482 MB | ONNX (CPU) | English | ★★★★★ | No |
 | Fun-ASR-Nano-2512 | 842 MB | ONNX (CPU) | Chinese, English, Japanese | ★★★★★ | Yes |
+| Cohere Transcribe 2.0 | 2.6 GB | MLX (Metal GPU) | 14 | Strong on English | No |
+| Cohere Transcribe 2.0 Nano | 567 MB | MLX (Metal GPU) | 14 | Small and fast, weaker on Chinese | No |
 | Apple · Built in | 0 MB (part of macOS) | Speech framework (CPU / Neural Engine) | Dictation languages installed on the Mac | ★★☆☆☆ | Yes |
 
 > **MOSS-Transcribe-Diarize** ([OpenMOSS](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize), first place in the 2nd MLC-SLM Challenge at INTERSPEECH 2026) is a multi-speaker model. In dictation it pastes clean text (there is an optional S01:/S02: speaker-label toggle on its model card), and it powers Studio's Label speakers option, with speaker labels and timestamps for recordings up to about 90 minutes in a single pass.
@@ -356,7 +374,7 @@ The author's own setup: **ThunderTalk ASR 0.6B with hotwords** for plain transcr
 
 ThunderTalk looks for a newer version shortly after it launches and every 4 hours after that. It asks GitHub, the R2 mirror and ModelScope, downloads the update in the background, and checks its SHA-256, our Developer ID signature and Apple's notarization. A small **Restart to Update** then appears in the sidebar, the menu-bar menu and **About**. If you don't click it, the update goes in when you quit. It never restarts during a dictation or while a job is running.
 
-After an update you may need to grant **Accessibility** and **Microphone** access again; see [After an update, the hotkey or microphone stops working](#after-an-update-the-hotkey-or-microphone-stops-working).
+Microphone and Accessibility permissions stay valid after an update. If they ever stop working, see [After an update, the hotkey or microphone stops working](#after-an-update-the-hotkey-or-microphone-stops-working).
 
 ## Troubleshooting
 
@@ -508,9 +526,9 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Does it work offline?** Yes. Once a model is downloaded, recognition, translation, file transcription and text to speech run on your Mac. Studio links need a connection. Optional AI proofreading and meeting notes depend on your chosen provider; cloud providers require a connection.
 
-**How is it different from Typeless, Wispr Flow or superwhisper?** Those are paid, closed-source apps that typically process audio in the cloud. ThunderTalk is free and open source, with speech processed on your Mac. Optional AI proofreading and meeting notes use your selected provider; you can read the code, and your voice stays on your machine.
+**How is it different from Typeless, Wispr Flow or Superwhisper?** They are closed source. Typeless and Wispr Flow recognize speech in the cloud and limit the words on the free plan; Superwhisper lets you choose local or cloud. ThunderTalk is free and open source, recognizes speech on your Mac with its own model, and has no word limit. They also run on Windows and phones; ThunderTalk is for the Mac only.
 
-**Does it support Chinese and mixed Chinese-English dictation?** Yes. Qwen3-ASR handles 52 languages, including Chinese and English mixed in the same sentence, and the interface is available in English and 中文.
+**Does it support Chinese and mixed Chinese-English dictation?** Yes. ThunderTalk ASR handles 52 languages, including Chinese and English mixed in the same sentence, and the interface is available in English and 中文.
 
 **Does it work on Intel Macs?** Not the release build: it is built for Apple Silicon only. Running from source on Intel with the CPU (ONNX) models has not been tested.
 

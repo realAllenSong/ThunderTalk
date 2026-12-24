@@ -51,6 +51,59 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 每个版本的完整内容和测量数据：[更新日志](CHANGELOG.zh.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases)。
 
+## 功能特性
+
+**听写**
+
+- **说再久，停下就出字。** 边说边识别，说 4 分半也只等 0.76 秒。
+- **听得准。** 公开测试集错误率 2.8%，Whisper 是 4.7%。[怎么测的](#准确率如何)
+- **旁边有人说话，也只写你的。** 自研模型分离人声，别人接着你说时，受影响的文字从 46% 降到 15%。在“设置”里打开，读一小段话就能用。
+- **人名、产品名写得对。** 加进热词，写对的比例从 55% 升到 69%，别的字不动。输入框里已有的名字，也会按框里的写法来拼。
+- **中英文可以混着说。** 公开的中英混说测试集上错误率 6.4%，原版 Qwen3-ASR 是 7.6%。
+- **没人说话，不会乱出字。** 771 段音乐、笑声和噪音，写出字的从 130 段降到 4 段。
+- **应用崩溃、电脑关机，录音都还在。** 边录边存，每秒一次，下次打开自动识别好，放进历史记录。
+- **数字直接写成数字。** “一千三”写成 1300，“两万五”写成 25000。
+
+还有这些：
+
+- 一个全局快捷键，任意应用都能用（默认 Right ⌘）：按一下开始、再按一下结束，或者按住说话。
+- 实时预览边说边显示文字。录音条可以放在屏幕顶部、底部，或拖到任意位置。
+- 按 **Esc** 取消，什么都不会粘贴，文字仍留在历史记录里。
+- 麦克风 0.8 秒没有声音，录音条会告诉你是哪一个。MacBook 合上盖子时，自动换用外接麦克风。
+- 说中文，贴出英文：用 SeamlessM4T v2 在本机翻译 100 多种语言。
+- 自动去掉“呃”和说重复的开头，可以在设置里关掉。
+- **AI 校对**用你已有的 AI：Codex、Claude Code、Gemini、Grok 或 Cursor CLI，Ollama、LM Studio、Cherry Studio，或任意 OpenAI 兼容 API。
+- 最近 20 次听写的录音保存在 `~/.thundertalk/recordings/`，只在这台 Mac 上，可以在设置里关掉。
+- 识别模型可以换：ThunderTalk ASR、Qwen3-ASR、Cohere Transcribe、Parakeet、SenseVoice 等，见[支持的模型](#支持的模型)。`thundertalk eval` 可以在你自己的 Mac 上测它们。
+
+**工作室**（[详细介绍](#工作室studio)）
+
+- **录音、视频、网页链接都能转写，还分得清谁在说。** 5 分钟的双人访谈，0.9 秒标完说话人。
+- **字幕跟着字走。** 给每个词对齐时间，平均误差 43 毫秒，可以直接印进视频。
+- **用你自己的声音朗读。** 录 5 到 15 秒就能克隆，实测说话人相似度 0.97 到 0.98。
+- **给无声视频配音效。** 脚落地就有脚步声，8 秒的视频约 1 分钟配好。
+- **写好歌词，它来唱。** 1 分钟的歌约 32 秒生成。
+
+**给 Agent 和脚本用**（[命令行](#命令行)）
+
+- **工作室的功能，Agent 都能调用。** 一套命令行加一个 MCP 服务，Claude Code、Codex、Cursor 都能接。
+- **Agent 干活，不耽误你听写。** 后台正在生成配音时，听写等 0.38 秒，以前要等 14 秒。
+- **给语音 Agent 的本地流式接口。** `thundertalk serve` 收到最后一段音频后，3 毫秒送出最终文字。
+
+**省心的地方**
+
+- **更新不打断你。** 后台下载，核对签名和公证，重启或退出时装好。听写进行中绝不重启。
+- **国内也能下载。** 连不上 Hugging Face 就自动换镜像，每个文件都会核对。屏蔽 Hugging Face 实测，110 MB 的模型 7.7 秒下完。
+- **不长期占内存。** 工作室的模型闲置三分钟就释放，空闲内存从约 9 GB 降到 2 GB 以下。设置里的内存模式还能再省约 3 GB。
+- **录音时可以静音扬声器。** 说完恢复到原来的音量，应用中途崩溃也会恢复。
+
+**隐私**
+
+- 无账号、无订阅、无使用次数限制。
+- 音频在你的 Mac 上识别，不会上传，除非你自己接入了云端引擎。
+- 网络用于下载模型/组件、检查 GitHub Releases 更新和获取工作室链接。AI 校对默认关闭；可选的校对与会议纪要使用你选择的服务。云端 CLI 使用你的账号，将听写或文稿文字发送给对应服务。Ollama 和 LM Studio 在本机推理；Cherry Studio 与自定义 API 可能将文字转发给云端模型。
+- 代码以 AGPL-3.0 开源，可以阅读、自行构建、fork。
+
 ## 工作室（Studio）
 
 工作室包含“转写”“朗读”“音效”和“作曲”（仅在支持的 Mac 上显示）。
@@ -103,43 +156,6 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 **用文字生成。**描述一个声音，得到几个版本。**Stable Audio 3**（快速，44.1 kHz 立体声）加载后每条约 0.3 秒，内存峰值 2.9 GB；**MOSS-SoundEffect**（精细，48 kHz）每条约 46 秒，峰值约 9 GB。描述写得越具体越贴合。每条音效的峰值都统一到 −1 dBFS。任务可以排队，最近的结果都保留在列表里，点一下就播放。
 
 命令行和 Agent：`thundertalk foley VIDEO --out OUT [--prompt …] [--fast]`（MCP `add_sound_to_video`）和 `thundertalk sfx "描述" --out x.wav [--engine fast|best]`（MCP `make_sound_effect`），两者都能放进 `thundertalk batch`。
-
-## 功能特性
-
-**听写**
-
-- 一个全局快捷键，任意应用都能用（默认 Right ⌘）。**切换**（按一下开始、再按一下结束）或**长按录音**（按住说话，轻点和组合键会被忽略）。一按下就开始录音。
-- **不管说多久，停下后一秒内出字：**你还在说的时候，已经说完的部分就识别好了。
-- **实时预览**在录音条里显示正在说的话；按 **Esc** 取消听写，什么都不会粘贴。录音条可以放在屏幕顶部或底部，或拖到任意位置，出现在你正在输入的那块屏幕上。
-- 中文、英文，以及同一句话里的中英混说。口述的数字会变成阿拉伯数字（“twenty five”变成 25，“三百五十二”变成 352）。
-- **只识别我的声音**（默认关闭）：旁边人说的话不会写进你的文字。读一小段话就能建声纹，也可以从你的听写里学，只存在这台 Mac 上。
-- **名词写得对：**ThunderTalk ASR 针对产品名和技术术语训练过。可以加自己的**热词**（只改读音像热词的地方），听写进有文字的输入框时，里面已有的名字会按框里的写法来拼。
-- 不会因为背景噪音编出句子，轻声说话也不会被丢掉。听写不会丢：长段语音按停顿分段识别，每一段都保存到**历史记录**。
-- **最近录音：**默认开启，最近 20 次听写以小体积音频和识别信息保存在 `~/.thundertalk/recordings/`，只在这台 Mac 上（**设置 ▸ 保留最近录音**）。
-- 可选：去掉口头语和重复；用你已有的 AI 做 **AI 校对**（Codex、Claude Code、Gemini、Grok 或 Cursor CLI，Ollama、LM Studio、Cherry Studio，或任意 OpenAI 兼容 API；不内置模型）；用 SeamlessM4T v2 翻译成 100+ 种语言；用你自己的 API key 接入云端引擎。
-
-**语音识别模型**
-
-- ThunderTalk ASR 0.6B（默认，针对名词和听写调优）、Qwen3-ASR 0.6B 和 1.7B、Fun-ASR-Nano、SenseVoice-Small、NVIDIA Parakeet-TDT、MOSS-Transcribe-Diarize（区分说话人），以及 Apple 自带的识别（无需下载）。应用会读取你的硬件并推荐一个；`thundertalk eval` 可以在你自己的 Mac 上测它们。详见[支持的模型](#支持的模型)。
-
-**工作室：**转写文件和链接（YouTube、Bilibili 等）、批量导出、字幕、会议纪要、用克隆的声音朗读，以及原创歌曲。见[工作室](#工作室studio)。
-
-**给 Agent 和脚本用：**`thundertalk` 命令行覆盖工作室的全部功能，输出 JSON lines，支持批量；`ThunderTalk --mcp` 是给 Claude Code、Codex、Cursor 等 Agent 用的 MCP 服务。应用开着时，它们的任务在同一个队列里排队，并给你的听写让路。`thundertalk serve` 是给语音 Agent 用的本地流式语音接口。见[命令行](#命令行)。
-
-**日常细节**
-
-- 第一次运行有引导：语言、模型、权限、简短介绍，再试说一句。模型同时在后台下载。
-- 更新在后台下载，重启或退出时装好，之后会简单告诉你改了什么。模型下载显示真实进度，中断后可以续传，“取消”立即生效。
-- 可选的录音时静音扬声器，避免麦克风拾取你自己的声音。
-- 内存模式（“设置 → 性能”）可节省约 3 GB 内存。工作室的模型空闲三分钟后释放内存，听写模型常驻。
-- 使用 Apple 开发者 ID 签名并经过 Apple 公证；麦克风和辅助功能权限在更新后不会丢失。
-
-**隐私**
-
-- 无账号、无订阅、无使用次数限制。
-- 音频在你的 Mac 上识别，绝不上传。
-- 网络用于下载模型/组件、检查 GitHub Releases 更新和获取工作室链接。AI 校对默认关闭；可选的校对与会议纪要使用你选择的服务。云端 CLI 使用你的账号，将听写或文稿文字发送给对应服务。Ollama 和 LM Studio 在本机推理；Cherry Studio 与自定义 API 可能将文字转发给云端模型。
-- 代码以 AGPL-3.0 开源，可以阅读、自行构建、fork。
 
 ## 准确率如何？
 
@@ -228,15 +244,17 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 
 | 模型 | 大小 | 后端 | 语言 | 准确度 | 热词 |
 |------|------|------|------|--------|------|
-| SenseVoice-Small | 241 MB | ONNX (CPU) | 5 | ★★★☆☆ | 否 |
+| SenseVoice-Small | 163 MB | ONNX (CPU) | 5 | ★★★☆☆ | 否 |
 | **ThunderTalk ASR 0.6B**（默认，Qwen3-ASR-0.6B 调优，8 位，ThunderTalk 模型许可证） | 1.2 GB | MLX (Metal GPU) | 52 | ★★★★★ | 是 |
-| Qwen3-ASR-0.6B | 940 MB | ONNX (CPU) | 52 | ★★★★★ | 是 |
+| Qwen3-ASR-0.6B | 879 MB | ONNX (CPU) | 52 | ★★★★★ | 是 |
 | Qwen3-ASR-0.6B | ~1.9 GB | MLX (Metal GPU) | 52 | ★★★★★ | 是 |
 | Qwen3-ASR-1.7B | ~4.7 GB | MLX (Metal GPU) | 52 | ★★★★★ | 是 |
 | MOSS-Transcribe-Diarize 0.9B | ~1.8 GB | MLX (Metal GPU) | 50+ | ★★★★★ | 否 |
-| Parakeet-TDT 0.6B v3 | 640 MB | ONNX (CPU) | 25（欧洲语言） | ★★★★★ | 否 |
-| Parakeet-TDT 0.6B v2 | 640 MB | ONNX (CPU) | 英语 | ★★★★★ | 否 |
+| Parakeet-TDT 0.6B v3 | 487 MB | ONNX (CPU) | 25（欧洲语言） | ★★★★★ | 否 |
+| Parakeet-TDT 0.6B v2 | 482 MB | ONNX (CPU) | 英语 | ★★★★★ | 否 |
 | Fun-ASR-Nano-2512 | 842 MB | ONNX (CPU) | 中文、英文、日文 | ★★★★★ | 是 |
+| Cohere Transcribe 2.0 | 2.6 GB | MLX (Metal GPU) | 14 | 英文强 | 否 |
+| Cohere Transcribe 2.0 Nano | 567 MB | MLX (Metal GPU) | 14 | 小而快，中文较弱 | 否 |
 | Apple · 系统自带 | 0 MB（macOS 自带） | Speech 框架（CPU / 神经网络引擎） | 本机已安装的听写语言 | ★★☆☆☆ | 是 |
 
 > **MOSS-Transcribe-Diarize**（[OpenMOSS](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize)，INTERSPEECH 2026 第二届 MLC-SLM 挑战赛第一名）是多说话人模型。听写时它粘贴纯文本（模型卡片上有可选的 S01:/S02: 说话人标签开关），同时它也驱动工作室的“标注说话人”选项，单次即可转写最长约 90 分钟的录音，并附说话人标签和时间戳。
@@ -349,7 +367,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 
 ThunderTalk 启动后不久、之后每 4 小时检查一次新版本。它会同时询问 GitHub、R2 镜像和魔搭，在后台下载更新，并核对 SHA-256、我们的开发者 ID 签名和 Apple 公证。之后侧栏、菜单栏菜单和“关于”里会出现一个小小的“重启以更新”。不点也没关系，退出时会自动装好。听写或任务进行中绝不重启。
 
-更新之后可能需要重新授予“辅助功能”和“麦克风”权限，见下文 [自动更新后快捷键 / 麦克风失灵](#自动更新后快捷键--麦克风失灵)。
+麦克风和辅助功能权限在更新后仍然有效。万一失灵，见下文 [自动更新后快捷键 / 麦克风失灵](#自动更新后快捷键--麦克风失灵)。
 
 ## 故障排查
 
@@ -481,9 +499,9 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$APP" --selftest translate
 
 **能离线使用吗？** 可以。模型下载完成后，识别、翻译、文件转写和文字转语音都在你的 Mac 上运行。工作室链接需要联网。可选的 AI 校对与会议纪要取决于你选择的服务，云端服务需要联网。
 
-**和 Typeless、Wispr Flow、superwhisper 有什么区别？** 它们是付费闭源应用，通常在云端处理音频。ThunderTalk 免费、开源，语音在你的 Mac 上处理。可选的 AI 校对与会议纪要使用你选择的服务；你可以阅读代码，语音数据也不会离开你的电脑。
+**和 Typeless、Wispr Flow、Superwhisper 有什么区别？** 它们是闭源软件。Typeless 和 Wispr Flow 在云端识别，免费版限字数；Superwhisper 可以选本机或云端。ThunderTalk 免费、开源，用自研模型在你的 Mac 上识别，不限字数。它们有 Windows 和手机版，ThunderTalk 只有 Mac 版。
 
-**支持中文和中英混说吗？** 支持。Qwen3-ASR 支持 52 种语言，包括同一句话里中英混说，界面也有中文和英文两种语言。
+**支持中文和中英混说吗？** 支持。ThunderTalk ASR 支持 52 种语言，包括同一句话里中英混说，界面也有中文和英文两种语言。
 
 **Intel Mac 能用吗？** 发布版不行：它只为 Apple Silicon 构建。在 Intel 上从源码运行 CPU（ONNX）模型没有测试过。
 

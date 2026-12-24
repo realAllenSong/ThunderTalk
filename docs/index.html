@@ -72,37 +72,58 @@
       {
         "@type": "Question",
         "name": "Is ThunderTalk free?",
-        "acceptedAnswer": {"@type": "Answer", "text": "Yes, for individuals, schools, non-profits and companies with fewer than 250 employees and under US$10 million in revenue: no account, no subscription, no usage limit. The app code is open source on GitHub under the AGPL-3.0. Larger companies using ThunderTalk's own models at work need a licence (song@entropinia.com)."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, for individuals, schools, non-profits and companies with fewer than 250 employees and under US$10 million in revenue: no account, no subscription, no usage limit. The app code is open source on GitHub under the AGPL-3.0. Larger companies using ThunderTalk's own models at work need a licence (song@entropinia.com)."
+        }
       },
       {
         "@type": "Question",
         "name": "Does it work offline?",
-        "acceptedAnswer": {"@type": "Answer", "text": "Yes. After downloading the models and any required component, speech recognition, translation, file transcription and text to speech work offline. Studio links need a connection. Optional AI Proofread and meeting notes depend on your chosen provider: Ollama and LM Studio use local servers; cloud providers need a connection and receive text. Optional cloud speech engines need a connection."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. After downloading the models and any required component, speech recognition, translation, file transcription and text to speech work offline. Studio links need a connection. Optional AI Proofread and meeting notes depend on your chosen provider: Ollama and LM Studio use local servers; cloud providers need a connection and receive text. Optional cloud speech engines need a connection."
+        }
       },
       {
         "@type": "Question",
         "name": "What is Studio?",
-        "acceptedAnswer": {"@type": "Answer", "text": "Studio has Transcribe, Speak, Sound and Compose (on supported Macs). Transcribe handles recordings and single-video links. Label speakers is on by default and works with any recognizer. Word timing aligns every word. Speak uses four local engines or the voices built into macOS, with voice cloning and multi-speaker dialogue. Sound adds sound to video or makes sound effects from a description. Compose uses ACE-Step 1.5 for songs with vocals and Stable Audio 3 for instrumentals."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Studio has Transcribe, Speak, Sound and Compose (on supported Macs). Transcribe handles recordings and single-video links. Label speakers is on by default and works with any recognizer. Word timing aligns every word. Speak uses four local engines or the voices built into macOS, with voice cloning and multi-speaker dialogue. Sound adds sound to video or makes sound effects from a description. Compose uses ACE-Step 1.5 for songs with vocals and Stable Audio 3 for instrumentals."
+        }
       },
       {
         "@type": "Question",
         "name": "Does it handle Chinese and mixed Chinese-English?",
-        "acceptedAnswer": {"@type": "Answer", "text": "Yes. Qwen3-ASR handles 52 languages, including Chinese and English mixed in the same sentence, and the app itself is available in English and Chinese."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, including both in one sentence: 6.4% errors on a public mixed-speech test set, against 7.6% for the original Qwen3-ASR. ThunderTalk ASR handles 52 languages, and the app itself is available in English and Chinese."
+        }
       },
       {
         "@type": "Question",
         "name": "Which Macs are supported?",
-        "acceptedAnswer": {"@type": "Answer", "text": "An Apple Silicon Mac (M1 or newer) with macOS 15 or later. The download is built for Apple Silicon only, and the bundled speech libraries need macOS 15. Intel Macs are not supported by the release build."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "An Apple Silicon Mac (M1 or newer) with macOS 15 or later. The download is built for Apple Silicon only, and the bundled speech libraries need macOS 15. Intel Macs are not supported by the release build."
+        }
       },
       {
         "@type": "Question",
-        "name": "How is it different from Typeless, Wispr Flow or superwhisper?",
-        "acceptedAnswer": {"@type": "Answer", "text": "They are closed-source products with paid plans; Wispr Flow processes speech in the cloud, and Superwhisper lets you choose local or cloud models. ThunderTalk is free and open source, with speech processed on your Mac. Optional AI Proofread and notes use your selected provider. See the comparison for sources."}
+        "name": "How is it different from Typeless, Wispr Flow or Superwhisper?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "They are closed source. Typeless and Wispr Flow recognize speech in the cloud and limit the words on the free plan; Superwhisper lets you choose local or cloud. ThunderTalk is free and open source, recognizes speech on your Mac with its own model, and has no word limit. They also run on Windows and phones; ThunderTalk is for the Mac only. See the comparison for sources."
+        }
       },
       {
         "@type": "Question",
         "name": "Do I need ffmpeg for Studio?",
-        "acceptedAnswer": {"@type": "Answer", "text": "Common formats such as M4A, MP3, WAV, MP4 and MOV decode with macOS tools. Burning subtitles into a video copy requires ffmpeg, and WebM/Opus link audio or other formats may need it too. ffmpeg is not bundled. With Homebrew installed, run brew install ffmpeg in Terminal, then retry."}
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Common formats such as M4A, MP3, WAV, MP4 and MOV decode with macOS tools. Burning subtitles into a video copy requires ffmpeg, and WebM/Opus link audio or other formats may need it too. ffmpeg is not bundled. With Homebrew installed, run brew install ffmpeg in Terminal, then retry."
+        }
       }
     ]
   }
@@ -426,6 +447,7 @@
     .trio > div { padding: 26px 28px 30px 0; position: relative; }
     .trio > div + div { padding-left: 28px; }
     .trio > div + div::before { content: ""; position: absolute; left: 0; top: 22px; bottom: 22px; width: 1px; background: var(--line-1); }
+    .trio + .trio { margin-top: 0; border-top: 0; }
     .trio h4 { font: 700 19px/1.25 var(--serif); letter-spacing: -0.01em; }
     .trio p { margin-top: 8px; font-size: 14.5px; line-height: 1.6; color: var(--t2); }
     code, .code { font-family: var(--mono); font-size: 0.88em; background: #EFEDE7; border-radius: 4px; padding: 1px 6px; }
@@ -832,13 +854,13 @@
         <div class="step rv">
           <span class="n">02</span>
           <h3 data-i18n="s2.h">Speak</h3>
-          <p data-i18n="s2.p">A speech model on your Mac's own chip does the listening. Chinese, English, or both in the same sentence. Live Preview shows provisional words in the recording bar while you speak. It is on by default in Settings; Direct translation mode hides it. Preview may pause or stop if the model cannot keep up. Optional background-audio muting never blocks dictation, works on the first press and restores the exact previous volume, even after a crash.</p>
+          <p data-i18n="s2.p">A speech model on your Mac's own chip does the listening. Chinese, English, or both in the same sentence. Live Preview shows the words in the recording bar as you speak.</p>
           <div class="sv"><span class="meter sv-wave" id="svWave" aria-hidden="true"></span></div>
         </div>
         <div class="step rv">
           <span class="n">03</span>
           <h3 data-i18n="s3.h">Done</h3>
-          <p data-i18n="s3.p">Long dictations are never lost: models with a clip-length limit recognize long takes in pieces at your pauses. If recognition still returns empty, Live Preview text is used instead. Every take is saved to History with its recording. After you stop, recognition produces the final pasted text; preview words can change. English terms recognized correctly in a clean, aligned preview can be kept in the final text, and repetition loops are caught and re-decoded. The text goes to your cursor and private, searchable history. Spoken numbers turn into digits, and hotwords stay spelled your way.</p>
+          <p data-i18n="s3.p">The text lands at your cursor and is saved to a private history you can search. Spoken numbers become digits.</p>
           <div class="sv"><span class="sv-text" aria-hidden="true"><span data-i18n="s3.demo">Budget is up 25%</span><span class="caret"></span></span></div>
         </div>
       </div>
@@ -848,9 +870,9 @@
           <div class="ownv">
             <div>
               <h3 data-i18n="mv.h">Only my voice</h3>
-              <p data-i18n="mv.p">On a train or in an open office, other people's words end up in your text. Turn this on and only yours are written. What others say in your pauses is silenced, and when they talk over you, ThunderTalk's own small model lifts your voice out.</p>
-              <p data-i18n="mv.p2">There is nothing to record: it learns your voice from about 20 seconds of your dictations. The voiceprint stays on your Mac, and you can delete it any time.</p>
-              <p class="fine2" data-i18n="mv.fine">Off by default, in Settings. Someone louder than you the whole time can still get in the way.</p>
+              <p data-i18n="mv.p">Other people talking? Only your words are written. What they say in your pauses is silenced, and when they talk over you, a small model trained for ThunderTalk separates your voice.</p>
+              <p data-i18n="mv.p2">When someone spoke right after you, the share of text affected fell from 46% to 15% in our test.</p>
+              <p class="fine2" data-i18n="mv.fine">Turn it on in Settings and read a few lines aloud, about 30 seconds. The voiceprint stays on your Mac. Someone louder than you the whole time can still get in the way.</p>
             </div>
             <div class="talk" aria-hidden="true">
               <div><div class="who" data-i18n="mv.you">You</div><div class="ln" data-i18n="mv.l1">Move the review to Thursday</div></div>
@@ -860,9 +882,44 @@
             </div>
           </div>
         </article>
+        <article class="card b7 rv">
+          <h3 data-i18n="lw.h">Talk as long as you like, the text is there when you stop</h3>
+          <p data-i18n="lw.p">It recognizes while you speak, so only the last stretch is left when you stop. Measured on 36 dictations of 30 seconds to 4.5 minutes.</p>
+          <div class="mock" aria-hidden="true">
+            <div class="ledger2">
+              <div class="lr h"><span data-i18n="lw.b">Wait after you stop, before</span><span class="ar"></span><span data-i18n="lw.a">Now</span></div>
+              <div class="lr"><span class="say"><span data-i18n="lw.m">Typical</span> · <span data-i18n="lw.m1">3.4 s</span></span><span class="ar">→</span><span class="get" data-i18n="lw.m2">0.45 s</span></div>
+              <div class="lr"><span class="say"><span data-i18n="lw.x">Longest</span> · <span data-i18n="lw.x1">11.3 s</span></span><span class="ar">→</span><span class="get" data-i18n="lw.x2">0.76 s</span></div>
+            </div>
+          </div>
+        </article>
         <article class="card b5 rv">
-          <h3 data-i18n="hw.h">Hotwords</h3>
-          <p data-i18n="hw.p">Teach it the words it keeps getting wrong: product names, acronyms, colleagues. Available with Qwen3-ASR and Fun-ASR-Nano.</p>
+          <h3 data-i18n="nl.h">After a crash or shutdown, your recording is still there</h3>
+          <p data-i18n="nl.p">It is saved every second as you speak, then recognized and put in History the next time you open the app.</p>
+          <div class="mock" aria-hidden="true">
+            <div class="ledger2">
+              <div class="lr h"><span data-i18n="nl.a">Interrupted by</span><span class="ar"></span><span data-i18n="nl.b">Your recording</span></div>
+              <div class="lr"><span class="say" data-i18n="nl.r1">a crash</span><span class="ar">→</span><span class="get" data-i18n="nl.g">recovered</span></div>
+              <div class="lr"><span class="say" data-i18n="nl.r2">a forced quit</span><span class="ar">→</span><span class="get" data-i18n="nl.g">recovered</span></div>
+              <div class="lr"><span class="say" data-i18n="nl.r3">an update</span><span class="ar">→</span><span class="get" data-i18n="nl.g">recovered</span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card b5 rv">
+          <h3 data-i18n="ns.h">No speech, no text</h3>
+          <p data-i18n="ns.p">It checks whether anyone is speaking before it writes. Of 771 clips of music, laughter and noise, the ones that produced text went from 130 to 4.</p>
+          <div class="mock" aria-hidden="true">
+            <div class="ledger2">
+              <div class="lr h"><span data-i18n="ns.in">It hears</span><span class="ar"></span><span data-i18n="ns.out">It writes</span></div>
+              <div class="lr"><span class="say" data-i18n="ns.a">music</span><span class="ar">→</span><span class="get" data-i18n="ns.none">nothing</span></div>
+              <div class="lr"><span class="say" data-i18n="ns.b">laughter</span><span class="ar">→</span><span class="get" data-i18n="ns.none">nothing</span></div>
+              <div class="lr"><span class="say" data-i18n="ns.c">a fan</span><span class="ar">→</span><span class="get" data-i18n="ns.none">nothing</span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card b7 rv">
+          <h3 data-i18n="hw.h">Names come out right</h3>
+          <p data-i18n="hw.p">Add them as hotwords and the share spelled correctly goes from 55% to 69%, with nothing else changed. Names already in the text box are spelled the way they are written there.</p>
           <div class="mock" aria-hidden="true">
             <div class="chips"><span class="chip">ThunderTalk</span><span class="chip">MLX</span><span class="chip">Qwen3</span><span class="chip">Parakeet</span><span class="chip">onnx</span><span class="chip add">+ <span style="margin-left:6px" data-i18n="hw.add">Add word</span></span></div>
             <div class="hw-pair"><span class="from">thunder talk</span><span class="arr">→</span><span>ThunderTalk</span></div>
@@ -870,8 +927,8 @@
         </article>
         <article class="card b7 rv">
           <h3 data-i18n="itn.h">Numbers and AI Proofread</h3>
-          <p data-i18n="itn.p">Inverse text normalisation turns spoken numbers into digits in English and Chinese, and leaves titles such as <span lang="zh-CN">《一千零一夜》</span> alone. Optional AI Proofread recovers what you meant with minimal edits to misrecognized words, including real-word homophones, names and jargon. It never translates, rewrites, reformats or changes your language or style.</p>
-          <p data-i18n="itn.cleanup">Open AI Proofread in the sidebar to choose an existing logged-in Codex, Claude Code, Gemini, Grok or Cursor CLI, an installed Ollama / LM Studio model, Cherry Studio's API server or a custom OpenAI-compatible API. Providers are detected automatically with their status; pick a model and a supported reasoning level. No AI model is bundled or downloaded. It applies to plain dictation, not translation. Raw text is pasted first; proofreading replaces it only if you have not typed, clicked, scrolled or switched apps. Temporary failures retry once; errors keep raw text and explain why. Terminal replacement is skipped. After replacement, the overlay shows your full text with old words struck out beside corrections, three lines per page. Hover to pause or click to dismiss.</p>
+          <p data-i18n="itn.p">"Twenty five" is written 25, and <span lang="zh-CN">“两万五”</span> is written 25000. Titles such as <span lang="zh-CN">《一千零一夜》</span> are left alone.</p>
+          <p data-i18n="itn.cleanup">Optional AI Proofread fixes misheard words with the AI you already have: Codex, Claude Code, Gemini, Grok or Cursor CLI, Ollama, LM Studio, Cherry Studio or any OpenAI-compatible API. It doesn't translate or change your style. If it fails, the original text stays.</p>
           <div class="mock" aria-hidden="true">
             <div class="ledger2">
               <div class="lr h"><span data-i18n="itn.say">You say</span><span></span><span data-i18n="itn.get">You get</span></div>
@@ -881,24 +938,15 @@
             </div>
           </div>
         </article>
-        <article class="card b7 rv">
+        <article class="card b5 rv">
           <h3 data-i18n="tr.h">Speak one language, paste another</h3>
-          <p data-i18n="tr.p">Direct mode pastes a translation after you stop speaking; translation to Chinese (Mandarin) now returns Chinese instead of leaving English speech untranslated. Review mode transcribes first, then lets you Replace it or Keep the original. Over 100 languages through SeamlessM4T v2, which needs about 9 GB of disk and is comfortable on 16 GB of RAM or more.</p>
+          <p data-i18n="tr.p">Paste the translation directly, or see both and choose. Over 100 languages on your Mac through SeamlessM4T v2, which needs about 9 GB of disk and 16 GB of RAM or more.</p>
           <div class="mock" aria-hidden="true">
             <div class="rev">
               <div class="orig" lang="zh-CN">下周一的会议改到周三下午三点。</div>
               <div class="tr"><span class="to">→ EN</span><span>The Monday meeting has moved to Wednesday at 3 p.m.</span></div>
               <div class="btns"><span class="mbtn ink" data-i18n="tr.replace">Replace</span><span class="mbtn" data-i18n="tr.keep">Keep original</span></div>
             </div>
-          </div>
-        </article>
-        <article class="card b5 rv">
-          <h3 data-i18n="dl.h">Downloads that tell the truth</h3>
-          <p data-i18n="dl.p">Progress comes from the real byte count, an interrupted download resumes, and Cancel stops right away.</p>
-          <div class="mock" aria-hidden="true">
-            <div class="dl-name"><span>Qwen3-ASR-0.6B (MLX)</span><span>1.2 / 1.9 GB</span></div>
-            <div class="bar" id="dlBar"><i></i></div>
-            <div class="dl-row"><span data-i18n="dl.resume">Resumes if the connection drops</span><span class="mbtn" data-i18n="dl.cancel">Cancel</span></div>
           </div>
         </article>
       </div>
@@ -908,6 +956,11 @@
         <div><h4 data-i18n="f2.h">History on your disk</h4><p data-i18n="f2.p">Every dictation is saved to a file in <code>~/.thundertalk</code>. Search it from Home, delete a line, or clear it all.</p></div>
         <div><h4 data-i18n="f3.h">Updates itself</h4><p data-i18n="f3.p">New versions download quietly and are checked before they are used. Click Restart to Update, or just quit and the update goes in. It never restarts during a dictation. Microphone and Accessibility permissions survive updates.</p></div>
       </div>
+      <div class="trio rv">
+        <div><h4 data-i18n="g1.h">A silent microphone</h4><p data-i18n="g1.p">After 0.8 seconds of silence, the recording bar names the microphone. With the lid closed, Automatic uses an external one.</p></div>
+        <div><h4 data-i18n="g2.h">Agents don't hold you up</h4><p data-i18n="g2.p">While an agent generates a voice-over in the background, your dictation takes 0.38 seconds. It used to take 14.</p></div>
+        <div><h4 data-i18n="g3.h">Downloads in mainland China</h4><p data-i18n="g3.p">If Hugging Face is out of reach, downloads switch to a mirror and every file is checked. An interrupted download resumes.</p></div>
+      </div>
     </section>
 
     <!-- ═════════════ 02 Studio ═════════════ -->
@@ -915,19 +968,19 @@
       <div class="sec-head rv"><p class="kicker"><b>02</b><span data-i18n="st.kicker">Studio</span></p></div>
       <div class="sec-title">
         <h2 id="st-h" class="rv" data-i18n="st.h2">Studio has Transcribe, Speak, Sound and Compose.</h2>
-        <p class="sec-p rv" data-i18n="st.p">Transcribe recordings or web links, save a batch of transcripts, add subtitles, turn text into speech, add sound to video or compose music on supported Macs. Audio processing stays on your Mac. Optional AI meeting notes use your chosen provider.</p>
+        <p class="sec-p rv" data-i18n="st.p">Transcribe recordings and links, read text aloud, add sound to video or write songs. Audio is processed on your Mac. Optional AI meeting notes use the provider you choose.</p>
       </div>
 
       <div class="bento rise">
         <!-- Transcribe -->
         <article class="card b7 rv" id="transcribe">
           <p class="card-k" data-i18n="tc.k">Transcribe</p>
-          <h3 data-i18n="tc.h">Drop in a recording or paste a link, get a timestamped transcript.</h3>
-          <p data-i18n="tc.p">Drop an audio or video recording (m4a, mp3, wav, mp4, mov and more) and get a timestamped transcript. Choose from your downloaded speech models. The active dictation model is selected by default. Label speakers is on by default and works with any of these models (NVIDIA Nemotron-3-Diarization, a 110 MB download fetched in the background the first time). A recording with one voice gets no labels. Click a speaker to rename it. Word timing aligns every word (Qwen3-ForcedAligner, 1.3 GB, offered once) so subtitles cut on words. Export as TXT, Markdown, SRT, VTT or JSON. Common formats decode with the tools built into macOS. Some formats such as WebM or MKV may need ffmpeg.</p>
-          <p data-i18n="tc.links">Paste single-video links from YouTube, Bilibili or other yt-dlp-supported sites; yt-dlp ships with the app. Audio downloads temporarily, is transcribed locally, then is deleted. Members-only and sign-in restrictions are flagged; the app does not sign in for you. A noticeably shorter preview than the advertised duration is flagged as a partial transcript. Playlists, channels and live streams are unsupported.</p>
-          <p data-i18n="tc.batch">Add several files or links to the queue, choose formats and a destination folder, then Transcribe all. Items run one at a time and save automatically. Or save beside source files, with link results in Downloads. Cancel one item or the whole queue. Successful items leave the queue automatically; failed or cancelled items stay for retry or removal. Every completed transcript is saved in History: reopen, rename, delete or search it by title or text. Duplicate export names get a numbered suffix.</p>
-          <p data-i18n="tc.burn">After transcribing a local video, choose Add subtitles to video… to burn always-visible subtitles into a copy or add a subtitle track the viewer can turn on or off. It needs ffmpeg: with <a href="https://brew.sh/" rel="noopener">Homebrew</a> installed, run <code>brew install ffmpeg</code>. Link transcription downloads audio only, so burn-in needs a local video.</p>
-          <p data-i18n="tc.notes">AI meeting notes turn a transcript into a summary, key points, decisions, action items and open questions in English or Chinese. Reuse the provider/model selected on the AI Proofread sidebar page, even with proofreading off; no AI model is downloaded. Copy or save Markdown, include notes in a Markdown transcript export, or enable notes after each queue item. Review notes against the transcript; failed notes keep the transcript.</p>
+          <h3 data-i18n="tc.h">Transcribe recordings, videos and web links, and see who said what.</h3>
+          <p data-i18n="tc.p">A five-minute interview with two people had its speakers labelled in 0.9 seconds. Click a name to change it. Export as TXT, Markdown, SRT, VTT or JSON.</p>
+          <p data-i18n="tc.links">Paste a single-video link from YouTube, Bilibili or another site. The audio is downloaded, transcribed on your Mac, then deleted. Playlists, live streams and videos that need a sign-in are not supported.</p>
+          <p data-i18n="tc.batch">Queue several files or links and they are saved one by one. Failed items stay for a retry. Every transcript is kept in History, where you can search it.</p>
+          <p data-i18n="tc.burn">Subtitles follow the words: every word gets its own time, 43 milliseconds off on average. Burn them into a local video, or add a track viewers can turn off. This needs ffmpeg: with <a href="https://brew.sh/" rel="noopener">Homebrew</a> installed, run <code>brew install ffmpeg</code>.</p>
+          <p data-i18n="tc.notes">AI meeting notes give you a summary, decisions, action items and open questions, with the provider you chose under AI Proofread. Check them against the transcript.</p>
           <div class="mock" role="group" aria-labelledby="tc-lab">
             <span class="sr" id="tc-lab" data-i18n="tc.aria">Interactive Transcribe preview</span>
             <div class="fname"><div><div class="t">onboarding-review.m4a</div><div class="s"><span data-i18n="tc.file">click to choose another</span></div></div><span class="tag neutral" data-i18n="tc.sample">Sample</span></div>
@@ -948,9 +1001,9 @@
         <!-- Speak -->
         <article class="card b5 rv" id="speak">
           <p class="card-k" data-i18n="sp.k">Speak</p>
-          <h3 data-i18n="sp.h">System voices, or your own voice.</h3>
-          <p data-i18n="sp.p">Turn text into speech with four local engines (VoxCPM2, IndexTTS-2.5, LongCat-AudioDiT 1B and Kokoro) or the voices built into macOS. The speech engines are one-time downloads. System voices need no download and render about 37× faster than real time in our tests. Set the speed, scrub through the result and save it as WAV or M4A.</p>
-          <p data-i18n="sp.dialogue">In Studio ▸ Speak ▸ Dialogue, write a script for up to five speakers and give each a preset or saved voice. MOSS-TTSD v1.0 speaks it in one pass on Macs with 32 GB of memory or more.</p>
+          <h3 data-i18n="sp.h">Four local voice engines, or your own voice.</h3>
+          <p data-i18n="sp.p">VoxCPM2, IndexTTS-2.5, LongCat-AudioDiT and Kokoro run on your Mac. The voices built into macOS need no download and render about 37 times faster than real time. Save as WAV or M4A.</p>
+          <p data-i18n="sp.dialogue">Dialogue takes a script for up to five speakers and speaks it in one pass. It needs a Mac with 32 GB of memory or more.</p>
           <div class="mock" role="group" aria-labelledby="sp-lab">
             <span class="sr" id="sp-lab" data-i18n="sp.aria">Interactive Speak preview. This page plays no sound.</span>
             <div class="cap" data-i18n="sp.builtin">Built-in voices</div>
@@ -981,7 +1034,7 @@
             <div>
               <p class="card-k" data-i18n="cl.k">My voices</p>
               <h3 data-i18n="cl.h">Clone your voice from 5 to 15 seconds of audio.</h3>
-              <p class="lead" data-i18n="cl.p">Record yourself reading a short passage, or import a clean recording. The reference is kept on your Mac under My voices, ready whenever you want to hear your own voice read something. Choose VoxCPM2, IndexTTS or LongCat. Measured on an M3 Max, cloning a 3.6-second recording of the maintainer: an independent speech recogniser read the result back with 0 to 3.4% error, and speaker similarity was 0.97 to 0.98 with VoxCPM2 and IndexTTS. Only clone voices you have the right to use.</p>
+              <p class="lead" data-i18n="cl.p">Read a short passage or import a clean recording. Measured on a 3.6-second sample: speaker similarity of 0.97 to 0.98, and 0 to 3.4% errors when another model read the result back. Only clone voices you have the right to use.</p>
               <ol class="msteps">
                 <li><b>01</b><div><strong data-i18n="cl.s1h">Record or import</strong><span data-i18n="cl.s1p">Five to fifteen seconds of natural speech in a quiet room, or a clean recording of one person.</span></div></li>
                 <li><b>02</b><div><strong data-i18n="cl.s2h">Check the words</strong><span data-i18n="cl.s2p">The recording is written out on your Mac. A wrong transcript makes the clone worse, so correct it.</span></div></li>
@@ -1010,16 +1063,22 @@
         </article>
         <article class="card b12 rv" id="sound">
           <p class="card-k" data-i18n="sd.k">Sound</p>
-          <h3 data-i18n="sd.h">Add sound to silent video or describe a sound effect.</h3>
-          <p data-i18n="sd.video">Drop a clip and ThunderTalk adds sound timed to what happens in the picture with HunyuanVideo-Foley. You can export the video with the new sound or the sound alone.</p>
-          <p data-i18n="sd.description">Describe a sound and get a few takes with Stable Audio 3 or MOSS-SoundEffect.</p>
+          <h3 data-i18n="sd.h">Add sound to a silent video.</h3>
+          <p data-i18n="sd.video">You hear footsteps when a foot lands. An 8-second clip takes about a minute on an M3 Max. Export the video with its new sound, or the sound alone.</p>
+          <p data-i18n="sd.description">You can also describe a sound and get a few versions, about 0.3 seconds each with Stable Audio 3.</p>
         </article>
 
         <article class="card b12 rv" id="compose">
           <p class="card-k" data-i18n="co.k">Compose</p>
-          <h3 data-i18n="co.h">Original songs on your Mac.</h3>
-          <p data-i18n="co.p">Instrumentals use Stable Audio 3. Songs with vocals use ACE-Step 1.5 locally on Apple Silicon. Turbo is the default for songs. XL is optional for clearer lyrics and needs at least 32 GB RAM plus substantial free memory. Compose is hidden below 16 GB. On Macs with 16 to 23 GB, turbo is experimental, with one take and a maximum of four minutes. The memory guard checks current headroom before starting, and the worker yields to dictation.</p>
-          <p data-i18n="co.lyrics">Qwen3-ASR flags lines that were not sung clearly; listen to confirm. Adjust difficult words with the sung-lyrics pronunciation helper, review the approximate range to repaint a line when memory allows, or make a new take. Repaint cannot fit the 16 GB tier. Takes save to <code>~/Music/ThunderTalk</code>. Describe style by genre, mood and instruments; real artist names trigger a warning. When releasing to streaming platforms, disclose AI-generated music through your platform or distributor.</p>
+          <h3 data-i18n="co.h">Write the lyrics and it sings them.</h3>
+          <p data-i18n="co.p">A one-minute song takes about 32 seconds on an M3 Max with ACE-Step 1.5, and a 30-second instrumental 0.8 seconds with Stable Audio 3 Small. Lines that weren't sung clearly are marked for you.</p>
+          <p data-i18n="co.lyrics">It needs 16 GB of memory. From 16 to 23 GB, songs are experimental: one take, up to four minutes. The larger XL model needs 32 GB. Songs are saved in <code>~/Music/ThunderTalk</code>. If you release one, disclose that it is AI-generated.</p>
+        </article>
+        <article class="card b12 rv" id="agents">
+          <p class="card-k" data-i18n="ag.k">For agents</p>
+          <h3 data-i18n="ag.h">Agents can use everything in Studio.</h3>
+          <p data-i18n="ag.p">There is a command line and an MCP server, for Claude Code, Codex, Cursor and others. For voice agents, <code>thundertalk serve</code> is a local streaming API that sends the final text 3 milliseconds after the last audio arrives.</p>
+          <p data-i18n="md.cli">Results are JSON lines. <a href="https://github.com/realAllenSong/ThunderTalk/blob/main/docs/cli-v3.md" rel="noopener">All commands</a>. Start the MCP server with <code>ThunderTalk --mcp</code>.</p>
         </article>
       </div>
     </section>
@@ -1029,11 +1088,11 @@
       <div class="sec-head rv"><p class="kicker"><b>03</b><span data-i18n="pv.kicker">Privacy</span></p></div>
       <div class="sec-title">
         <h2 id="pv-h" class="rv" data-i18n="pv.h2">Your voice has nowhere to go.</h2>
-        <p class="sec-p rv" data-i18n="pv.p">Recognition, translation, transcription and speech synthesis run on your own Mac; audio is never uploaded. Optional AI Proofread and meeting notes can send text to the provider you choose. The code is open, so you can check how it works.</p>
+        <p class="sec-p rv" data-i18n="pv.p">Recognition, translation, transcription and speech run on your own Mac. Audio is not uploaded, unless you connect a cloud engine yourself. The code is open, so you can check how it works.</p>
       </div>
       <div class="pv rise">
         <dl class="facts rv">
-          <div class="fact"><dt data-i18n="pv.r1k">Audio</dt><dd data-i18n="pv.r1v">Recognised on your Mac and never sent anywhere.</dd></div>
+          <div class="fact"><dt data-i18n="pv.r1k">Audio</dt><dd data-i18n="pv.r1v">Recognized on your Mac. It is sent out only if you connect a cloud engine, and the app asks first.</dd></div>
           <div class="fact"><dt data-i18n="pv.r2k">History</dt><dd data-i18n="pv.r2v">A plain file in <code>~/.thundertalk</code> on your disk. Search it, delete a line, or clear it.</dd></div>
           <div class="fact"><dt data-i18n="pv.r3k">Network</dt><dd data-i18n="pv.r3v">Model/component downloads, GitHub update checks and Studio links. Optional proofreading/notes send text to your chosen provider: cloud CLIs use your account; Ollama and LM Studio use local servers; Cherry Studio and custom APIs may forward text to cloud models. AI Proofread is off by default. Optional cloud speech engines (off until you choose one) send audio or text to that provider with your own key, kept in the macOS Keychain.</dd></div>
           <div class="fact"><dt data-i18n="pv.r4k">Account</dt><dd data-i18n="pv.r4v">No ThunderTalk account, subscription or usage limit. Optional AI providers use your own account or server.</dd></div>
@@ -1087,28 +1146,26 @@
       <div class="sec-head rv"><p class="kicker"><b>04</b><span data-i18n="md.kicker">Models</span></p></div>
       <div class="sec-title">
         <h2 id="md-h" class="rv" data-i18n="md.h2">Choose the engine that suits your Mac.</h2>
-        <p class="sec-p rv" data-i18n="md.p">Recognition happens on your Mac by default. ThunderTalk ASR 0.6B v3, our own model, is the default on Apple Silicon Macs with 16 GB or more. Qwen3-ASR-0.6B ONNX is the default on 8 GB Macs. Apple · Built in needs no download: about 3× faster than Qwen3-ASR ONNX in our tests and fine for clear, close speech, but weak on noisy, far-away, fast or sung audio and mixed Chinese-English speech. macOS asks for Speech Recognition access once when you activate it. The app reads your hardware and marks the models that fit; downloads show real progress. The Models page shows parameter counts, download sizes, CPU or Apple GPU requirements, language tags (including an explicit “No Chinese” where applicable) and features. Only the dictation model stays resident; Studio, text-to-speech and translation models release after three idle minutes and reload when needed. Idle memory fell from about 9 GB to under 2 GB. AI Proofread and notes use your existing provider/model selected on the AI Proofread sidebar page; no AI model is bundled or downloaded for them.</p>
+        <p class="sec-p rv" data-i18n="md.p">The app reads your hardware and marks the models that fit. With 16 GB or more, the default is our own ThunderTalk ASR 0.6B v3. With 8 GB it is Qwen3-ASR 0.6B on the CPU. If you only dictate in English, Cohere Transcribe 2.0 makes fewer errors. Studio models leave memory after three idle minutes, which took idle use from about 9 GB to under 2 GB.</p>
       </div>
-
-      <p class="sec-p rv" data-i18n="md.runtime">Translation needs an optional 90 MB PyTorch component. The app installs it on demand into <code>~/.thundertalk/runtime/</code>. Restart once if prompted. Dictation, Studio transcription and every speech engine, including IndexTTS, work without it. Model weights are downloaded separately.</p>
-
-      <p class="sec-p rv" data-i18n="md.cli">CLI v3 exposes Studio through the <code>thundertalk</code> command without opening a window, even while the app is open. Progress and results are JSON lines. Commands include <code>transcribe</code>, <code>notes</code>, <code>burn</code>, <code>translate</code>, <code>speak</code>, <code>voices</code>, <code>dialogue</code>, <code>align</code>, <code>foley</code>, <code>sfx</code>, <code>compose</code>, <code>history</code>, <code>models</code>, <code>status</code>, <code>cloud</code>, <code>eval</code>, <code>batch</code>, <code>jobs</code>, <code>serve</code>. <code>transcribe --speakers</code> labels speakers with any recognizer, and <code>--word-times</code> times every word. <code>ThunderTalk --mcp</code> runs an MCP server for agents.</p>
 
       <div class="mt rv">
         <div class="mt-head"><span data-i18n="md.c1">Model</span><span data-i18n="md.c2">Runs on</span><span data-i18n="md.c3">Download size</span><span data-i18n="md.c4">Languages</span><span data-i18n="md.c5">Good for</span></div>
 
         <div class="mt-group" data-i18n="md.g1">Speech recognition</div>
         <div class="mt-row"><span class="c-name">Apple · Built in</span><span class="c-run">CPU / Neural Engine</span><span class="c-size" data-i18n="md.none">No download</span><span class="c-lang" data-i18n="md.lapple">Dictation languages installed on your Mac</span><span class="c-note" data-i18n="md.napple">On-device only. Quick start or fallback for clear speech; ThunderTalk ASR stays recommended.</span></div>
-        <div class="mt-row"><span class="c-name">SenseVoice-Small</span><span class="c-run">CPU · ONNX</span><span class="c-size">241 MB</span><span class="c-lang" data-i18n="md.l5">5 languages</span><span class="c-note" data-i18n="md.n1">Smallest and quickest to start. No hotwords.</span></div>
-        <div class="mt-row"><span class="c-name">ThunderTalk ASR 0.6B <span class="tag neutral" data-i18n="md.own">Our own</span> <span class="tag green" data-i18n="md.def">Recommended</span></span><span class="c-run">GPU · MLX</span><span class="c-size">1.2 GB</span><span class="c-lang" data-i18n="md.l52t">52 languages</span><span class="c-note" data-i18n="md.ntt">ThunderTalk's own model, tuned from Qwen3-ASR-0.6B: one of the best speech recognizers you can run on a Mac. On public test sets it never trained on (AISHELL-1, LibriSpeech): 2.8% errors, against 4.7% for Whisper large-v3-turbo and 4.4% for OpenAI's cloud gpt-4o-transcribe, at over twice Whisper's speed. Default on Apple Silicon with 16 GB or more. Supports hotwords.</span></div>
-        <div class="mt-row"><span class="c-name">Qwen3-ASR 0.6B <span class="tag neutral">int8</span></span><span class="c-run">CPU · ONNX</span><span class="c-size">940 MB</span><span class="c-lang" data-i18n="md.l52">52 languages</span><span class="c-note" data-i18n="md.n2">Runs on the CPU, leaving the GPU free. Default on 8 GB Macs. Supports hotwords.</span></div>
+        <div class="mt-row"><span class="c-name">SenseVoice-Small</span><span class="c-run">CPU · ONNX</span><span class="c-size">163 MB</span><span class="c-lang" data-i18n="md.l5">5 languages</span><span class="c-note" data-i18n="md.n1">Smallest and quickest to start. No hotwords.</span></div>
+        <div class="mt-row"><span class="c-name">ThunderTalk ASR 0.6B <span class="tag neutral" data-i18n="md.own">Our own</span> <span class="tag green" data-i18n="md.def">Recommended</span></span><span class="c-run">GPU · MLX</span><span class="c-size">1.2 GB</span><span class="c-lang" data-i18n="md.l52t">52 languages</span><span class="c-note" data-i18n="md.ntt">Our own model, tuned from Qwen3-ASR-0.6B. 2.8% errors on public test sets it never trained on, against 4.7% for Whisper large-v3-turbo and 4.4% for OpenAI's gpt-4o-transcribe. The default with 16 GB or more. Supports hotwords.</span></div>
+        <div class="mt-row"><span class="c-name">Qwen3-ASR 0.6B <span class="tag neutral">int8</span></span><span class="c-run">CPU · ONNX</span><span class="c-size">879 MB</span><span class="c-lang" data-i18n="md.l52">52 languages</span><span class="c-note" data-i18n="md.n2">Runs on the CPU, leaving the GPU free. Default on 8 GB Macs. Supports hotwords.</span></div>
         <div class="mt-row"><span class="c-name">Qwen3-ASR 0.6B</span><span class="c-run">GPU · MLX</span><span class="c-size">~1.9 GB</span><span class="c-lang" data-i18n="md.l52b">52 languages</span><span class="c-note" data-i18n="md.n3">Apple GPU option. Supports hotwords.</span></div>
         <div class="mt-row"><span class="c-name">Qwen3-ASR 1.7B</span><span class="c-run">GPU · MLX</span><span class="c-size">~4.7 GB</span><span class="c-lang" data-i18n="md.l52c">52 languages</span><span class="c-note" data-i18n="md.n4">Harder accents and noisy audio. Wants 16 GB of RAM.</span></div>
         <div class="mt-row"><span class="c-name">MOSS-Transcribe-Diarize 0.9B <span class="tag blue">Studio</span></span><span class="c-run">GPU · MLX</span><span class="c-size">~1.8 GB</span><span class="c-lang" data-i18n="md.l50">50+ languages</span><span class="c-note" data-i18n="md.n5">Recognises speech and labels speakers in one model, with timestamps.</span></div>
-        <div class="mt-row"><span class="c-name">Parakeet-TDT 0.6B v3</span><span class="c-run">CPU · ONNX</span><span class="c-size">640 MB</span><span class="c-lang" data-i18n="md.l25">25 European languages · No Chinese</span><span class="c-note" data-i18n="md.n6">Punctuation and casing built in.</span></div>
-        <div class="mt-row"><span class="c-name">Parakeet-TDT 0.6B v2</span><span class="c-run">CPU · ONNX</span><span class="c-size">640 MB</span><span class="c-lang" data-i18n="md.len">English · No Chinese</span><span class="c-note" data-i18n="md.n7">Fast English dictation on the CPU (about 50× real time on an M3 Max).</span></div>
+        <div class="mt-row"><span class="c-name">Parakeet-TDT 0.6B v3</span><span class="c-run">CPU · ONNX</span><span class="c-size">487 MB</span><span class="c-lang" data-i18n="md.l25">25 European languages · No Chinese</span><span class="c-note" data-i18n="md.n6">Punctuation and casing built in.</span></div>
+        <div class="mt-row"><span class="c-name">Parakeet-TDT 0.6B v2</span><span class="c-run">CPU · ONNX</span><span class="c-size">482 MB</span><span class="c-lang" data-i18n="md.len">English · No Chinese</span><span class="c-note" data-i18n="md.n7">Fast English dictation on the CPU (about 50× real time on an M3 Max).</span></div>
 
-        <div class="mt-row"><span class="c-name">Fun-ASR-Nano-2512 0.8B <span class="tag neutral" data-i18n="md.exp">Experimental</span></span><span class="c-run">CPU · ONNX</span><span class="c-size">842 MB</span><span class="c-lang" data-i18n="md.lfun">Chinese, English, Japanese</span><span class="c-note" data-i18n="md.nfun">Supports hotwords. In our tests, roughly 25% faster on short sentences than Qwen3-ASR-0.6B, with similar accuracy and lower memory. About 20 s per pass; longer dictations are split at pauses. Can invent text on pure noise.</span></div>
+        <div class="mt-row"><span class="c-name">Fun-ASR-Nano-2512 0.8B</span><span class="c-run">CPU · ONNX</span><span class="c-size">842 MB</span><span class="c-lang" data-i18n="md.lfun">Chinese, English, Japanese</span><span class="c-note" data-i18n="md.nfun">Supports hotwords. In our tests, roughly 25% faster on short sentences than Qwen3-ASR-0.6B, with similar accuracy and lower memory. About 20 s per pass; longer dictations are split at pauses. Can invent text on pure noise.</span></div>
+        <div class="mt-row"><span class="c-name">Cohere Transcribe 2.0 2B</span><span class="c-run">GPU · MLX</span><span class="c-size">2.6 GB</span><span class="c-lang" data-i18n="md.lco">14 languages</span><span class="c-note" data-i18n="md.nco">6.2% errors on English, the fewest of the four models in our benchmark. No hotwords. Apache-2.0.</span></div>
+        <div class="mt-row"><span class="c-name">Cohere Transcribe 2.0 Nano 0.46B</span><span class="c-run">GPU · MLX</span><span class="c-size">567 MB</span><span class="c-lang" data-i18n="md.lco2">14 languages</span><span class="c-note" data-i18n="md.nco2">Small and quick, about 51 times real time. Weaker on Chinese. No hotwords. Apache-2.0.</span></div>
 
         <div class="mt-group" data-i18n="md.g2">Studio</div>
         <div class="mt-row"><span class="c-name">Nemotron-3-Diarization</span><span class="c-run"></span><span class="c-size">110 MB</span><span class="c-lang"></span><span class="c-note" data-i18n="md.ndiarization">Speaker labels with any recognizer. Downloaded on first use.</span></div>
@@ -1131,6 +1188,7 @@
         <div class="mt-group" data-i18n="md.g3">Translation</div>
         <div class="mt-row"><span class="c-name">SeamlessM4T v2 Large</span><span class="c-run">PyTorch · MPS / CPU</span><span class="c-size">~9 GB</span><span class="c-lang" data-i18n="md.l100">100+ languages</span><span class="c-note" data-i18n="md.n9">Speech and text translation. Best with 16 GB of RAM or more.</span></div>
       </div>
+      <p class="cmp-note rv" data-i18n="md.runtime">Translation needs a 90 MB PyTorch component, installed when you first use it. Nothing else needs it.</p>
       <p class="cmp-note rv" data-i18n="md.musicdownload">The two ACE-Step downloads include shared VAE and text-encoder weights. XL's checkpoint alone is about 20 GB and is converted to bf16 after download. The optional 1.7B planner adds about 3.8 GB (turbo total ~10.1 GB; XL ~25.3 GB). Shared weights are reused. Runtime components and lyric-check ASR weights are separate. Music generation works offline after downloads.</p>
     </section>
 
@@ -1139,20 +1197,20 @@
       <div class="sec-head rv"><p class="kicker"><b>05</b><span data-i18n="cp.kicker">Compare</span></p></div>
       <div class="sec-title">
         <h2 id="cp-h" class="rv" data-i18n="cp.h2">How it compares.</h2>
-        <p class="sec-p rv" data-i18n="cp.p">Taken from each product's own website on 29 September 2026. Prices change, so follow the links.</p>
+        <p class="sec-p rv" data-i18n="cp.p">From each product's own website, read on 24 December 2026. Prices change, so follow the links.</p>
       </div>
       <div class="cmp-wrap rv">
         <table class="cmp">
-          <thead><tr><th></th><th class="me">ThunderTalk</th><th><a href="https://wisprflow.ai/pricing" rel="noopener">Wispr Flow</a></th><th><a href="https://superwhisper.com" rel="noopener">Superwhisper</a></th><th><a href="https://github.com/beingpax/VoiceInk" rel="noopener">VoiceInk</a></th></tr></thead>
+          <thead><tr><th></th><th class="me">ThunderTalk</th><th><a href="https://wisprflow.ai/pricing" rel="noopener">Wispr Flow</a></th><th><a href="https://www.typeless.com/pricing" rel="noopener">Typeless</a></th><th><a href="https://superwhisper.com/pricing" rel="noopener">Superwhisper</a></th><th><a href="https://tryvoiceink.com/" rel="noopener">VoiceInk</a></th></tr></thead>
           <tbody>
-            <tr><th data-i18n="cp.r1">Price</th><td class="me" data-i18n="cp.tt1">Free</td><td data-i18n="cp.w1">Free up to 2,000 words a week; Pro $15 a month ($12 billed yearly)</td><td data-i18n="cp.s1">Free plan; Pro subscription or lifetime licence</td><td data-i18n="cp.v1">Free trial; paid licence</td></tr>
-            <tr><th data-i18n="cp.r2">Open source</th><td class="me" data-i18n="cp.tt2">Yes, AGPL-3.0</td><td data-i18n="cp.no">No</td><td data-i18n="cp.no2">No</td><td data-i18n="cp.v2">Yes, GPL-3.0</td></tr>
-            <tr><th data-i18n="cp.r3">Where speech is processed</th><td class="me" data-i18n="cp.tt3">On your Mac (cloud optional, your own key)</td><td data-i18n="cp.w3">In the cloud (<a href="https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq" rel="noopener">their security FAQ</a>)</td><td data-i18n="cp.s3">On your device or in the cloud, your choice</td><td data-i18n="cp.v3">On your Mac</td></tr>
-            <tr><th data-i18n="cp.r4">Platforms</th><td class="me" data-i18n="cp.tt4">macOS 15 or later (Apple Silicon)</td><td data-i18n="cp.w4">Mac, Windows, iOS, Android</td><td data-i18n="cp.s4">Mac, Windows, iOS, Android</td><td data-i18n="cp.v4">macOS 15 or later</td></tr>
+            <tr><th data-i18n="cp.r1">Price</th><td class="me" data-i18n="cp.tt1">Free, no word limit (large companies need a licence)</td><td data-i18n="cp.w1">Free up to 2,000 words a week; Pro $15 a month ($12 billed yearly)</td><td data-i18n="cp.y1">Free up to a limit; Pro $30 a month ($12 billed yearly)</td><td data-i18n="cp.s1">Free with Whisper models; Pro $8.49 a month, or a lifetime licence</td><td data-i18n="cp.v1">$25 once for one Mac; free if you build it</td></tr>
+            <tr><th data-i18n="cp.r2">Open source</th><td class="me" data-i18n="cp.tt2">Yes, AGPL-3.0</td><td data-i18n="cp.no">No</td><td data-i18n="cp.no3">No</td><td data-i18n="cp.no2">No</td><td data-i18n="cp.v2">Yes, GPL-3.0</td></tr>
+            <tr><th data-i18n="cp.r3">Where speech is processed</th><td class="me" data-i18n="cp.tt3">On your Mac (cloud optional, your own key)</td><td data-i18n="cp.w3">In the cloud (<a href="https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq" rel="noopener">their security FAQ</a>)</td><td data-i18n="cp.y3">In the cloud</td><td data-i18n="cp.s3">On your device or in the cloud, your choice</td><td data-i18n="cp.v3">On your Mac or in the cloud, your choice</td></tr>
+            <tr><th data-i18n="cp.r4">Platforms</th><td class="me" data-i18n="cp.tt4">macOS 15 or later (Apple Silicon)</td><td data-i18n="cp.w4">Mac, Windows, Linux, iOS, Android</td><td data-i18n="cp.y4">Mac, Windows, Linux, iOS, Android</td><td data-i18n="cp.s4">Mac, Windows, Linux, iOS, Android</td><td data-i18n="cp.v4">macOS 15 or later; separate iPhone app</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="cmp-note rv" data-i18n="cp.note">ThunderTalk also transcribes meetings with speaker labels, reads text aloud with four local engines or the voices built into macOS, and clones your own voice. All of this runs on your Mac. We have not checked whether the others offer these, so they are not in the table. ThunderTalk needs an Apple Silicon Mac with macOS 15 or later. It is signed with an Apple Developer ID and notarised by Apple.</p>
+      <p class="cmp-note rv" data-i18n="cp.note">ThunderTalk is for the Mac only: Apple Silicon, macOS 15 or later. It also transcribes meetings with speaker labels, reads text aloud and clones your voice, all on your Mac.</p>
     </section>
 
     <section class="sec wrap" id="faq" aria-labelledby="fq-h">
@@ -1168,10 +1226,10 @@
         <details><summary><span data-i18n="faq.4q">What is Studio?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.4a">Studio has Transcribe, Speak, Sound and Compose (on supported Macs). Transcribe handles recordings and single-video links. Label speakers is on by default and works with any recognizer. Word timing aligns every word. Speak uses four local engines or the voices built into macOS, with voice cloning and multi-speaker dialogue. Sound adds sound to video or makes sound effects from a description. Compose uses ACE-Step 1.5 for songs with vocals and Stable Audio 3 for instrumentals.</p></div></details>
         <details><summary><span data-i18n="faq.5q">Do I need ffmpeg for Studio?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.5a">Common formats such as M4A, MP3, WAV, MP4 and MOV decode with macOS tools. Burning subtitles into a video copy requires ffmpeg, and WebM/Opus link audio or other formats may need it too. ffmpeg is not bundled. With <a href="https://brew.sh/" rel="noopener">Homebrew</a> installed, run <code>brew install ffmpeg</code> in Terminal, then retry.</p></div></details>
         <details><summary><span data-i18n="faq.6q">Where does a cloned voice go?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.6a">Nowhere. The short reference recording and its transcript are stored in <code>~/.thundertalk/voices</code> on your Mac, and nothing is uploaded. Delete a voice in the app, or delete the folder, to remove it. Please only clone voices you have the right to use.</p></div></details>
-        <details><summary><span data-i18n="faq.7q">Does it handle Chinese and mixed Chinese-English?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.7a">Yes. Qwen3-ASR handles 52 languages, including Chinese and English mixed in the same sentence, and the app itself is available in English and Chinese.</p></div></details>
+        <details><summary><span data-i18n="faq.7q">Does it handle Chinese and mixed Chinese-English?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.7a">Yes, including both in one sentence: 6.4% errors on a public mixed-speech test set, against 7.6% for the original Qwen3-ASR. ThunderTalk ASR handles 52 languages, and the app itself is available in English and Chinese.</p></div></details>
         <details><summary><span data-i18n="faq.8q">Which Macs are supported?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.8a">An Apple Silicon Mac (M1 or newer) with macOS 15 or later. The download is built for Apple Silicon only, and the bundled speech libraries need macOS 15. Intel Macs are not supported by the release build.</p></div></details>
         <details><summary><span data-i18n="faq.9q">Will macOS warn me when I open it?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.9a">No. ThunderTalk is signed with an Apple Developer ID and notarised by Apple, so it opens like any other downloaded app.</p></div></details>
-        <details><summary><span data-i18n="faq.10q">How is it different from Typeless, Wispr Flow or superwhisper?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.10a">They are closed-source products with paid plans; Wispr Flow processes speech in the cloud, and Superwhisper lets you choose local or cloud models. ThunderTalk is free and open source, with speech processed on your Mac. Optional AI Proofread and notes use your selected provider. See the <a href="#compare">comparison</a> for sources.</p></div></details>
+        <details><summary><span data-i18n="faq.10q">How is it different from Typeless, Wispr Flow or Superwhisper?</span><span class="pm" aria-hidden="true"></span></summary><div class="ans"><p data-i18n="faq.10a">They are closed source. Typeless and Wispr Flow recognize speech in the cloud and limit the words on the free plan; Superwhisper lets you choose local or cloud. ThunderTalk is free and open source, recognizes speech on your Mac with its own model, and has no word limit. They also run on Windows and phones; ThunderTalk is for the Mac only. See the <a href="#compare">comparison</a> for sources.</p></div></details>
       </div>
     </section>
   </main>
@@ -1255,14 +1313,57 @@
 
     /* ════════════ i18n ════════════ */
     var ZH = {
+      "md.lco": "14 种语言",
+      "md.nco": "英文错误率 6.2%，是我们基准测试的四个模型里最少的。不支持热词。Apache-2.0。",
+      "md.lco2": "14 种语言",
+      "md.nco2": "小而快，约为实时的 51 倍。中文较弱，不支持热词。Apache-2.0。",
+      "cp.y1": "免费版限字数；Pro 每月 30 美元（按年付每月 12 美元）",
+      "cp.no3": "否",
+      "cp.y3": "云端",
+      "cp.y4": "Mac、Windows、Linux、iOS、Android",
+      "ns.h": "没人说话，不会乱出字",
+      "ns.p": "先判断有没有人在说话，再写。771 段音乐、笑声和噪音，写出字的从 130 段降到 4 段。",
+      "ns.in": "听到",
+      "ns.out": "写下",
+      "ns.a": "音乐",
+      "ns.b": "笑声",
+      "ns.c": "风扇",
+      "ns.none": "不写",
+      "lw.h": "说再久，停下就出字",
+      "lw.p": "边说边识别，停下时只剩最后一小段。实测 36 条 30 秒到 4 分半的听写。",
+      "lw.b": "停下后的等待，以前",
+      "lw.a": "现在",
+      "lw.m": "一般",
+      "lw.x": "最长",
+      "lw.m1": "3.4 秒",
+      "lw.m2": "0.45 秒",
+      "lw.x1": "11.3 秒",
+      "lw.x2": "0.76 秒",
+      "nl.h": "崩溃、关机，录音都还在",
+      "nl.p": "边录边存，每秒一次。下次打开自动识别好，放进历史记录。",
+      "nl.a": "被什么打断",
+      "nl.b": "录音",
+      "nl.r1": "应用崩溃",
+      "nl.r2": "强制退出",
+      "nl.r3": "安装更新",
+      "nl.g": "已找回",
+      "g1.h": "麦克风没声音会告诉你",
+      "g1.p": "0.8 秒没有声音，录音条就说明是哪一个麦克风。合上盖子时，“自动”会改用外接麦克风。",
+      "g2.h": "Agent 干活，不耽误你听写",
+      "g2.p": "后台正在生成配音时，听写等 0.38 秒，以前要等 14 秒。",
+      "g3.h": "国内也能下载",
+      "g3.p": "连不上 Hugging Face 就自动换镜像，每个文件都会核对。中断后可以续传。",
+      "ag.k": "给 Agent 用",
+      "ag.h": "工作室的功能，Agent 都能调用。",
+      "ag.p": "一套命令行加一个 MCP 服务，Claude Code、Codex、Cursor 都能接。给语音 Agent 的本地流式接口 <code>thundertalk serve</code>，收到最后一段音频后 3 毫秒送出最终文字。",
       "sd.k": "音效",
-      "sd.h": "给无声视频配音效，也能用文字生成。",
-      "sd.video": "拖入一段视频，ThunderTalk 用 HunyuanVideo-Foley 按画面里发生的事配上音效。可以输出配好音的视频，也可以只要音效。",
-      "sd.description": "描述一个声音，用 Stable Audio 3 或 MOSS-SoundEffect 生成几个版本。",
+      "sd.h": "给无声视频配音效。",
+      "sd.video": "脚落地就有脚步声。在 M3 Max 上，8 秒的视频约 1 分钟配好。可以输出配好音的视频，也可以只要音效。",
+      "sd.description": "也可以用文字描述一个声音，得到几个版本。用 Stable Audio 3，每条约 0.3 秒。",
       "co.k": "作曲",
-      "co.h": "在 Mac 上创作原创歌曲。",
-      "co.p": "纯音乐用 Stable Audio 3。带人声的歌曲用 ACE-Step 1.5，在 Apple Silicon 上本地运行，默认用 turbo。XL 为可选项，歌词更清晰，需要至少 32 GB 内存及大量空闲内存。低于 16 GB 时隐藏作曲；16–23 GB Mac 仅提供实验性 turbo，限一个版本、最长四分钟。内存保护会检查当前余量，生成进程会为听写让出资源。",
-      "co.lyrics": "Qwen3-ASR 标出未唱清楚的行，请试听确认。可用演唱歌词发音助手调整难读词，内存允许时核对近似时间范围并重绘一行，或生成新版本。16 GB 档位无法容纳重绘。作品保存在 <code>~/Music/ThunderTalk</code>。风格用曲风、情绪和乐器描述；真人艺人姓名会触发提醒。发布到流媒体平台时，请通过平台或发行商披露 AI 生成音乐。",
+      "co.h": "写好歌词，它来唱。",
+      "co.p": "在 M3 Max 上，用 ACE-Step 1.5 生成 1 分钟的歌约 32 秒；用 Stable Audio 3 Small 生成 30 秒纯音乐只要 0.8 秒。没唱清楚的句子会标出来。",
+      "co.lyrics": "需要 16 GB 内存。16 到 23 GB 的 Mac 上为实验性功能，每次一个版本，最长四分钟。更大的 XL 模型需要 32 GB。作品保存在 <code>~/Music/ThunderTalk</code>。发布时请注明是 AI 生成的音乐。",
       "md.ndiarization": "任何识别模型都能标注说话人。首次使用时下载。",
       "md.nalignment": "给每个词对齐时间，字幕按词切分。首次使用时下载。",
       "md.nlongcat": "内置音色，支持中文和英文的声音克隆。MIT。",
@@ -1294,49 +1395,49 @@
       "dic.kicker": "听写", "dic.h2": "一个按键，任意应用。",
       "dic.p": "ThunderTalk 常驻菜单栏。光标在哪里，文字就落在哪里：浏览器、编辑器、Slack、终端都可以。",
       "s1.h": "按下", "s1.p": "按一下快捷键开始，再按一下结束，默认是 Right ⌘。喜欢按住说话？在设置里把按键模式改成“长按”即可。", "s1.toggle": "切换", "s1.hold": "长按",
-      "s2.h": "说话", "s2.p": "语音模型在你的 Mac 芯片上识别，可以说中文、英文，或同一句里中英混说。实时预览在录音条中显示临时文字，在设置中默认开启；直译模式不显示。模型跟不上时，预览可能暂停或停止。可选的背景音频静音不会阻止听写，在第一次按键就生效，并精确恢复原来的音量，崩溃后也能恢复。",
-      "s3.h": "完成", "s3.p": "长听写不再丢失：有单次时长限制的模型会在你的停顿处把长录音分段识别。若识别仍为空，就用实时预览文字兜底。每次录音及文字都会保存到历史记录。结束录音后，识别会生成最终粘贴文字；预览文字可能变化。准确对齐的干净预览中识别对的英文术语可保留到最终文字，重复循环会被检测并重新识别。文字落在光标处，也存入本机可搜索的历史。口述数字转成阿拉伯数字，热词按你的写法保留。", "s3.demo": "预算涨了 25%",
+      "s2.h": "说话", "s2.p": "语音模型在你的 Mac 芯片上识别，可以说中文、英文，或同一句里中英混说。实时预览在录音条里边说边显示文字。",
+      "s3.h": "完成", "s3.p": "文字落在光标处，也存入本机可搜索的历史记录。口述的数字会转成阿拉伯数字。", "s3.demo": "预算涨了 25%",
       "mv.h": "只识别我的声音",
-      "mv.p": "在火车上、开放办公室里，旁边人说的话也会混进你的文字。打开它，就只写你说的话：别人在你停顿时说的会被静音；和你同时说的，由 ThunderTalk 自研的小模型把你的声音分离出来。",
-      "mv.p2": "不用专门录音：它从你约 20 秒的听写里认识你的声音。声纹只存在你的 Mac 上，随时可以删除。",
-      "mv.fine": "默认关闭，在设置里打开。如果有人全程比你大声，仍可能受影响。",
+      "mv.p": "旁边有人说话，也只写你的。别人在你停顿时说的会被静音；和你同时说的，由自研的小模型把你的声音分离出来。",
+      "mv.p2": "实测别人接着你说时，受影响的文字从 46% 降到 15%。",
+      "mv.fine": "在设置里打开，读一小段话（约 30 秒）就能用。声纹只存在你的 Mac 上。如果有人全程比你大声，仍可能受影响。",
       "mv.you": "你", "mv.other": "邻座", "mv.out": "光标处",
       "mv.l1": "把评审改到周四，", "mv.l2": "我们是下一站下车吗？", "mv.l3": "再告诉 Mei 一声。", "mv.l4": "把评审改到周四，再告诉 Mei 一声。",
-      "hw.h": "热词", "hw.p": "把它总是听错的词教给它：产品名、缩写、同事的名字。适用于 Qwen3-ASR 和 Fun-ASR-Nano 模型。", "hw.add": "添加词语",
-      "itn.h": "数字与 AI 校对", "itn.p": "逆文本规整会把口述的数字转成阿拉伯数字，中英文都支持，并保留《一千零一夜》这类书名不动。可选的 AI 校对理解你想表达的意思，只做最小修改，修正识别错的词，包括不合语境的同音词、名称和术语。不翻译、不改写、不改格式，也不改变语言或风格。", "itn.say": "你说的", "itn.get": "你得到的",
-      "itn.cleanup": "在侧边栏打开“AI 校对”，选择已有且登录的 Codex、Claude Code、Gemini、Grok 或 Cursor CLI，已安装模型的 Ollama / LM Studio，Cherry Studio API 服务，或自定义 OpenAI 兼容 API。服务自动检测并显示状态；可选择模型及其支持的推理强度。不内置或下载 AI 模型。仅用于普通听写，不用于翻译。先粘贴原文，仅在没有输入、点击、滚动或切换应用时才替换。临时故障自动重试一次；失败会保留原文并说明原因。终端跳过替换。替换后浮动条显示完整文字，划掉原词并在旁边显示修正，每页三行。悬停可暂停，点击可关闭。",
-      "tr.h": "说一种语言，贴出另一种", "tr.p": "“直译”模式结束录音后粘贴译文；以中文（普通话）为目标语言时，现在会输出中文，不再保留英文语音原文。“审阅”模式先转写，再由你选择替换或保留原文。通过 SeamlessM4T v2 支持 100 多种语言，约需 9 GB 磁盘空间，建议 16 GB 及以上内存。", "tr.replace": "替换", "tr.keep": "保留原文",
-      "dl.h": "老老实实的下载", "dl.p": "进度来自真实的字节数，中断后可以续传，“取消”立即生效。", "dl.resume": "断网后可续传", "dl.cancel": "取消",
+      "hw.h": "人名、产品名写得对", "hw.p": "加进热词，写对的比例从 55% 升到 69%，别的字不动。输入框里已有的名字，也会按框里的写法来拼。", "hw.add": "添加词语",
+      "itn.h": "数字与 AI 校对", "itn.p": "“一千三”写成 1300，“两万五”写成 25000。《一千零一夜》这类书名不动。", "itn.say": "你说的", "itn.get": "你得到的",
+      "itn.cleanup": "可选的 AI 校对会改正听错的词，用的是你已有的 AI：Codex、Claude Code、Gemini、Grok 或 Cursor CLI，Ollama、LM Studio、Cherry Studio，或任意 OpenAI 兼容 API。不翻译，也不改变你的风格。校对失败会保留原文。",
+      "tr.h": "说一种语言，贴出另一种", "tr.p": "可以直接贴出译文，也可以看过原文和译文再选。通过 SeamlessM4T v2 在本机支持 100 多种语言，约需 9 GB 磁盘空间，建议 16 GB 及以上内存。", "tr.replace": "替换", "tr.keep": "保留原文",
+      
       "f1.h": "自己装好", "f1.p": "打开下载的文件，双击图标，ThunderTalk 会装进“应用程序”并自动打开，然后带你选语言、模型、开权限，再试说一句。",
       "f2.h": "历史保存在本机", "f2.p": "每次听写都保存在 <code>~/.thundertalk</code> 里的文件中。可以在主页搜索、删除单条，或全部清空。",
       "f3.h": "自动更新", "f3.p": "新版本在后台安静下载，核对无误才会使用。点“重启以更新”，或者直接退出，更新就装好了。听写进行中绝不重启。麦克风和辅助功能权限在更新后不会丢失。",
       "st.kicker": "工作室",
       "st.h2": "工作室包含“转写”“朗读”“音效”和“作曲”。",
-      "st.p": "在支持的 Mac 上，可转写录音或链接、批量保存文稿、制作字幕、朗读文字、给视频配音效或作曲。音频在你的 Mac 上处理。可选的 AI 会议纪要使用你选择的服务。",
+      "st.p": "转写录音和链接，朗读文字，给视频配音效，还能作曲。音频在你的 Mac 上处理。可选的 AI 会议纪要使用你选择的服务。",
       "st.local": "下载完成后，文件转写与语音生成可离线使用。网页链接和云端 AI 服务需要联网。",
-      "tc.k": "转写", "tc.h": "拖入录音或粘贴链接，得到带时间戳的文稿。",
-      "tc.p": "把音频或视频录音（m4a、mp3、wav、mp4、mov 等）拖进来，就能得到带时间戳的文字稿。可选择已下载的语音识别模型，默认使用当前听写模型。“标注说话人”默认开启，任何识别模型都能用（NVIDIA Nemotron-3-Diarization，110 MB，第一次会在后台下载）；只有一个人说话时不加标签。点击说话人即可改名。“逐字时间”给每个词对齐时间（Qwen3-ForcedAligner，1.3 GB，只提示下载一次），字幕会按词切分。可导出为 TXT、Markdown、SRT、VTT 或 JSON。常见格式用 macOS 自带的工具解码；WebM、MKV 等部分格式可能需要 ffmpeg。",
-      "tc.links": "粘贴 YouTube、Bilibili 或 yt-dlp 支持的其他网站的单个视频链接，应用已内置 yt-dlp。音频临时下载，在本机转写后删除。会员专享及登录限制会给出提示，应用不会代你登录。如果试看片段明显短于标示总时长，会提示文稿仅包含部分内容。不支持播放列表、频道或直播。",
-      "tc.batch": "把多个文件或链接加入队列，选择格式与目标文件夹，再点“全部转写”。每次处理一项，自动保存。也可保存到原文件旁，此时链接结果保存到“下载”文件夹。可取消单项或整个队列。成功项自动移出队列，失败或取消的项目保留，可重试或移除。每份完成的文稿都会保存到“历史记录”，可重新打开、改名、删除，或按标题和正文搜索。导出重名时会添加编号。",
-      "tc.burn": "本地视频转写完成后，点“给视频加字幕…”，选择把字幕直接印在视频副本的画面上（始终可见），或添加观看时可以开关的字幕轨。需要 ffmpeg：安装 <a href=\"https://brew.sh/\" rel=\"noopener\">Homebrew</a> 后运行 <code>brew install ffmpeg</code>。链接转写只下载音频，因此烧录需要本地视频。",
-      "tc.notes": "AI 会议纪要按文稿的中文或英文生成摘要、要点、决定、行动项与待解决问题。复用侧边栏“AI 校对”页面选择的服务与模型，校对开关可保持关闭，不会下载 AI 模型。可复制或保存 Markdown、将纪要纳入文稿的 Markdown 导出，或勾选队列中每项完成后生成纪要。请对照文稿核对纪要；生成失败会保留文稿。",
+      "tc.k": "转写", "tc.h": "录音、视频、网页链接都能转写，还分得清谁在说。",
+      "tc.p": "5 分钟的双人访谈，0.9 秒标完说话人，点一下名字就能改。可导出 TXT、Markdown、SRT、VTT 或 JSON。",
+      "tc.links": "粘贴 YouTube、Bilibili 等网站的单个视频链接，音频下载后在本机转写，用完即删。不支持播放列表、直播和需要登录的视频。",
+      "tc.batch": "多个文件或链接可以排队，逐个处理、自动保存，失败的留着重试。每份文稿都在历史记录里，可以搜索。",
+      "tc.burn": "字幕跟着字走：给每个词对齐时间，平均误差 43 毫秒。可以印进本地视频的画面，也可以添加能开关的字幕轨。需要 ffmpeg：安装 <a href=\"https://brew.sh/\" rel=\"noopener\">Homebrew</a> 后运行 <code>brew install ffmpeg</code>。",
+      "tc.notes": "AI 会议纪要会列出摘要、决定、行动项与待解决问题，使用你在“AI 校对”里选的服务。请对照文稿核对。",
       "tc.aria": "转写功能交互预览", "tc.file": "点击更换文件", "tc.sample": "示例", "tc.fast": "单人", "tc.multi": "多人对话",
       "tc.export": "导出", "tc.view": "转写稿", "tc.time": "时间戳", "tc.plain": "纯文本", "tc.hint": "点击说话人名字即可改名，导出内容会随之更新。",
-      "sp.k": "朗读", "sp.h": "系统音色，或者你自己的声音。",
-      "sp.p": "把文字读出来，可选四个本地引擎（VoxCPM2、IndexTTS-2.5、LongCat-AudioDiT 1B 和 Kokoro），或 macOS 自带的声音。语音引擎只需下载一次。系统音色无需下载，测试中生成速度约为实时的 37 倍。可调语速、拖动进度试听，并保存为 WAV 或 M4A。",
+      "sp.k": "朗读", "sp.h": "四个本地语音引擎，或者你自己的声音。",
+      "sp.p": "VoxCPM2、IndexTTS-2.5、LongCat-AudioDiT 和 Kokoro 都在你的 Mac 上运行。macOS 自带的声音无需下载，生成速度约为实时的 37 倍。可保存为 WAV 或 M4A。",
       "sp.aria": "朗读功能交互预览，本页不会发出声音。", "sp.builtin": "内置音色", "sp.speed": "语速", "sp.mine": "我的声音", "sp.designed": "VoxCPM2、IndexTTS 和 LongCat 的内置音色由 VoxCPM2 根据文字描述生成。", "sp.with": "克隆引擎", "sp.save": "保存…", "sp.gen": "生成语音", "sp.lang": "语言：自动识别", "sp.wav": "无损", "sp.m4a": "体积小",
-      "sp.dialogue": "在工作室 ▸ 朗读 ▸ 多人对话里写好台词，最多五人。每人选一个内置音色或你保存的音色，由 MOSS-TTSD v1.0 一次生成。需 32 GB 及以上内存的 Mac。",
+      "sp.dialogue": "多人对话：写好台词，最多五人，一次生成。需要 32 GB 及以上内存的 Mac。",
       "sp.demo": "仅为界面预览：不会播放声音，也不会写入文件。",
       "cl.k": "我的声音", "cl.h": "用 5 到 15 秒录音克隆你的声音。",
-      "cl.p": "读一小段文字录下自己的声音，或导入一段干净的录音。参考音频保存在你 Mac 的“我的声音”里，随时可以让它用你的声音朗读，朗读引擎可选 VoxCPM2、IndexTTS 或 LongCat。在 M3 Max 上实测，克隆维护者一段 3.6 秒的录音：用独立的语音识别模型回读，错误率为 0 到 3.4%，VoxCPM2 和 IndexTTS 的说话人相似度为 0.97 到 0.98。请只克隆你有权使用的声音。",
+      "cl.p": "读一小段话，或导入一段干净的录音。用一段 3.6 秒的录音实测：说话人相似度 0.97 到 0.98，用另一个模型听写回来，错误率 0 到 3.4%。请只克隆你有权使用的声音。",
       "cl.aria": "模拟的录音过程，本页不会使用你的麦克风。", "cl.said": "录音里说的内容", "cl.name": "名称",
       "cl.s1h": "录音或导入", "cl.s1p": "在安静的环境里录 5 到 15 秒自然的说话，或导入一段只有一个人、干净的录音。",
       "cl.s2h": "核对文字", "cl.s2p": "录音里说的话会在你的 Mac 上自动写出来。文字有误会让克隆效果变差，所以请核对。",
       "cl.s3h": "起名并保存", "cl.s3p": "它会出现在“我的声音”里，和内置音色放在一起。",
       "cl.save": "保存声音", "cl.sim": "仅为模拟，本页不会访问你的麦克风。", "cl.mine": "我的声音", "cl.none": "还没有保存的声音",
       "pv.kicker": "隐私", "pv.h2": "你的声音无处可去。",
-      "pv.p": "识别、翻译、转写和语音合成都在你的 Mac 上运行，音频不会上传。可选的 AI 校对与会议纪要可能把文字发送给你选择的服务。代码开源，可以查看处理方式。",
-      "pv.r1k": "音频", "pv.r1v": "在你的 Mac 上识别，不发往任何地方。",
+      "pv.p": "识别、翻译、转写和语音合成都在你的 Mac 上运行。音频不会上传，除非你自己接入了云端引擎。代码开源，可以查看处理方式。",
+      "pv.r1k": "音频", "pv.r1v": "在你的 Mac 上识别。只有你自己接入云端引擎才会发出，并且会先问你。",
       "pv.r2k": "历史", "pv.r2v": "保存在你磁盘上 <code>~/.thundertalk</code> 里的普通文件。可搜索、可删除单条、可清空。",
       "pv.r3k": "网络", "pv.r3v": "下载模型/组件、检查 GitHub 更新和获取工作室链接。可选的校对/纪要会把文字发送给你选择的服务：云端 CLI 使用你的账号，Ollama 和 LM Studio 使用本机服务，Cherry Studio 和自定义 API 可能转发给云端模型。听写校对默认关闭。可选的云端语音引擎（选择前不启用）会用你自己的密钥把音频或文字发送给对应服务商，密钥保存在 macOS 钥匙串中。",
       "pv.r4k": "账号", "pv.r4v": "ThunderTalk 无需账号、无订阅、无使用次数限制。可选的 AI 服务使用你已有的账号或服务器。",
@@ -1347,25 +1448,25 @@
       "pv.d.cap": "音频进，文字出。没有网络这一跳。",
       "md.none": "无需下载", "md.lapple": "Mac 已安装的听写语言", "md.napple": "仅在本机运行。适合清晰语音的快速上手或备用选择；仍推荐 ThunderTalk ASR。",
       "md.system": "Apple 系统音色", "md.nsystem": "已安装的音色（包括 Siri）在朗读中显示 System 标签。测试中约为实时的 37 倍。不支持克隆。",
-      "md.cli": "CLI v3 通过 <code>thundertalk</code> 命令使用工作室功能，无需打开窗口，可与应用同时运行。进度和结果以 JSON 行输出。子命令包括 <code>transcribe</code>, <code>notes</code>, <code>burn</code>, <code>translate</code>, <code>speak</code>, <code>voices</code>, <code>dialogue</code>, <code>align</code>, <code>foley</code>, <code>sfx</code>, <code>compose</code>, <code>history</code>, <code>models</code>, <code>status</code>, <code>cloud</code>, <code>eval</code>, <code>batch</code>, <code>jobs</code>, <code>serve</code>。<code>transcribe --speakers</code> 配合任意识别模型标注说话人，<code>--word-times</code> 给每个词对齐时间。<code>ThunderTalk --mcp</code> 为智能体启动 MCP 服务。",
+      "md.cli": "结果以 JSON 行输出，见<a href=\"https://github.com/realAllenSong/ThunderTalk/blob/main/docs/cli-v3.md\" rel=\"noopener\">全部命令</a>。运行 <code>ThunderTalk --mcp</code> 启动 MCP 服务。",
       "md.kicker": "模型", "md.h2": "选一个适合你 Mac 的引擎。",
-      "md.p": "语音识别默认在你的 Mac 上完成。16 GB 及以上的 Apple Silicon Mac 默认使用自研的 ThunderTalk ASR 0.6B v3，8 GB 的 Mac 默认使用 Qwen3-ASR-0.6B ONNX。Apple · Built in 无需下载：测试中比 Qwen3-ASR ONNX 快约 3 倍，适合清晰的近距离语音，但在嘈杂、远距离、快速、歌唱音频和中英混说上表现较弱。首次启用时，macOS 会请求一次语音识别权限。应用会读取你的硬件并标出适合的模型，下载时显示真实进度。模型页显示参数量、下载大小、使用 CPU 还是需要 Apple GPU、语言标签（不支持中文时明确标注“不支持中文”）及功能。只有听写模型常驻；工作室、语音合成和翻译模型闲置三分钟后释放，需要时重新加载。闲置内存从约 9 GB 降到 2 GB 以下。AI 校对与纪要使用侧边栏“AI 校对”页面选择的已有服务和模型，不为它们内置或下载 AI 模型。",
-      "md.runtime": "翻译需要一个按需下载的 90 MB PyTorch 组件。应用会安装到 <code>~/.thundertalk/runtime/</code>，出现提示后请重启一次。听写、工作室转写和所有语音引擎（包括 IndexTTS）都无需该组件。模型权重另行下载。",
+      "md.p": "应用会读取你的硬件，标出适合的模型。16 GB 及以上默认用自研的 ThunderTalk ASR 0.6B v3，8 GB 默认用在 CPU 上运行的 Qwen3-ASR 0.6B。只说英文的话，Cohere Transcribe 2.0 错得更少。工作室的模型闲置三分钟就释放，空闲内存从约 9 GB 降到 2 GB 以下。",
+      "md.runtime": "翻译需要一个 90 MB 的 PyTorch 组件，第一次用到时安装。其他功能都不需要。",
       "md.c1": "模型", "md.c2": "运行于", "md.c3": "下载大小", "md.c4": "语言", "md.c5": "适合",
       "md.g1": "语音识别", "md.g2": "工作室", "md.g3": "翻译",
       "md.l5": "5 种语言", "md.l52": "52 种语言", "md.l52b": "52 种语言", "md.l52c": "52 种语言", "md.l50": "50 多种语言", "md.l25": "25 种欧洲语言 · 不支持中文", "md.len": "英语 · 不支持中文", "md.l100": "100 多种语言",
       "md.ltts": "中文、英文等", "md.lidx": "5 种语言", "md.lkok": "中文、英文", "md.def": "推荐",
-      "md.exp": "实验性", "md.lfun": "中文、英文、日文", "md.nfun": "支持热词。我们测试中短句比 Qwen3-ASR-0.6B 快约 25%，准确率相当且更省内存。单次约处理 20 秒，长听写会在停顿处分段识别。在纯噪音上可能凭空输出文字。",
-      "md.n1": "最小、启动最快。不支持热词。", "md.n2": "在 CPU 上运行，不占用 GPU。8 GB Mac 的默认模型，支持热词。", "md.own": "自研", "md.l52t": "52 种语言", "md.ntt": "ThunderTalk 自己的模型，由 Qwen3-ASR-0.6B 调优而来，是能在 Mac 上本地运行的最好的语音识别之一。在训练时从未见过的公开测试集（AISHELL-1、LibriSpeech）上错误率 2.8%，Whisper large-v3-turbo 为 4.7%，OpenAI 云端 gpt-4o-transcribe 为 4.4%，速度是 Whisper 的两倍多。16 GB 及以上 Apple Silicon Mac 的默认模型，支持热词。", "md.n3": "Apple GPU 版本，支持热词。",
+      "md.lfun": "中文、英文、日文", "md.nfun": "支持热词。我们测试中短句比 Qwen3-ASR-0.6B 快约 25%，准确率相当且更省内存。单次约处理 20 秒，长听写会在停顿处分段识别。在纯噪音上可能凭空输出文字。",
+      "md.n1": "最小、启动最快。不支持热词。", "md.n2": "在 CPU 上运行，不占用 GPU。8 GB Mac 的默认模型，支持热词。", "md.own": "自研", "md.l52t": "52 种语言", "md.ntt": "自研模型，由 Qwen3-ASR-0.6B 调优而来。在训练时从未见过的公开测试集上错误率 2.8%，Whisper large-v3-turbo 为 4.7%，OpenAI 的 gpt-4o-transcribe 为 4.4%。16 GB 及以上的默认模型，支持热词。", "md.n3": "Apple GPU 版本，支持热词。",
       "md.n4": "更难的口音和嘈杂音频，建议 16 GB 内存。", "md.n5": "一个模型同时识别语音和标注说话人，并提供时间戳。",
       "md.n6": "自带标点和大小写。", "md.n7": "只用 CPU 的快速英语听写（M3 Max 上约为实时的 50 倍）。",
       "md.n8": "48 kHz 录音棚音质与声音克隆，约为实时速度。Apache-2.0。", "md.n8b": "内置音色和声音克隆，支持中、英、日、西、阿语。只需下载一个文件夹，含编码器，无需 PyTorch。bilibili 模型使用许可。", "md.n8c": "小巧快速，约为实时的 4 倍。23 种内置音色（20 种中文、3 种英文）。Apache-2.0。", "md.n9": "语音与文本翻译，建议 16 GB 及以上内存。",
-      "cp.kicker": "对比", "cp.h2": "和同类产品比一比。", "cp.p": "内容取自各产品官网，核对日期 2026 年 9 月 29 日。价格会变，请以链接为准。",
-      "cp.r1": "价格", "cp.tt1": "免费", "cp.w1": "每周 2,000 词以内免费；Pro 每月 15 美元（按年付每月 12 美元）", "cp.s1": "有免费版；Pro 可订阅或买断", "cp.v1": "免费试用；付费授权",
+      "cp.kicker": "对比", "cp.h2": "和同类产品比一比。", "cp.p": "内容取自各产品官网，查看日期 2026 年 12 月 24 日。价格会变，请以链接为准。",
+      "cp.r1": "价格", "cp.tt1": "免费，不限字数（大公司需要授权）", "cp.w1": "每周 2,000 词以内免费；Pro 每月 15 美元（按年付每月 12 美元）", "cp.s1": "免费版可用 Whisper 模型；Pro 每月 8.49 美元，也可买断", "cp.v1": "一台 Mac 25 美元买断；自己编译免费",
       "cp.r2": "开源", "cp.tt2": "是，AGPL-3.0", "cp.no": "否", "cp.no2": "否", "cp.v2": "是，GPL-3.0",
-      "cp.r3": "语音在哪里处理", "cp.tt3": "你的 Mac 上（云端可选，使用你自己的密钥）", "cp.w3": "云端（<a href=\"https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq\" rel=\"noopener\">见其安全 FAQ</a>）", "cp.s3": "本机或云端，可自选", "cp.v3": "你的 Mac 上",
-      "cp.r4": "平台", "cp.tt4": "macOS 15 及以上（Apple Silicon）", "cp.w4": "Mac、Windows、iOS、Android", "cp.s4": "Mac、Windows、iOS、Android", "cp.v4": "macOS 15 及以上",
-      "cp.note": "ThunderTalk 还能转写会议并区分说话人、用四个本地引擎或 macOS 自带的声音朗读文字、克隆你自己的声音，全部在本机完成。我们没有核实其他产品是否提供这些功能，所以没有放进表格。ThunderTalk 需要 Apple Silicon 且 macOS 15 或更新版本的 Mac，使用 Apple 开发者 ID 签名并经过 Apple 公证。",
+      "cp.r3": "语音在哪里处理", "cp.tt3": "你的 Mac 上（云端可选，使用你自己的密钥）", "cp.w3": "云端（<a href=\"https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq\" rel=\"noopener\">见其安全 FAQ</a>）", "cp.s3": "本机或云端，可自选", "cp.v3": "本机或云端，由你选",
+      "cp.r4": "平台", "cp.tt4": "macOS 15 及以上（Apple Silicon）", "cp.w4": "Mac、Windows、Linux、iOS、Android", "cp.s4": "Mac、Windows、Linux、iOS、Android", "cp.v4": "macOS 15 及以上；iPhone 版是单独的应用",
+      "cp.note": "ThunderTalk 只有 Mac 版，需要 Apple Silicon 和 macOS 15 或更新版本。它还能转写会议并区分说话人、朗读文字、克隆你的声音，全部在本机完成。",
       "faq.kicker": "常见问题", "faq.h2": "直接回答。", "faq.p": "这里没讲到的问题？在 GitHub 上提一个 issue，就会有回复。",
       "faq.1q": "ThunderTalk 收费吗？", "faq.1a": "对个人、学校、非营利组织，以及员工少于 250 人且年收入低于 1000 万美元的公司免费：无需账号，无订阅，无使用次数限制。App 代码以 AGPL-3.0 协议开源在 GitHub 上。规模更大的公司在工作中使用 ThunderTalk 自有模型需要授权（song@entropinia.com）。",
       "faq.2q": "能离线使用吗？", "faq.2a": "可以。下载模型及所需组件后，语音识别、翻译、文件转写和文字转语音可离线使用。工作室链接需要联网。可选的 AI 校对与会议纪要取决于所选服务：Ollama 和 LM Studio 使用本机服务；云端服务需要联网并接收文字。可选的云端语音引擎需要联网。",
@@ -1373,10 +1474,10 @@
       "faq.4q": "工作室（Studio）是什么？", "faq.4a": "工作室包含“转写”“朗读”“音效”和“作曲”（仅在支持的 Mac 上显示）。“转写”可处理录音和单个视频链接。“标注说话人”默认开启，任何识别模型都能用。“逐字时间”给每个词对齐时间。“朗读”可选四个本地引擎或 macOS 自带的声音，也支持声音克隆和多人对话。“音效”可给视频配音效，也能用文字生成。“作曲”用 ACE-Step 1.5 生成带人声的歌曲，用 Stable Audio 3 生成纯音乐。",
       "faq.5q": "使用工作室需要安装 ffmpeg 吗？", "faq.5a": "M4A、MP3、WAV、MP4、MOV 等常见格式使用 macOS 自带的工具解码。把字幕烧录进视频副本需要 ffmpeg，WebM/Opus 链接音频等格式也可能需要它。应用未内置 ffmpeg。安装 <a href=\"https://brew.sh/\" rel=\"noopener\">Homebrew</a> 后在终端运行 <code>brew install ffmpeg</code>，再重试。",
       "faq.6q": "克隆出的声音会存到哪里？", "faq.6a": "哪里也不去。那段简短的参考录音和它的文字保存在你 Mac 上的 <code>~/.thundertalk/voices</code>，不会上传。在应用里删除声音，或直接删掉该文件夹即可移除。请只克隆你有权使用的声音。",
-      "faq.7q": "支持中文和中英混说吗？", "faq.7a": "支持。Qwen3-ASR 支持 52 种语言，包括同一句话里中英混说，应用界面也有中文和英文两种语言。",
+      "faq.7q": "支持中文和中英混说吗？", "faq.7a": "支持，一句话里混着说也行：公开的中英混说测试集上错误率 6.4%，原版 Qwen3-ASR 是 7.6%。ThunderTalk ASR 支持 52 种语言，应用界面有中文和英文。",
       "faq.8q": "支持哪些 Mac？", "faq.8a": "需要 Apple Silicon（M1 或更新）的 Mac，以及 macOS 15 或更高版本。下载版只为 Apple Silicon 构建，内置的语音库也需要 macOS 15。发布版不支持 Intel Mac。",
       "faq.9q": "打开时 macOS 会警告吗？", "faq.9a": "不会。ThunderTalk 使用 Apple 开发者 ID 签名并经过 Apple 公证，下载后可以像其他应用一样直接打开。",
-      "faq.10q": "和 Typeless、Wispr Flow、superwhisper 有什么区别？", "faq.10a": "它们是闭源产品，有付费方案；Wispr Flow 在云端处理语音，Superwhisper 可选本地或云端模型。ThunderTalk 免费、开源，语音在你的 Mac 上处理。可选的 AI 校对与纪要使用你选择的服务。出处见<a href=\"#compare\">对比</a>。",
+      "faq.10q": "和 Typeless、Wispr Flow、Superwhisper 有什么区别？", "faq.10a": "它们是闭源软件。Typeless 和 Wispr Flow 在云端识别，免费版限字数；Superwhisper 可以选本机或云端。ThunderTalk 免费、开源，用自研模型在你的 Mac 上识别，不限字数。它们有 Windows 和手机版，ThunderTalk 只有 Mac 版。出处见<a href=\"#compare\">对比</a>。",
       "cta.h": "试一试。语音输入，无需订阅。", "cta.fine": "Apple Silicon，macOS 15 或更高版本。代码以 AGPL-3.0 开源。下载走镜像：国内用魔搭，其他地区用 dl.entropinia.com；<a href=\"https://github.com/realAllenSong/ThunderTalk/releases\" rel=\"noopener\">GitHub Releases</a> 作为备用。也可以运行 <code>brew install --cask realallensong/tap/thundertalk</code>。",
       "cta.btn": "下载 macOS 版", "cta.btn2": "阅读源码",
       "foot.rel": "版本发布", "foot.issues": "反馈问题", "foot.lic": "许可证", "foot.guides": "指南"
@@ -1452,12 +1553,6 @@
       rvs.forEach(function (el) { io.observe(el); });
     } else {
       rvs.forEach(function (el) { el.classList.add("in"); });
-    }
-    var dlBar = $("#dlBar");
-    if (dlBar && !document.documentElement.classList.contains("js")) dlBar.classList.add("in");
-    else if (dlBar) {
-      var bo = new IntersectionObserver(function (en) { if (en[0].isIntersecting) { dlBar.classList.add("in"); bo.disconnect(); } }, { threshold: 0.6 });
-      bo.observe(dlBar);
     }
 
     /* ════════════ level meter (bars scaled by transform, newest on the right) ════════════ */
