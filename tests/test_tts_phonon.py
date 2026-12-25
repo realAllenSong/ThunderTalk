@@ -22,6 +22,8 @@ SR = 24000
     ("Take number 7", "Take number seven"),
     ("Shipped on Dec. 19.", "Shipped on Dec. nineteenth."), ("On March 3, 2027, we met.", "On March third, twenty twenty-seven, we met."),
     ("Add 1/2 cup of milk and 3/4 cup of rice.", "Add one half cup of milk and three quarters cup of rice."),
+    ("He ran it in 3:42:18.", "He ran it in 3 hours, 42 minutes and 18 seconds."), ("Took 0:01:00", "Took 1 minute"),
+    ("Saoirse's nginx, in Gloucester.", "Sersha's engine-ex, in Gloster."), ("Björn and Xu ate gnocchi", "Be-yorn and Shu ate nyohkey"),
     ("It takes 2 1/2 hours.", "It takes 2 and a half hours."),
     ('She said "42."', 'She said "forty-two."'),
     ("He turned 30. She turned 28.", "He turned thirty. She turned twenty-eight."),
@@ -32,7 +34,8 @@ def test_only_what_phonon_misreads_is_written_out(text, want):
 
 
 @pytest.mark.parametrize("text", [
-    "It costs $5.", "Use Python 3.12.", "Take exit 27A.", "We leave at 6:45.", "Turn onto I-95.", "Is it 503?", "Due 1/2/2027 at noon", "We pay $1,249.50, today",
+    "It costs $5.", "Use Python 3.12.", "Take exit 27A.", "We leave at 6:45.", "Turn onto I-95.", "Is it 503?", "Open localhost:8765", "Edit vite.config or my_regex", "Mail Xu@example.com", "Xuan met Zhangs",
+    "At 6:45:30.5", "Due 1/2/2027 at noon", "We pay $1,249.50, today",
     "Call 415-555-0137.", "It takes 10 days.", "Version 2.0.1 fixes 3 bugs.", "It grew 8%.", "", "No numbers here."])
 def test_everything_else_is_left_to_the_runtime(text):
     assert phonon.prepare(text) == text

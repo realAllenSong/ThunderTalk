@@ -76,6 +76,26 @@ _FRACTION = re.compile(r"(?<![\w./$-])(\d+ )?(1/2|1/3|2/3|1/4|3/4|1/8|3/8|5/8|7/
 _PARTS = {"2": "half", "3": "third", "4": "quarter", "8": "eighth"}
 
 
+# Names and terms Phonon gets wrong, spelled the way they sound. Each one was tried in three voices and read back by
+# two recognizers; only spellings that came out clearly better are here (2026-12-25: 100 words tried, 19 kept).
+_SOUNDS = {"Saoirse": "Sersha", "Niamh": "Neeve", "Aoife": "Eefa", "Björn": "Be-yorn", "Bjorn": "Be-yorn", "Zoë": "Zoey",
+           "Joaquin": "Wah-keen", "Joaquín": "Wah-keen", "Wojciech": "Voy-check", "Gloucester": "Gloster",
+           "Zhang": "Jong", "Xiaoming": "Shao-ming", "Xu": "Shu", "Yichen": "Yee-chen", "Xiaomi": "Shao-mee",
+           "Hermès": "Air-mez", "Vite": "Veet", "Qt": "cute", "nginx": "engine-ex", "Nginx": "engine-ex", "NGINX": "engine-ex",
+           "regex": "reg-ex", "stdout": "standard out", "localhost": "local host", "gnocchi": "nyohkey", "Gnocchi": "nyohkey",
+           "acai": "ah-sah-ee", "açaí": "ah-sah-ee"}
+# whole words only, and not inside an address, a path or an identifier (localhost:8765, vite.config, my_regex)
+_SOUND = re.compile(r"(?<![\w@/.\\-])(" + "|".join(sorted(_SOUNDS, key=len, reverse=True)) + r")(?![\w@/\\]|[.:-]\w)")
+_DURATION = re.compile(r"(?<![\d:.])(\d{1,2}):([0-5]\d):([0-5]\d)(?![\d:.]*\d)")
+
+
+def _duration(m: re.Match) -> str:
+    """3:42:18 -> 3 hours, 42 minutes and 18 seconds."""
+    h, mins, secs = (int(g) for g in m.groups())
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((h, "hour"), (mins, "minute"), (secs, "second")) if n]
+    return ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1] if parts else "0 seconds"
+
+
 def _last_number(m: re.Match) -> str:
     if m.group(1) and m.group(2).isdigit() and 1 <= int(m.group(2)) <= 31:
         return m.group(1) + en_numbers.ordinal(int(m.group(2)))              # Dec. 19. -> Dec. nineteenth.
@@ -91,6 +111,8 @@ def _fraction(m: re.Match) -> str:
 def prepare(text: str) -> str:
     """``text`` with the few things Phonon misreads written out."""
     text = en_numbers.spell_words(text)
+    text = _SOUND.sub(lambda m: _SOUNDS[m.group(1)], text)
+    text = _DURATION.sub(_duration, text)
     text = _FRACTION.sub(_fraction, text)
     return _LAST_NUMBER.sub(_last_number, text)
 

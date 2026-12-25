@@ -2,6 +2,15 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.31.0 (2026-12-25)
+
+- **30 new English voices: Phonon 31M.** American and British, women and men, made by Gradium (Apache-2.0). A 74 MB download that runs on the processor alone. In my own blind test against Kokoro I picked Phonon in 10 of 11 pairs. Each voice has a sample on the Speak page. English only, no cloning.
+- **The speech API answers sooner in English.** `thundertalk serve` speaks English with Phonon once it is downloaded, and sends the sound while the sentence is still being made. Through the server on an M3 Max, with other work running, the first sound came after 0.06 s; with Kokoro it was 0.47 s. Text with Chinese in it still goes to Kokoro, and `--tts kokoro` keeps everything there.
+- **Read back by two recognizers, 250 clips per engine:** word error on news sentences 3.6 and 3.9 % (Kokoro 4.7 and 5.0 %), on assistant replies 1.2 and 1.0 % (Kokoro 1.2 and 1.7 %).
+- **Amounts are no longer cut in half.** To start sooner, the speech API splits the first sentence at a comma, and it also split "$1,249.50" into "$1," and "249.50". Times such as 6:45, "Dec. 19" and "Apt. 4B" now stay in one piece too.
+- **Names it got wrong are fixed.** I tried 100 names and technical terms in three voices; about 20 that came out wrong are now said right, among them Saoirse, Hermès, nginx and gnocchi.
+- **English is read more the way people say it,** with Kokoro and LongCat as well: Chapter IV, Henry VIII, version 2.0.1, one-time codes digit by digit, tsp, fps, e.g. The Chinese test sentences reach the model exactly as before.
+
 ## v1.30.1 (2026-12-24)
 
 - **Dictation is fast again with Only my voice on.** Since 1.29.0 the own-voice step could push speech recognition from the graphics chip to the processor whenever the two ran at the same moment: the live text froze for seconds, and now and then the final text came one or two seconds late. The own-voice step no longer shares anything with recognition. With both running nonstop, one recognition of an 11.6 s take went from about 11 s back to 0.23 s; replaying that take at speaking speed, the longest stall while talking went from 5.7 s to 0.23 s. What Only my voice keeps and leaves out is unchanged: same result on 20 of 20 real takes.
