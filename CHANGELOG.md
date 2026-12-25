@@ -2,6 +2,12 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.31.1 (2026-12-26)
+
+- **Dictation tells Claude from cloud, and 刀 from 道, by what the sentence is about.** "升级到100道的 plan" comes out as 100刀, and a cloud named beside GPT or Codex as an assistant becomes Claude. "Run it in the cloud", Google Cloud and 100道题 stay as they are. On 3,904 of my own dictations the rules changed 34, and I read every one; on 45,170 lines of public test text they changed nothing.
+- **Clock times are written as times.** 九点四十 is 9:40 and 下午三点五分 is 下午3点05分. 九点四十 used to come out as the decimal 9.40.
+- **No more doubled punctuation.** When a filler word such as 呃 was taken out, the comma before it could stay behind and leave "，。".
+
 ## v1.31.0 (2026-12-25)
 
 - **Dictation knows when 一 is a word and when it is a number.** 一个, 一次, 大一, 十分 and 四川 stay words; 设成 1, 3楼 and 零下5度 become digits. 二零二七年 comes out as 2027年, and 一百万 as 100万 where it used to be 1000000. I compared old and new on 9,034 public transcript lines and looked at every kind of change.
