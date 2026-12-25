@@ -61,7 +61,7 @@ _ZH_NUMERIC_PREDICATE_NEXT = frozenset("是")
 # says it is a value: a date, a clock time, an amount, a label (Q一), or a word that introduces a number.
 # (User report, 2026-12-25: "一" became "1" in places where only the context can tell.)
 _ONE_AFTER_VALUE_WORD = re.compile(
-    r"(?:等于|设为|设成|设置为|改为|改成|变成|写成|写|选|选项|版本|编号|序号|数字|参数|数值|级别|为|是|到|至|加|减|乘以|除以|比)\s?$")
+    r"(?:等于|设为|设成|设置为|改为|改成|变成|写成|写|选|选项|版本|编号|序号|数字|参数|数值|级别|为|是|到|至|加|减|乘以|除以)\s?$")
 _ONE_OCLOCK_BEFORE = re.compile(r"(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|半夜|今晚|明晚|昨晚)\s?$")
 _ONE_OCLOCK_AFTER = re.compile(r"点(?:钟|整|半(?!点)|[零〇一二三四五]?十?[零〇一二三四五六七八九十]分)")
 _ONE_MONTH_AFTER = re.compile(r"月(?:份|初|底|中旬|上旬|下旬|\d|[一二三四五六七八九十]{1,3}[号日]|(?![\u4e00-\u9fff]))")
@@ -73,6 +73,8 @@ _AFTER_A_VALUE = frozenset("的吧吗呢呀啊或和还")
 def _one_is_a_number(text: str, start: int, end: int) -> bool:
     before, after = text[max(0, start - 8):start], text[end:end + 8]
     prev, nxt = before[-1:], after[:1]
+    if nxt and nxt in _ZH_NO_CONVERT_SUFFIXES:                 # 7B 一路, 一直, 一些
+        return False
     if _ONE_LABEL_BEFORE.search(before):                       # Q一, V 一版本
         return True
     if nxt == "月":
@@ -160,6 +162,11 @@ _ZH_NUM_RE = re.compile(
 )
 
 _ZH_TITLE_RE = re.compile(r"《[^》]*》")
+# Set phrases with number characters in them: never digits, wherever they stand.
+_ZH_PHRASES_RE = re.compile(
+    r"十有八九|十全十美|十字(?!节)|十足|十万火急|十恶不赦|十年如一日|十里八乡|十拿九稳|五光十色|一五一十|一目十行|以一当十|神气十足|"
+    r"十分(?=[\u4e00-\u9fff])(?![钟之制满到左的])|三三两两|二次元|五月天|三令五申|三番五次|隔三差五|丢三落四|颠三倒四|朝三暮四|"
+    r"五十步笑百步|不管三七二十一|合二为一|三合一|二合一|九九归一|三百六十行|八九不离十|九九八十一难|一百八十度大转弯|百分百|千千万万|成千上万|千言万语|千方百计")
 
 # "百分之X" → "X%". Handled BEFORE the general number sub so the
 # whole spoken phrase is treated as one unit ("百分之百" must collapse
@@ -177,7 +184,7 @@ _ZH_PERCENT_RE = re.compile(
 
 def _build_title_ranges(text: str) -> list[tuple[int, int]]:
     """Find all 《…》 spans so we can skip number conversion inside titles."""
-    return [(m.start(), m.end()) for m in _ZH_TITLE_RE.finditer(text)]
+    return sorted((m.start(), m.end()) for rx in (_ZH_TITLE_RE, _ZH_PHRASES_RE) for m in rx.finditer(text))
 
 
 def _in_title(pos: int, ranges: list[tuple[int, int]]) -> bool:
@@ -263,6 +270,12 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
         after = original_text[match.end():]
         if (after.startswith("是") and not after.startswith("是不是")
                 and not _LATIN_WORD_BEFORE.search(original_text[:match.start()][-3:])):
+            return False
+        if _ONE_LABEL_BEFORE.search(original_text[:match.start()][-3:]):    # Q三
+            return True
+        # 四川, 三角形, 二维码, 五金: a word, unless a unit follows or a value is being named.
+        if _is_cjk(after[:1]) and after[:1] not in _ZH_MEASURE_WORDS and after[:1] not in "是点" and not (
+                after[:1] in _AFTER_A_VALUE and _ONE_AFTER_VALUE_WORD.search(original_text[:match.start()][-8:])):
             return False
         if not _is_cjk(after[:1]) and _ONE_AFTER_VALUE_WORD.search(original_text[:match.start()][-8:]):    # 选一或选二
             return True
@@ -598,6 +611,10 @@ def _en_digits_or_pairs(span: str) -> str | None:
 
 def _convert_en_number(match: re.Match) -> str:
     span = match.group()
+    lead = re.match(r"((?:and[\s-]+)+)(.*)$", span, re.IGNORECASE | re.DOTALL)
+    if lead:                                    # "wrong, and one is right": the "and" joins clauses, not digits
+        rest = _EN_NUM_RE.fullmatch(lead.group(2))
+        return lead.group(1) + (_convert_en_number(rest) if rest else lead.group(2))
     head = re.match(r"(a[\s-]+)(?!(?:hundred|thousand|million|billion|trillion)\b)", span, re.IGNORECASE)
     if head and _EN_NUM_RE.fullmatch(span[head.end():]):
         # "a fifty fifty chance": the article stays, the number after it is read on its own
@@ -629,6 +646,29 @@ _EN_DECIMAL_RE = re.compile(
     rf"(?:\s+(?P<scale>thousand|million|billion|trillion)\b)?\b",
     re.IGNORECASE,
 )
+
+
+# "one point thirty one point zero" is a version number
+_EN_PART = rf"(?:\d+|{_EN_NUM_WORD}(?:[\s-]+{_EN_NUM_WORD})?|oh)"
+_EN_VERSION_RE = re.compile(rf"\b({_EN_PART})\s+point\s+({_EN_PART})\s+point\s+({_EN_PART})\b", re.IGNORECASE)
+
+
+def _convert_en_version(match: re.Match) -> str:
+    parts = []
+    for part in match.groups():
+        words = re.split(r"[\s-]+", part.lower())
+        if part.isdigit():
+            parts.append(part)
+        elif len(words) == 1 and words[0] in _EN_DIGIT_WORDS:
+            parts.append(_EN_DIGIT_WORDS[words[0]])
+        elif all(w in _EN_DIGIT_WORDS for w in words):
+            parts.append("".join(_EN_DIGIT_WORDS[w] for w in words))
+        else:
+            value = _parse_en_number(part)
+            if value is None:
+                return match.group()
+            parts.append(str(value))
+    return ".".join(parts)
 
 
 def _convert_en_decimal(match: re.Match) -> str:
@@ -715,6 +755,7 @@ def normalize_numbers(text: str) -> str:
         return m.group()
 
     result = _ZH_NUM_RE.sub(_zh_replacer, result)
+    result = _EN_VERSION_RE.sub(_convert_en_version, result)
     result = _EN_DECIMAL_RE.sub(_convert_en_decimal, result)
     result = _EN_NUM_RE.sub(_convert_en_number, result)
     result = _merge_spaced_letters(result)

@@ -1001,6 +1001,7 @@ class AsrEngine:
         import mlx.core as mx
         from thundertalk.core import diarize
         from thundertalk.core.itn import normalize_numbers
+        from thundertalk.core.spoken_symbols import write_symbols
 
         duration_secs = len(samples) / sample_rate
         print(f"[ASR-MOSS] Starting transcribe ({len(samples)} samples, {duration_secs:.1f}s)...")
@@ -1044,7 +1045,7 @@ class AsrEngine:
 
         if self._itn_enabled and text:
             raw = text
-            text = normalize_numbers(text)
+            text = write_symbols(normalize_numbers(text))
             if text != raw:
                 print(f"[ASR-ITN] '{raw}' → '{text}'")
 
@@ -1065,6 +1066,7 @@ class AsrEngine:
         prompt for them."""
         import mlx.core as mx
         from thundertalk.core.itn import normalize_numbers
+        from thundertalk.core.spoken_symbols import write_symbols
 
         mx.set_cache_limit(COHERE_CACHE_BYTES)
         duration_secs = len(samples) / sample_rate
@@ -1099,7 +1101,7 @@ class AsrEngine:
             text = cleaned
         if self._itn_enabled and text:
             raw = text
-            text = normalize_numbers(text)
+            text = write_symbols(normalize_numbers(text))
             if text != raw:
                 print(f"[ASR-ITN] '{raw}' → '{text}'")
         return AsrResult(text=text, duration_secs=duration_secs, inference_ms=inference_ms,
@@ -1161,6 +1163,7 @@ class AsrEngine:
         import mlx.core as mx
         import mlx_qwen3_asr
         from thundertalk.core.itn import normalize_numbers
+        from thundertalk.core.spoken_symbols import write_symbols
         # Keep the measured dictation throughput within a job; the shared
         # context restores the 512 MiB on-demand budget and clears on exit.
         mx.set_cache_limit(2048 << 20)
@@ -1225,7 +1228,7 @@ class AsrEngine:
 
         if self._itn_enabled and text:
             raw = text
-            text = normalize_numbers(text)
+            text = write_symbols(normalize_numbers(text))
             if text != raw:
                 print(f"[ASR-ITN] '{raw}' → '{text}'")
 
@@ -1282,8 +1285,9 @@ class AsrEngine:
 
         if self._itn_enabled and text:
             from thundertalk.core.itn import normalize_numbers
+            from thundertalk.core.spoken_symbols import write_symbols
             raw = text
-            text = normalize_numbers(text)
+            text = write_symbols(normalize_numbers(text))
             if text != raw:
                 print(f"[ASR-ITN] '{raw}' → '{text}'")
 
