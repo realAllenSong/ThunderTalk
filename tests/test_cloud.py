@@ -1125,3 +1125,11 @@ def test_known_mishearings_are_fixed_and_nothing_else():
     for keep in ("Google Cloud Code 插件", "我们的cloud costs太高", "Quinn is a name", "decode extra",
                  "the super based model", "gbt is", "UGBT5", "明天 reboot", "a robot", "rebottle it"):
         assert normalize(keep) == keep, keep
+
+
+def test_whisper_on_auto_is_not_told_that_the_speech_is_chinese():
+    from thundertalk.core import cloud
+    auto = cloud._whisper_prompt([], True, chinese=False)
+    assert "普通话" not in auto and "let's start" in auto and "我们" in auto
+    assert cloud._whisper_prompt([], True, chinese=True) == cloud._ZH_STYLE
+    assert cloud._whisper_prompt([], False, chinese=False) == ""

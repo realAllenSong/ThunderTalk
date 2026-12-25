@@ -32,6 +32,16 @@ _URL_PATH = re.compile(rf"(?<![\w@])((?:[A-Za-z0-9-]+\.)+(?:com|org|net|io|ai|de
 _AND_OR = re.compile(r"\band\s*(?:slash|斜杠|/)\s*or\b", re.IGNORECASE)
 
 
+_COMMAND_CUE = re.compile(r"(?:\b(?:run|type|use|enter|try|call|do|send|then|with|via|execute|invoke|press|say)|[\u4e00-\u9fff，。：、,.:;!?])\s*$", re.IGNORECASE)
+_ALSO_A_VERBS_OBJECT = frozenset(("memory", "cost", "context", "plan", "review", "usage", "export", "fast"))   # "slash memory usage in half"
+_NOT_A_FILE = frozenset("a an the said says is was are and or but that this it not no me my we you he she they to of in on".split())
+
+
+def _dot(m: re.Match) -> str:
+    left = m.group(1)
+    return m.group() if left.lower() in _NOT_A_FILE or left.isdigit() else f"{left}.{m.group(2).lower()}"
+
+
 def _slash(m: re.Match) -> str:
     text, said = m.string, m.group()[:1]
     before, after = text[:m.start()], text[m.end():]
@@ -44,6 +54,10 @@ def _slash(m: re.Match) -> str:
         return m.group()
     alone = not before.strip() and not after.strip(" .。!！")
     chinese = (not after.strip() or not re.match(r"\s*[A-Za-z]", after)) and bool(_CJK.search(before[-4:] or after[:4]))
+    if known and not (alone or chinese) and re.match(r"\s*[A-Za-z]", after) and not _COMMAND_CUE.search(before):
+        # English prose going on after it: a command only at the very start, and not when "slash" can be the verb.
+        if before.strip() or name in _ALSO_A_VERBS_OBJECT:
+            return m.group()
     if not (known or alone or chinese):
         return m.group()
     glue = " " if before and re.search(r"[A-Za-z0-9\u4e00-\u9fff]$", before) else ""
@@ -67,7 +81,7 @@ def write_symbols(text: str) -> str:
     if not text or not re.search(r"[A-Za-z]", text):
         return text
     out = _AND_OR.sub("and/or", text)
-    out = _DOT.sub(lambda m: f"{m.group(1)}.{m.group(2).lower()}", out)
+    out = _DOT.sub(_dot, out)
     out = _AT.sub(_at, out)
     while (step := _URL_PATH.sub(r"\1/\2", out)) != out:
         out = step

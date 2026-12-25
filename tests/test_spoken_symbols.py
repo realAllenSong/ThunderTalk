@@ -22,7 +22,7 @@ def test_written_as_typed(said, typed):
 @pytest.mark.parametrize("text", [
     "They plan to slash prices by half.", "我正常说 slash 这个单词的时候，它还是要写出来。", "中间用斜杠隔开就行。", "Add a slash after the folder name.",
     "He wants to slash costs and review the plan.", "看 https://github.com/a/b 这个", "路径是 a/b/c", "either/or", "两点 com", "他点了一个外卖。", "look at github.com",
-    "Let's meet at noon dot dot dot", "an underscore character", "3/4 的人", "Use the word slash model carefully", "和/或", "1 / 2", "", "你好。", "We slash and burn.",
+    "Let's meet at noon dot dot dot", "an underscore character", "3/4 的人", "Use the word slash model carefully", "和/或", "1 / 2", "", "你好。", "We slash and burn.", "Please slash memory usage in half.", "Slash memory usage in half.", "They slash and review budgets.", "he said dot net is fine", "3点 md 文件", "Slash costs now.",
 ])
 def test_ordinary_words_stay(text):
     assert write_symbols(text) == text

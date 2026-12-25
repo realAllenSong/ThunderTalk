@@ -1145,13 +1145,12 @@ class ModelsPage(QWidget):
         if info is None or self._delete_block(model_id):
             self._sync_delete_buttons()
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        # No wait cursor here or below: Qt draws that one from a bitmap on macOS, and Qt 6.11 crashed
+        # the app in it on macOS 15.8.3 (issue #24). Both steps take a fraction of a second.
         try:
             size = model_disk_bytes(model_id)
         except Exception:
             size = info.size_mb * 1_000_000
-        finally:
-            QApplication.restoreOverrideCursor()
         ok = StyledDialog.confirm(
             self.window(),
             title=t("models.delete_title").format(name=info.name),
@@ -1163,7 +1162,6 @@ class ModelsPage(QWidget):
         if not ok or self._delete_block(model_id):      # something may have started using it meanwhile
             self._sync_delete_buttons()
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             freed = delete_model(model_id, in_use=self._in_use_ids())
         except Exception as exc:
@@ -1171,8 +1169,6 @@ class ModelsPage(QWidget):
             msg = t("models.delete.busy") if isinstance(exc, ModelInUse) else str(exc)[:240]
             self._banner.show_message(t("models.delete_failed").format(name=info.name, err=msg))
             freed = None
-        finally:
-            QApplication.restoreOverrideCursor()
         self._refresh_all_rows()
         if freed is not None:
             print(f"[Models] Deleted {model_id}, freed {_fmt_bytes(freed)}")

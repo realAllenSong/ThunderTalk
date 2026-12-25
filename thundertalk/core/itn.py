@@ -67,6 +67,8 @@ _ONE_OCLOCK_AFTER = re.compile(r"点(?:钟|整|半(?!点)|[零〇一二三四五
 _ONE_MONTH_AFTER = re.compile(r"月(?:份|初|底|中旬|上旬|下旬|\d|[一二三四五六七八九十]{1,3}[号日]|(?![\u4e00-\u9fff]))")
 _ONE_LABEL_BEFORE = re.compile(r"(?<![A-Za-z])[A-Za-z]\s?$")
 _LATIN_WORD_BEFORE = re.compile(r"[A-Za-z]\s?$")
+_FLOOR_OR_DEGREES = re.compile(r"楼(?!梯|盘|市|房|宇|主)|度(?!过|假|量|日)|公里|千米|厘米|毫米|公斤|千克|毫升")
+_TEMPERATURE_BEFORE = re.compile(r"(?:零下|零上|温度|气温|体温|室温)[^，。！？,.!?]{0,4}$")
 _AFTER_A_VALUE = frozenset("的吧吗呢呀啊或和还")
 
 
@@ -164,7 +166,8 @@ _ZH_TITLE_RE = re.compile(r"《[^》]*》")
 _ZH_PHRASES_RE = re.compile(
     r"十有八九|十全十美|十字(?!节)|十足|十万火急|十恶不赦|十年如一日|十里八乡|十拿九稳|五光十色|一五一十|一目十行|以一当十|神气十足|"
     r"十分(?=[\u4e00-\u9fff])(?![钟之制满到左的])|三三两两|二次元|五月天|三令五申|三番五次|隔三差五|丢三落四|颠三倒四|朝三暮四|"
-    r"五十步笑百步|不管三七二十一|合二为一|三合一|二合一|九九归一|三百六十行|八九不离十|九九八十一难|一百八十度大转弯|百分百|千千万万|成千上万|千言万语|千方百计")
+    r"五十步笑百步|不管三七二十一|合二为一|三合一|二合一|九九归一|七零八落|[零五六七八九]零后|十万八千里|三十而立|四十不惑|五十知天命|六十花甲|一二三四五(?=[，,]?\s?上山)|"
+    r"(?<!月)初(?:十[一二三四五]?|[一二三四五六七八九])(?:十五)?(?!步|级)|三百六十行|八九不离十|九九八十一难|一百八十度大转弯|百分百|千千万万|成千上万|千言万语|千方百计")
 
 # "百分之X" → "X%". Handled BEFORE the general number sub so the
 # whole spoken phrase is treated as one unit ("百分之百" must collapse
@@ -274,6 +277,8 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
             return False
         if _ONE_LABEL_BEFORE.search(original_text[:match.start()][-3:]):    # Q三
             return True
+        if _FLOOR_OR_DEGREES.match(after) and (after[0] != "度" or _TEMPERATURE_BEFORE.search(original_text[:match.start()])):
+            return True                                                      # 3楼, 零下5度
         # 四川, 三角形, 二维码, 五金: a word, unless a unit follows or a value is being named.
         if _is_cjk(after[:1]) and after[:1] not in _ZH_MEASURE_WORDS and after[:1] not in "是点" and not (
                 after[:1] in _AFTER_A_VALUE and _ONE_AFTER_VALUE_WORD.search(original_text[:match.start()][-8:])):
@@ -419,6 +424,26 @@ def _convert_percent(match: re.Match) -> str:
     return f"{out}%"
 
 
+def _in_wan(value: int, spoken: str) -> str:
+    """一百万 → 100万, 一亿两千万 → 1亿2000万: said in 万 or 亿, written in 万 or 亿 (not a row of zeros)."""
+    if spoken[-1:] not in ("万", "亿") or value < 10000 or value % 10000:
+        return str(value)
+    yi, wan = divmod(value // 10000, 10000)
+    if yi >= 10000 and yi % 10000 == 0 and not wan:
+        return f"{yi // 10000}万亿"
+    return (f"{yi}亿" if yi else "") + (f"{wan}万" if wan else "")
+
+
+# Read digit by digit: a year (二零二七年), a room, extension or code with a zero in it (一零二室, 零零七).
+_ZH_READ_OUT_RE = re.compile(r"(?<![零〇一二三四五六七八九十百千万亿点两幺])(?:[一二][零〇一二三四五六七八九]{3}(?=年)|"
+                             r"(?=[一二三四五六七八九幺]*[零〇])[零〇一二三四五六七八九幺]{3,})(?![十百千万亿点零〇一二三四五六七八九两幺后])")
+_ZH_HEIGHT_RE = re.compile(r"(?<![零〇一二三四五六七八九十百千万亿两])([一二两])米([一二三四五六七八九]{1,2})(?![十百千万个])")
+
+
+def _digits_only(s: str) -> str:
+    return "".join("1" if c == "幺" else str(_ZH_DIGITS[c]) for c in s)
+
+
 def _convert_zh_number(match: re.Match, original_text: str) -> str:
     text = match.group()
     if not text:
@@ -444,7 +469,7 @@ def _convert_zh_number(match: re.Match, original_text: str) -> str:
         val = _parse_zh_integer(core)
         if val is None:
             return match.group()
-        result = str(val)
+        result = _in_wan(val, core)
 
     if negative:
         result = "-" + result
@@ -755,6 +780,9 @@ def normalize_numbers(text: str) -> str:
             return _convert_zh_number(m, result)
         return m.group()
 
+    result = _ZH_READ_OUT_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _digits_only(m.group()), result)
+    result = _ZH_HEIGHT_RE.sub(lambda m: f"{_digits_only(m.group(1))}米{_digits_only(m.group(2))}", result)
+    title_ranges = _build_title_ranges(result)
     result = _ZH_NUM_RE.sub(_zh_replacer, result)
     result = _EN_VERSION_RE.sub(_convert_en_version, result)
     result = _EN_DECIMAL_RE.sub(_convert_en_decimal, result)

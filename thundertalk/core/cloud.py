@@ -515,9 +515,15 @@ def to_simplified(text: str) -> str:
 _ZH_STYLE = "以下是普通话和英文混合的句子，使用简体中文和标点符号。"
 
 
-def _whisper_prompt(words: list[str], simplified: bool, limit: int = 400) -> str:
+# Language on auto: a Chinese-only prompt makes Whisper TRANSLATE English speech into Chinese
+# (3 of 6 English clips, 2026-12-25). One sentence of each keeps both, with simplified characters.
+# Only Whisper: gpt-4o-transcribe keeps the language by itself and does worse with this one.
+_MIXED_STYLE = "Okay, let's start. 好的，我们开始吧。"
+
+
+def _whisper_prompt(words: list[str], simplified: bool, limit: int = 400, chinese: bool = True) -> str:
     """A Whisper-style prompt (it reads it as preceding text, up to 224 tokens)."""
-    head = _ZH_STYLE if simplified else ""
+    head = (_ZH_STYLE if chinese else _MIXED_STYLE) if simplified else ""
     out = head
     for w in words:
         piece = ("" if out == head else ", ") + w
@@ -571,7 +577,7 @@ def _transcribe(model_id: str, samples: np.ndarray, sr: int, *, language: str,
         else:
             if lang:
                 fields.append(("language", lang))
-            prompt = _whisper_prompt(words, simplified)
+            prompt = _whisper_prompt(words, simplified, chinese=lang == "zh" or "whisper" not in model)
             if previous:
                 # Whisper reads the prompt as the text before this audio.
                 prompt = (prompt + " " + previous).strip()[-450:] if prompt else previous

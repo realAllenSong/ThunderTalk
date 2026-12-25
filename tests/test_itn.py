@@ -93,8 +93,8 @@ def test_percent_conversion(spoken: str, expected: str) -> None:
         ("三百五十二", "352"),
         ("一千", "1000"),
         ("两千零三", "2003"),
-        ("一万", "10000"),
-        ("一亿", "100000000"),
+        ("一万", "1万"),
+        ("一亿", "1亿"),
     ],
 )
 def test_digit_plus_unit_still_converts(spoken: str, expected: str) -> None:
@@ -149,7 +149,7 @@ def test_unit_plus_bare_digit_idiom_not_converted(
         ("十二", "12"),
         ("十六还是六十四", "16还是64"),
         # And longer compounds still work
-        ("一万", "10000"),
+        ("一万", "1万"),
         ("一万一", "11000"),  # spoken shorthand: 一万一千
         ("一万零一", "10001"),
     ],
@@ -310,7 +310,7 @@ def test_english_decimals_and_large_scales(spoken, written):
         # full forms unchanged
         ("三十五", "35"),
         ("一百一十五", "115"),
-        ("三千五百万", "35000000"),
+        ("三千五百万", "3500万"),
         ("一千二百三十四", "1234"),
     ],
 )
@@ -385,4 +385,15 @@ def test_one_as_a_value_becomes_a_digit(spoken, written):
     ("a hundred and fifty", "150"), ("cats and twenty five dogs", "cats and 25 dogs"),
 ])
 def test_units_dates_and_versions_still_become_digits(spoken, written):
+    assert normalize_numbers(spoken) == written
+
+
+@pytest.mark.parametrize("spoken,written", [
+    ("一百万用户，一亿收入。", "100万用户，1亿收入。"), ("一亿两千万", "1亿2000万"), ("七十亿参数", "70亿参数"), ("一百二十万", "120万"), ("七万亿美元", "7万亿美元"),
+    ("一万五千", "15000"), ("两万五", "25000"), ("一点五亿", "1.5亿"), ("二零二七年一月一号", "2027年1月1号"), ("一九九八年", "1998年"),
+    ("我住在十一楼一零二室。", "我住在11楼102室。"), ("零零七", "007"), ("零零后", "零零后"), ("他一米八，体重一百四十斤。", "他1米8，体重140斤。"),
+    ("一米七五", "1米75"), ("从三楼搬到十二楼", "从3楼搬到12楼"), ("温度是零下五度。", "温度是零下5度。"), ("三度登上春晚", "三度登上春晚"),
+    ("初一十五要吃素。", "初一十五要吃素。"), ("三十而立，四十不惑。", "三十而立，四十不惑。"), ("十万八千里", "十万八千里"), ("几十万人", "几十万人"),
+])
+def test_amounts_years_rooms_and_heights(spoken, written):
     assert normalize_numbers(spoken) == written
