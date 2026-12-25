@@ -4,7 +4,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.31.0 (2026-12-25)
 
-- **Dictation knows when 一 is a word and when it is a number.** 一个, 一次, 大一, 十分 and 四川 stay words; 设成 1, 3楼 and 零下5度 become digits. 二零二七年 comes out as 2027年, and 一百万 as 100万 where it used to be 1000000. I compared old and new on 9,034 public transcript lines and read through the differences.
+- **Dictation knows when 一 is a word and when it is a number.** 一个, 一次, 大一, 十分 and 四川 stay words; 设成 1, 3楼 and 零下5度 become digits. 二零二七年 comes out as 2027年, and 一百万 as 100万 where it used to be 1000000. I compared old and new on 9,034 public transcript lines and looked at every kind of change.
 - **Say a command and get the command.** "slash compact" is typed as /compact, "readme dot md" as readme.md, "allen at example dot com" as an address, "dash dash watch" as --watch. "They plan to slash prices" and 我说 slash 这个单词 keep the word.
 - **On 56 tricky dictation sentences** (synthetic voices, the whole sentence right): ThunderTalk 36, gpt-4o-transcribe 27, whisper-1 26. I tuned the new rules on these sentences, so read our number as a best case.
 - **Fixed: Whisper through your own OpenAI key translated English into Chinese** when the language was on Auto and the app was in Chinese.
