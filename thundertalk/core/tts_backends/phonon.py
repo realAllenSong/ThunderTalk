@@ -77,7 +77,7 @@ _PARTS = {"2": "half", "3": "third", "4": "quarter", "8": "eighth"}
 
 
 # Names and terms Phonon gets wrong, spelled the way they sound. Each one was tried in three voices and read back by
-# two recognizers; only spellings that came out clearly better are here (2026-12-25: 100 words tried, 19 kept).
+# two recognizers; only spellings that came out clearly better are here (2026-12-25: 100 words tried, 22 kept).
 _SOUNDS = {"Saoirse": "Sersha", "Niamh": "Neeve", "Aoife": "Eefa", "Björn": "Be-yorn", "Bjorn": "Be-yorn", "Zoë": "Zoey",
            "Joaquin": "Wah-keen", "Joaquín": "Wah-keen", "Wojciech": "Voy-check", "Gloucester": "Gloster",
            "Zhang": "Jong", "Xiaoming": "Shao-ming", "Xu": "Shu", "Yichen": "Yee-chen", "Xiaomi": "Shao-mee",

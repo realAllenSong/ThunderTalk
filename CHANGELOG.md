@@ -8,7 +8,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 - **The speech API answers sooner in English.** `thundertalk serve` speaks English with Phonon once it is downloaded, and sends the sound while the sentence is still being made. Through the server on an M3 Max, with other work running, the first sound came after 0.06 s; with Kokoro it was 0.47 s. Text with Chinese in it still goes to Kokoro, and `--tts kokoro` keeps everything there.
 - **Read back by two recognizers, 250 clips per engine:** word error on news sentences 3.6 and 3.9 % (Kokoro 4.7 and 5.0 %), on assistant replies 1.2 and 1.0 % (Kokoro 1.2 and 1.7 %).
 - **Amounts are no longer cut in half.** To start sooner, the speech API splits the first sentence at a comma, and it also split "$1,249.50" into "$1," and "249.50". Times such as 6:45, "Dec. 19" and "Apt. 4B" now stay in one piece too.
-- **Names it got wrong are fixed.** I tried 100 names and technical terms in three voices; about 20 that came out wrong are now said right, among them Saoirse, Hermès, nginx and gnocchi.
+- **Names come out better.** I tried 100 names and technical terms in three voices and respelled the 22 where it clearly helped, among them Saoirse, Hermès, nginx and gnocchi. A few are still off, such as GNOME, Qwen and pho.
 - **English is read more the way people say it,** with Kokoro and LongCat as well: Chapter IV, Henry VIII, version 2.0.1, one-time codes digit by digit, tsp, fps, e.g. The Chinese test sentences reach the model exactly as before.
 
 ## v1.30.1 (2026-12-24)
