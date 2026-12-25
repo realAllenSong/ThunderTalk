@@ -109,12 +109,12 @@ _THE_CLOUD_BEFORE = re.compile(
     r"public|hybrid|multi|sovereign|codex|cursor|sound|word|tt)|本地|云端?|公有|私有|阿里|腾讯|华为|谷歌|各种|这种|放到?|传到?|上传|部署[在到]?)[\s-]*(?:和|跟|或者?|or|and|vs\.?)?\s*$", re.IGNORECASE)
 _THE_CLOUD_AFTER = re.compile(
     r"\s*(?:(?:platform|computing|storage|run|servers?|services?|providers?|native|functions?|asr|tts|engines?|models?|voices?|sync|backup|"
-    r"drive|gpus?|api|based|hosting|company|companies|infra|infrastructure|agents?|environment|session)\b|[上端里]|计算|服务|存储|环境|模型|引擎|平台|厂商|公司|同步|备份|"
+    r"drive|gpus?|api|based|hosting|company|companies|infra|infrastructure|agents?|environment|session)\b|[上端里]|版本|计算|服务|存储|环境|模型|引擎|平台|厂商|公司|同步|备份|"
     r"(?:和|跟|or|and|vs\.?)\s*(?:本地|local))", re.IGNORECASE)
 # 100道 / 100到 is 100刀 (dollars) in a take about plans and credits: 100道的 pro plan. 100道题 stays.
 _PLAN = r"(?:plan|credits?|subscription|订阅|套餐|会员|额度|月费|年费)"
 _DOLLARS_OF_PLAN = re.compile(rf"(?<=\d)\s*[道到](?=的\s*(?:这个|那个|那种)?\s*[A-Za-z ]{{0,12}}{_PLAN})", re.IGNORECASE)
-_DOLLARS_ALONE = re.compile(r"(?<=\d)\s*道(?=的?\s*(?:[，。！？,.!?]|$|吧|了|左右|美|每个?月|一个?月|/月))")
+_DOLLARS_ALONE = re.compile(r"(?<!每天)(?<!每天\d)(?<!每天\d\d)(?<=\d)\s*道(?=的?\s*(?:[，。！？,.!?]|$|吧|了|左右|美|每个?月|一个?月|/月))")
 _ABOUT_PLANS = re.compile(_PLAN, re.IGNORECASE)
 _THINGS_IN_DAO = re.compile(r"\d\s*道\s*的?[^，。！？,.!?]{0,6}?(?:题|菜|工序|手续|防线|关卡|门|坎|光|疤|伤|裂|程序|考)|题目|[做刷考试习例答]题|考试|[做点上炒烧]菜")
 

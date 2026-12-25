@@ -20,7 +20,7 @@ def test_the_take_says_which_word_it_is(heard, meant):
 
 
 @pytest.mark.parametrize("text", [
-    "我要做100道题，这个 plan 不错", "刷题刷了200道，会员没续", "点菜点了20道，套餐另算", "这100道工序的 plan", "会员买了200道菜", "我从3点到的，plan 不变", "他是8号到的，会员没续",
+    "我要做100道题，这个 plan 不错", "这100道我都会做，plan 是每天10道。", "Codex 有一个 cloud 版本。", "刷题刷了200道，会员没续", "点菜点了20道，套餐另算", "这100道工序的 plan", "会员买了200道菜", "我从3点到的，plan 不变", "他是8号到的，会员没续",
     "我住到100到的时候 plan 变了", "一共100道的", "I run Codex in the cloud", "把 Codex 部署在 cloud 上", "Google Cloud 和 GPT",
     "Codex Cloud 很好用", "cloud 和本地都能跑 GPT", "本地和 cloud 的 GPT 哪个快", "use a cloud GPU for GPT training",
     "cloud storage for Gemini", "My cloud costs went up since GPT-5", "用 Claude 在 cloud 环境里跑", "cloud 这个词是云的意思",
