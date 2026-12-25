@@ -158,7 +158,7 @@ def _cjk_density_around(text: str, start: int, end: int) -> int:
 _ZH_NUM_RE = re.compile(
     r"[负負]?"
     r"[零〇一二两三四五六七八九十拾百佰千仟万亿]+"
-    r"(?:点[零〇一二两三四五六七八九]+)?"
+    r"(?:点[零〇一二两三四五六七八九]+(?![零〇一二两三四五六七八九十拾]))?"      # 一点二十多岁 is no decimal
 )
 
 _ZH_TITLE_RE = re.compile(r"《[^》]*》")
@@ -438,6 +438,37 @@ def _in_wan(value: int, spoken: str) -> str:
 _ZH_READ_OUT_RE = re.compile(r"(?<![零〇一二三四五六七八九十百千万亿点两幺])(?:[一二][零〇一二三四五六七八九]{3}(?=年)|"
                              r"(?=[一二三四五六七八九幺]*[零〇])[零〇一二三四五六七八九幺]{3,})(?![十百千万亿点零〇一二三四五六七八九两幺后])")
 _ZH_HEIGHT_RE = re.compile(r"(?<![零〇一二三四五六七八九十百千万亿两])([一二两])米([一二三四五六七八九]{1,2})(?![十百千万个])")
+
+
+# Clock times. A decimal is read digit by digit (三点一四), so 十 after 点 means minutes: 九点四十 is 9:40. Read as a
+# decimal it came out as "9.410" (a take of 2026-12-25). 七点零五 can be either, so it needs 分 or a time of day.
+_DAY = r"(?:早上|上午|中午|下午|晚上|凌晨|傍晚|半夜|清晨|今早|明早|今晚|明晚|昨晚)"
+_ZH_CLOCK_RE = re.compile(
+    rf"(?P<day>{_DAY}(?:的|大概|大约|差不多|是|在)?)?"
+    r"(?<![零〇一二两三四五六七八九十百千万亿点第这那有几])"
+    r"(?P<h>二十[一二三四]?|十[一二三四五六七八九]?|[零一二两三四五六七八九])点"
+    r"(?:(?P<quarter>[一三]刻)|(?P<m>[二三四五]?十[一二三四五六七八九]?|[零〇][一二三四五六七八九]|[五](?=分))(?P<fen>分(?!之))?)"
+    r"(?![零〇一二两三四五六七八九十百千万亿点])")
+# 晚一点十五号再说, 大一点二十块: 一点 is "a bit" there, not one o'clock.
+_A_BIT_BEFORE = "早晚快慢多少大小高低差好便宜贵长短近远轻重"
+
+
+def _convert_clock(m: re.Match) -> str:
+    text, day, minutes = m.string, m.group("day") or "", m.group("m")
+    nxt = text[m.end():m.end() + 1]
+    if m.group("h") == "一" and not day and text[max(0, m.start("h") - 1):m.start("h")] in tuple(_A_BIT_BEFORE):
+        return m.group()
+    hour = _parse_zh_integer(m.group("h"))
+    if hour is None or hour > 24:
+        return m.group()
+    if m.group("quarter"):
+        return f"{day}{hour}点{m.group('quarter')}"
+    if not m.group("fen") and (nxt in tuple("个多几来余倍月号") or nxt in _ZH_MEASURE_WORDS):      # 两点二十个人
+        return m.group()
+    if "十" not in minutes and not (day or (m.group("fen") and minutes[0] in "零〇")):
+        return m.group()
+    value = _parse_zh_integer(minutes.lstrip("零〇"))
+    return f"{day}{hour}点{value:02d}分" if m.group("fen") else f"{day}{hour}:{value:02d}"
 
 
 def _digits_only(s: str) -> str:
@@ -782,6 +813,8 @@ def normalize_numbers(text: str) -> str:
 
     result = _ZH_READ_OUT_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _digits_only(m.group()), result)
     result = _ZH_HEIGHT_RE.sub(lambda m: f"{_digits_only(m.group(1))}米{_digits_only(m.group(2))}", result)
+    title_ranges = _build_title_ranges(result)
+    result = _ZH_CLOCK_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _convert_clock(m), result)
     title_ranges = _build_title_ranges(result)
     result = _ZH_NUM_RE.sub(_zh_replacer, result)
     result = _EN_VERSION_RE.sub(_convert_en_version, result)

@@ -397,3 +397,19 @@ def test_units_dates_and_versions_still_become_digits(spoken, written):
 ])
 def test_amounts_years_rooms_and_heights(spoken, written):
     assert normalize_numbers(spoken) == written
+
+
+@pytest.mark.parametrize("spoken, written", [
+    ("定到九点四十，能不能定到九点四十五？", "定到9:40，能不能定到9:45？"),
+    ("九点四十分出发", "9点40分出发"),
+    ("九点一刻", "9点一刻"),
+    ("早上七点零五", "早上7:05"),
+    ("下午三点五分", "下午3点05分"),
+    ("九点四十到十点二十", "9:40到10:20"),
+    # decimals, scores and "a bit" are not times
+    ("七点零五", "7.05"), ("三点五倍", "3.5倍"), ("打了九点五分", "打了9.5分"),
+    ("早一点二十块", "早一点20块"), ("我有两点二十个人都同意", "我有两点20个人都同意"),
+    ("一点一点来", "一点一点来"), ("《九点四十》", "《九点四十》"),
+])
+def test_clock_times_are_not_decimals(spoken, written):
+    assert normalize_numbers(spoken) == written
