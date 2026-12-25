@@ -116,13 +116,15 @@ _PLAN = r"(?:plan|credits?|subscription|订阅|套餐|会员|额度|月费|年�
 _DOLLARS_OF_PLAN = re.compile(rf"(?<=\d)\s*[道到](?=的\s*(?:这个|那个|那种)?\s*[A-Za-z ]{{0,12}}{_PLAN})", re.IGNORECASE)
 _DOLLARS_ALONE = re.compile(r"(?<=\d)\s*道(?=的?\s*(?:[，。！？,.!?]|$|吧|了|左右|美|每个?月|一个?月|/月))")
 _ABOUT_PLANS = re.compile(_PLAN, re.IGNORECASE)
-_THINGS_IN_DAO = re.compile(r"\d\s*道\s*的?[^，。！？,.!?]{0,6}?(?:题|菜|工序|手续|防线|关卡|门|坎|光|疤|伤|裂|程序|考)|题目?|做题|刷题|考试|菜")
+_THINGS_IN_DAO = re.compile(r"\d\s*道\s*的?[^，。！？,.!?]{0,6}?(?:题|菜|工序|手续|防线|关卡|门|坎|光|疤|伤|裂|程序|考)|题目|[做刷考试习例答]题|考试|[做点上炒烧]菜")
 
 
 def by_context(text: str) -> str:
     """Pick between words that sound alike by what else the take says; without a clear sign nothing changes."""
-    if _ABOUT_PLANS.search(text) and not _THINGS_IN_DAO.search(text):
-        text = _DOLLARS_ALONE.sub("刀", _DOLLARS_OF_PLAN.sub("刀", text))
+    if _ABOUT_PLANS.search(text):
+        text = _DOLLARS_OF_PLAN.sub("刀", text)              # "100道的 plan" says it by itself
+        if not _THINGS_IN_DAO.search(text):
+            text = _DOLLARS_ALONE.sub("刀", text)
     if not _CLOUD.search(text):
         return text
     text = _CLOUD_MODEL.sub("Claude", text)

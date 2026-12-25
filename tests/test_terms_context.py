@@ -9,6 +9,9 @@ from thundertalk.core.terms import normalize
     ("从100到的 max plan 到20道的 pro plan", "从100刀的 max plan 到20刀的 pro plan"),
     ("因为我们的 cloud 会变成20道的，GPT 会变成100道的，plan 就这样", "因为我们的 Claude 会变成20刀的，GPT 会变成100刀的，plan 就这样"),
     ("这个 pro plan 200道一个月", "这个 pro plan 200刀一个月"),
+    ("我开 ChatGPT 的这个100到的 pro plan，问题不大", "我开 ChatGPT 的这个100刀的 pro plan，问题不大"),
+    ("Pro plan 要200道，没问题，菜单里能改", "Pro plan 要200刀，没问题，菜单里能改"),
+    ("这个问题是，Pro plan 每个月200道，你看菜单", "这个问题是，Pro plan 每个月200刀，你看菜单"),
     ("Cloud Opus 和 cloud sonnet 哪个好", "Claude Opus 和 Claude sonnet 哪个好"),
     ("I Cloud 21块钱是固定支出", "iCloud 21块钱是固定支出"),
 ])
@@ -17,7 +20,7 @@ def test_the_take_says_which_word_it_is(heard, meant):
 
 
 @pytest.mark.parametrize("text", [
-    "我要做100道题，这个 plan 不错", "这100道工序的 plan", "会员买了200道菜", "我从3点到的，plan 不变", "他是8号到的，会员没续",
+    "我要做100道题，这个 plan 不错", "刷题刷了200道，会员没续", "点菜点了20道，套餐另算", "这100道工序的 plan", "会员买了200道菜", "我从3点到的，plan 不变", "他是8号到的，会员没续",
     "我住到100到的时候 plan 变了", "一共100道的", "I run Codex in the cloud", "把 Codex 部署在 cloud 上", "Google Cloud 和 GPT",
     "Codex Cloud 很好用", "cloud 和本地都能跑 GPT", "本地和 cloud 的 GPT 哪个快", "use a cloud GPU for GPT training",
     "cloud storage for Gemini", "My cloud costs went up since GPT-5", "用 Claude 在 cloud 环境里跑", "cloud 这个词是云的意思",
