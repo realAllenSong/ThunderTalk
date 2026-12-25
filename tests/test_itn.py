@@ -236,19 +236,14 @@ def test_unit_separated_numbers_still_convert(
 
 # ── Counters / measure words / numeric predicates STILL convert ──
 # The idiom-density heuristic must defer to clear "this is a number"
-# signals so the user keeps getting "1次" / "1年" / "1是不是太低".
+# signals so the user keeps getting "3次" / "1号" / "1是不是太低".
 
 @pytest.mark.parametrize(
     "spoken, expected",
     [
-        ("一次", "1次"),
-        ("上一次", "上1次"),
-        ("一年", "1年"),
         ("一月", "1月"),
-        ("一日", "1日"),
         ("一号", "1号"),
         ("一岁", "1岁"),
-        ("一倍", "1倍"),
         # Predicate "X 是 Y" — the user often says "1 is not too low?"
         ("一是不是太低", "1是不是太低"),
         ("一是不是有点太低了", "1是不是有点太低了"),
@@ -356,4 +351,27 @@ def test_digit_runs_and_years_are_read_as_written(spoken, written):
 ])
 def test_and_between_numbers_and_a_before_tens(spoken, written):
     from thundertalk.core.itn import normalize_numbers
+    assert normalize_numbers(spoken) == written
+
+
+# ── A lone 一 follows its context (user report 2026-12-25) ──
+
+@pytest.mark.parametrize("text", [
+    "做一次全面的检查", "上一次", "最好一年是多少，最差的一年是多少", "一周重复一次", "涨了一倍", "proactive 一点，对吧",
+    "去 look 一眼", "看一看", "换一行，换一行。", "大一是找不到实习的", "高一的时候", "研一。", "下周一。", "星期一", "这是唯一。", "其中之一",
+    "统一，然后", "一是贵，二是慢", "一元化", "免费版加一次性买断", "最近一日盈亏", "一月一次", "点一点就行", "这里有一个你的一个什么东西", "三分之一",
+    "一一对应", "第一次", "大三的时候", "下周二。", "一起 test 一下", "再给我一杯", "一点一点来", "加一起", "是一样的", "每周一、三、五，该", "周二和四",
+])
+def test_one_as_a_word_stays(text):
+    assert normalize_numbers(text) == text
+
+
+@pytest.mark.parametrize("spoken,written", [
+    ("十二月一号", "12月1号"), ("一月份", "1月份"), ("从一月二十七号", "从1月27号"), ("十一月一日", "11月1日"), ("长江一号", "长江1号"),
+    ("一元", "1元"), ("batch size 为一", "batch size 为1"), ("batch size为一", "batch size为1"), ("设成一。", "设成1。"), ("改成一的话", "改成1的话"),
+    ("Q一", "Q1"), ("Q一的答案", "Q1的答案"), ("V 一版本", "V 1版本"), ("版本一", "版本1"), ("选一或选二", "选1或选2"), ("一比一", "1比1"),
+    ("一点五倍", "1.5倍"), ("下午一点", "下午1点"), ("一点半开会", "1点半开会"), ("一点钟", "1点钟"), ("一", "1"), ("一周三次", "一周3次"),
+    ("最大三倍", "最大3倍"), ("阿拉伯数字一", "阿拉伯数字1"), ("二是不是太低", "2是不是太低"),
+])
+def test_one_as_a_value_becomes_a_digit(spoken, written):
     assert normalize_numbers(spoken) == written

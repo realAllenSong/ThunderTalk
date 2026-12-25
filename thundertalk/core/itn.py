@@ -56,8 +56,64 @@ _ZH_MEASURE_WORDS = frozenset("次年月日号周岁元倍")
 _ZH_NUMERIC_PREDICATE_NEXT = frozenset("是")
 
 
+# ── a lone 一 ──
+# 一 is mostly a word (做一次, 最好一年, 看一眼, 主动一点, 唯一), so it stays 一 unless what is around it
+# says it is a value: a date, a clock time, an amount, a label (Q一), or a word that introduces a number.
+# (User report, 2026-12-25: "一" became "1" in places where only the context can tell.)
+_ONE_AFTER_VALUE_WORD = re.compile(
+    r"(?:等于|设为|设成|设置为|改为|改成|变成|写成|写|选|选项|版本|编号|序号|数字|参数|数值|级别|为|是|到|至|加|减|乘以|除以|比)\s?$")
+_ONE_OCLOCK_BEFORE = re.compile(r"(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|半夜|今晚|明晚|昨晚)\s?$")
+_ONE_OCLOCK_AFTER = re.compile(r"点(?:钟|整|半(?!点)|[零〇一二三四五]?十?[零〇一二三四五六七八九十]分)")
+_ONE_MONTH_AFTER = re.compile(r"月(?:份|初|底|中旬|上旬|下旬|\d|[一二三四五六七八九十]{1,3}[号日]|(?![\u4e00-\u9fff]))")
+_ONE_LABEL_BEFORE = re.compile(r"(?<![A-Za-z])[A-Za-z]\s?$")
+_LATIN_WORD_BEFORE = re.compile(r"[A-Za-z]\s?$")
+_AFTER_A_VALUE = frozenset("的吧吗呢呀啊或和还")
+
+
+def _one_is_a_number(text: str, start: int, end: int) -> bool:
+    before, after = text[max(0, start - 8):start], text[end:end + 8]
+    prev, nxt = before[-1:], after[:1]
+    if _ONE_LABEL_BEFORE.search(before):                       # Q一, V 一版本
+        return True
+    if nxt == "月":
+        return bool(_ONE_MONTH_AFTER.match(after)) or prev == "年"
+    if nxt == "日":
+        return prev == "月"
+    if nxt in ("号", "岁"):
+        return True
+    if nxt == "元":
+        return after[1:2] not in ("化", "论", "一", "二")       # 一元化, 一元论, 一元二次方程
+    if nxt == "点":
+        return bool(_ONE_OCLOCK_BEFORE.search(before) or _ONE_OCLOCK_AFTER.match(after))
+    if after.startswith("是不是"):
+        return True
+    if nxt == "比" and after[1:2] in _ZH_DIGITS:                # 一比一
+        return True
+    if nxt and _is_cjk(nxt) and nxt not in _AFTER_A_VALUE:
+        return False
+    if _ONE_AFTER_VALUE_WORD.search(before) or _LATIN_WORD_BEFORE.search(before):
+        return True
+    return not (prev and _is_cjk(prev))                        # 唯一, 之一, 统一, 大一 stay
+
+
+_WEEKDAY_LIST_BEFORE = re.compile(
+    r"(?:周|星期|礼拜)[一二三四五六日天](?:[、，,和及到至][一二三四五六日])*[、，,和及到至]$")
+
+
+def _is_weekday_or_grade(text: str, start: int, end: int) -> bool:
+    """下周二, 星期三, 大三, 高二, 研一: names, not counts. 一周三次 and 最大三倍 are counts."""
+    prev, nxt = text[start - 1:start], text[end:end + 1]
+    if nxt in _ZH_MEASURE_WORDS or nxt in ("天", "个"):
+        return False
+    if prev == "周" or text[max(0, start - 2):start] in ("星期", "礼拜"):
+        return True
+    if _WEEKDAY_LIST_BEFORE.search(text[max(0, start - 16):start]):      # 每周一、三、五
+        return True
+    return prev in ("大", "高", "初", "研") and text[start - 2:start - 1] != "最"
+
+
 def _is_cjk(ch: str) -> bool:
-    return "一" <= ch <= "鿿"
+    return bool(ch) and "一" <= ch <= "鿿"
 
 
 def _has_digit_only_adjacency(s: str) -> bool:
@@ -135,6 +191,9 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
     text = match.group()
     core = text.lstrip("负負")
 
+    if core == "一点一" and original_text[match.end():match.end() + 1] in ("点", "滴"):    # 一点一点来, 一点一滴
+        return False
+
     # Bare unit-only matches like "百" / "千" / "万" / "亿" (no digits,
     # no decimal point) are almost always parts of fixed phrases —
     # 百分之, 百年, 百货, 千克, 千万, 万分之 — rather than standalone
@@ -192,6 +251,21 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
     digit_count = sum(1 for c in core if c in _ZH_DIGITS)
     if digit_count >= 2:
         return True
+
+    if digit_count == 1 and len(core) == 1:
+        if original_text[match.start() - 1:match.start()] in _ZH_NO_CONVERT_PREFIXES:
+            return False
+        if _is_weekday_or_grade(original_text, match.start(), match.end()):
+            return False
+        if core == "一":
+            return _one_is_a_number(original_text, match.start(), match.end())
+        # 二是…, 三是… count the points of a list; "二是不是太低" asks about a value.
+        after = original_text[match.end():]
+        if (after.startswith("是") and not after.startswith("是不是")
+                and not _LATIN_WORD_BEFORE.search(original_text[:match.start()][-3:])):
+            return False
+        if not _is_cjk(after[:1]) and _ONE_AFTER_VALUE_WORD.search(original_text[:match.start()][-8:]):    # 选一或选二
+            return True
 
     # Single Chinese digit char in 4-char-idiom (成语) context.
     # User report: "一发不可收拾" → "1发不可收10". Generalising:
