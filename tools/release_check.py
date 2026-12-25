@@ -238,7 +238,7 @@ def area_transcribe(app: str, r: Report, out: Path, a) -> None:
 
 def area_speak(app: str, r: Report, out: Path, a) -> None:
     vo = cli(app, "voices")
-    voices = [v for v in vo.get("voices", []) if v.get("ready") and v.get("engine") in ("voxcpm2", "indextts", "longcat", "kokoro")]
+    voices = [v for v in vo.get("voices", []) if v.get("ready") and v.get("engine") in ("voxcpm2", "indextts", "longcat", "kokoro", "phonon")]
     if a.quick:
         seen, keep = set(), []
         for v in voices:

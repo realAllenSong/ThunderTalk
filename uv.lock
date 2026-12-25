@@ -3,9 +3,9 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
     "python_full_version >= '3.14' and platform_python_implementation == 'PyPy' and sys_platform != 'win32'",
     "python_full_version < '3.14' and sys_platform == 'win32'",
@@ -1451,6 +1451,25 @@ wheels = [
 ]
 
 [[package]]
+name = "ptts"
+version = "0.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/aa/0b/28e6840d67533bd840cc0b58231df237f481c5bae7fdc712bd862dc37d65/ptts-0.9.0.tar.gz", hash = "sha256:ae9df80210fb5e5d9bd7705b3ae19970bffb85c78907325657578ed0635a5e31", size = 484694, upload-time = "2026-12-15T07:47:26.634Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dc/e2/fefdaa78f5b378a1b953572caaa8cdc76f637ae8b27d67418608316e380e/ptts-0.9.0-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:6658cd1d2ee2ee3c89394354c50e60546672592298d4b0752e9049560b31098c", size = 8503488, upload-time = "2026-12-15T07:47:11.952Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/87/bd532005832a840d128da8e37b9a9bc8aa4601f1e7fac4884254fb370b42/ptts-0.9.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:44a688dfe9ad897edc86a5fba84c531483a524e36993f352b3221bd256e4f894", size = 8254716, upload-time = "2026-12-15T07:47:13.933Z" },
+    { url = "https://files.pythonhosted.org/packages/70/2d/e8425e11975a61c00b8684ff1acd9aaebc484aaa8bbda3a83fb0ad7db92d/ptts-0.9.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:98e38a947b3b70cc69b4a735c019994a7b5ae1d5a349c824021c06f7b6326d24", size = 8243953, upload-time = "2026-12-15T07:47:15.402Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/1f/5dc6c59b55e55a9682eccf5ea2669b7cd38e8bcc1afb217be4c2cd832d2d/ptts-0.9.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f6c214d54e3926f6ced0b69cc2eeed6f995f98df8926e3ef08ca735e2c199ec0", size = 9192588, upload-time = "2026-12-15T07:47:16.975Z" },
+    { url = "https://files.pythonhosted.org/packages/61/a4/90e1a985952391a26b0dc73c0770a0733f281373cd6989d58bfa5c755fe1/ptts-0.9.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:68c54aa4392da714c7eccc84e51cafbc58801c1e98a017593bc3784493ede9f4", size = 8421013, upload-time = "2026-12-15T07:47:18.759Z" },
+    { url = "https://files.pythonhosted.org/packages/70/73/b75f69eab540069a642ced3a84ee1d5fed6b6bf06231727eaac37ed9699b/ptts-0.9.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:5b9a7aba7ad13d5aa5607ac801cb85b48fe6b7a4725f7a3a73ddafaf2b88d1c0", size = 9225493, upload-time = "2026-12-15T07:47:20.767Z" },
+    { url = "https://files.pythonhosted.org/packages/98/d7/6e8c31f2d5b64e8ef6160bb36fb5c6c73241d50c48da21e8deaf7fb085ce/ptts-0.9.0-cp39-abi3-win_amd64.whl", hash = "sha256:ed1d9cbe53d11114cab79127bb1ee6d6ad58723d63bbaae5cc97e18b7162afd2", size = 8574003, upload-time = "2026-12-15T07:47:22.812Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/8d/cf222d1ee3ebef8a834001d73349cc6bdfeba86b2b41312b9396e4ea8f98/ptts-0.9.0-cp39-abi3-win_arm64.whl", hash = "sha256:68d003c55b65095394a4262df916958a326d84fb5c1100ca41ea436a22e7c737", size = 8027307, upload-time = "2026-12-15T07:47:25.108Z" },
+]
+
+[[package]]
 name = "pyahocorasick"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2575,6 +2594,7 @@ version = "1.30.1"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "ptts" },
     { name = "pyinstaller" },
     { name = "pynput" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'" },
@@ -2639,6 +2659,7 @@ requires-dist = [
     { name = "omegaconf", marker = "extra == 'indextts'", specifier = ">=2.3" },
     { name = "protobuf", marker = "extra == 'translation'", specifier = ">=4.25" },
     { name = "psutil", marker = "extra == 'translation'", specifier = ">=5.9" },
+    { name = "ptts", specifier = "==0.9.0" },
     { name = "pyinstaller", specifier = ">=6.19.0" },
     { name = "pynput", specifier = ">=1.7" },
     { name = "pyobjc-framework-avfoundation", marker = "sys_platform == 'darwin'", specifier = ">=12.1" },

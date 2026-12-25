@@ -90,6 +90,9 @@ def _make(bid: str) -> TtsBackend:
     if bid == "kokoro":
         from thundertalk.core.tts_backends.kokoro import KokoroBackend
         return KokoroBackend()
+    if bid == "phonon":
+        from thundertalk.core.tts_backends.phonon import PhononBackend
+        return PhononBackend()
     if bid == "voxcpm2":
         from thundertalk.core.tts_backends.voxcpm2 import VoxCPM2Backend
         return VoxCPM2Backend()
@@ -109,7 +112,7 @@ def _make(bid: str) -> TtsBackend:
     raise KeyError(bid)
 
 
-BACKEND_ORDER = ("voxcpm2", "indextts", "longcat", "kokoro", "apple")
+BACKEND_ORDER = ("voxcpm2", "indextts", "longcat", "kokoro", "phonon", "apple")
 
 
 def backend(bid: str) -> TtsBackend:

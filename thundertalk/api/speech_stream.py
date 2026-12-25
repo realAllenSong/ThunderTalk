@@ -11,7 +11,10 @@ speaks a 5-word clause in about 0.3 s on an M3 Max but needs about 0.5 s for a
 This path speaks each piece once: no read-back check, retakes or loudness
 matching (those belong to Studio and multiply the time to first audio).
 
-Engines: Kokoro (sherpa-onnx, CPU, 24 kHz) is the default. The other local
+Engines: English text goes to Phonon when it is downloaded, everything else to
+Kokoro (both CPU, 24 kHz). Phonon hands over audio while it is still speaking the
+sentence, so its first bytes leave after about 20 ms (M3 Max); its silences are
+trimmed on the way through (``tighten``). The other local
 engines (VoxCPM2, IndexTTS, LongCat) work through the same backend interface
 when downloaded, but take seconds per sentence on the GPU.
 """
@@ -25,8 +28,9 @@ from typing import Callable, Iterator, Optional
 
 import numpy as np
 
-LOCAL_ENGINES = ("kokoro", "voxcpm2", "indextts", "longcat")
-DEFAULT_ENGINE = "kokoro"
+LOCAL_ENGINES = ("kokoro", "phonon", "voxcpm2", "indextts", "longcat")
+AUTO = "auto"                 # Phonon for English when it is downloaded, else Kokoro
+DEFAULT_ENGINE = AUTO
 KOKORO_THREADS = 8            # measured: 4 → 8 threads cut a 13-word sentence 0.77 → 0.50 s
 # OpenAI's model and voice names, so OpenAI clients work unchanged: they map
 # to the server's default engine and that engine's default voice.
@@ -46,7 +50,7 @@ _CLAUSE_END = re.compile(r"[,，、;；:：—–]\s*$")
 
 _WORD = re.compile(r"[A-Za-z0-9À-ɏ']+")
 _HAN = re.compile(r"[㐀-䶿一-鿿]")
-_CLAUSE = re.compile(r"[,，、;；:：—]+\s*")
+_CLAUSE = re.compile(r"(?!(?<=\d)[,:]\d)[,，、;；:：—]+\s*")       # never inside $1,249.50 or 6:45
 # A cut before these words keeps a phrase together when there is no comma.
 _BREAK_BEFORE = {"and", "but", "so", "because", "which", "that", "when", "while", "if", "or", "to", "with",
                  "for", "in", "on", "at", "from", "about", "after", "before", "since", "until", "then"}
@@ -118,14 +122,36 @@ def wav_header(sample_rate: int) -> bytes:
             + b"data" + struct.pack("<I", unknown))
 
 
+def tighten(chunks: Iterator[np.ndarray], sr: int, head: float = 0.03, tail: float = 0.12,
+            floor: float = 10 ** (-45 / 20)) -> Iterator[np.ndarray]:
+    """``chunks`` with the silence before the first sound cut to ``head`` seconds and after the last to ``tail``.
+    Silence inside the speech is kept: it is held back until sound follows it."""
+    held, started = np.zeros(0, np.float32), False
+    for c in chunks:
+        held = np.concatenate([held, np.asarray(c, np.float32)])
+        loud = np.flatnonzero(np.abs(held) > floor)
+        if not len(loud):
+            if not started:
+                held = held[-int(head * sr):]
+            continue
+        if not started:
+            held, cut = held[max(0, loud[0] - int(head * sr)):], max(0, loud[0] - int(head * sr))
+            loud, started = loud - cut, True
+        end = int(loud[-1]) + 1
+        yield held[:end]
+        held = held[end:]
+    if started and len(held):
+        yield held[:int(tail * sr)]
+
+
 # ── engines ──────────────────────────────────────────────────────────────
 
 class TtsHost:
     """The server's speech engines: which are ready, voices, synthesis."""
 
     def __init__(self, default_engine: str = DEFAULT_ENGINE, backend_factory: Optional[Callable] = None) -> None:
-        if default_engine not in LOCAL_ENGINES:
-            raise SpeechError(400, f"Unknown TTS engine '{default_engine}'. Use one of: {', '.join(LOCAL_ENGINES)}")
+        if default_engine != AUTO and default_engine not in LOCAL_ENGINES:
+            raise SpeechError(400, f"Unknown TTS engine '{default_engine}'. Use one of: {', '.join((AUTO, *LOCAL_ENGINES))}")
         self.default_engine = default_engine
         self._factory = backend_factory or self._make
         self._backends: dict = {}
@@ -146,22 +172,31 @@ class TtsHost:
                 self._backends[bid] = self._factory(bid)
             return self._backends[bid]
 
+    def engine_for(self, text: str) -> str:
+        """The engine for a request that names none. Decided by script, not by the detected language: a short
+        English line with an address in it can pass for another language, and the voice must not change for it."""
+        if self.default_engine != AUTO:
+            return self.default_engine
+        from thundertalk.core.tts_backends.phonon import speakable
+        if speakable(text) and self._ready("phonon"):
+            return "phonon"
+        return "kokoro"
+
+    def _ready(self, bid: str) -> bool:
+        try:
+            return bool(self.backend(bid).is_ready())
+        except Exception:                     # noqa: BLE001 - an engine whose extras are missing
+            return False
+
     def ready_engines(self) -> list[str]:
-        out = []
-        for bid in LOCAL_ENGINES:
-            try:
-                if self.backend(bid).is_ready():
-                    out.append(bid)
-            except Exception:                 # noqa: BLE001 - an engine whose extras are missing
-                pass
-        return out
+        return [bid for bid in LOCAL_ENGINES if self._ready(bid)]
 
     def voices(self) -> dict:
         engines, voices = [], []
         for bid in self.ready_engines():
             b = self.backend(bid)
             engines.append({"id": bid, "name": b.info.name, "sample_rate": b.sample_rate,
-                            "default": bid == self.default_engine, "gpu": b.info.needs_gpu})
+                            "default": bid in (self.default_engine, self.engine_for("Hello."), self.engine_for("你好。")), "gpu": b.info.needs_gpu})
             voices += [{"id": v.id, "name": v.name, "engine": bid, "language": v.language,
                         "gender": v.gender, "description": v.blurb_en} for v in b.voices()]
         return {"engines": engines, "voices": voices}
@@ -173,7 +208,9 @@ class TtsHost:
         voice = (voice or "").strip()
         lang = tts.detect_language(text)
         if not model or model in OPENAI_MODELS:
-            bid = voice.split(":", 1)[0] if ":" in voice else self.default_engine
+            bid = voice.split(":", 1)[0] if ":" in voice else self.engine_for(text)
+            if self.default_engine == AUTO and voice.isdigit():
+                bid = "kokoro"                # a bare number has always been a Kokoro speaker
         elif model in LOCAL_ENGINES:
             bid = model
         else:
@@ -184,11 +221,18 @@ class TtsHost:
         if not b.is_ready():
             raise SpeechError(503, f"{b.info.name} is not downloaded. Download it in ThunderTalk "
                                    f"(Models page, or `thundertalk models download {bid}`).")
+        if bid == "phonon":
+            from thundertalk.core.tts_backends.phonon import speakable
+            if not speakable(text):           # it would say nonsense, not fail
+                raise SpeechError(400, "Phonon speaks English only. Leave model and voice out and other "
+                                       "languages go to Kokoro.")
         ids = [v.id for v in b.voices()]
         if not voice or voice.lower() in OPENAI_VOICES:
             voice = self.default_voice(b, lang)
         elif ":" not in voice and voice.isdigit() and f"{bid}:{voice}" in ids:
             voice = f"{bid}:{voice}"
+        elif ":" not in voice and f"{bid}:{voice.lower()}" in ids:
+            voice = f"{bid}:{voice.lower()}"
         if voice not in ids and not (bid == "kokoro" and self._kokoro_sid(voice)):
             raise SpeechError(400, f"Unknown voice '{voice}' for {bid}. GET /v1/audio/voices lists them.")
         return bid, voice, lang
@@ -217,6 +261,11 @@ class TtsHost:
             b.load()
 
     def warm_up(self, bid: str) -> None:
+        if bid == AUTO:
+            for one in dict.fromkeys((self.engine_for("Hello."), "kokoro")):
+                if self._ready(one):
+                    self.warm_up(one)
+            return
         b = self.backend(bid)
         self.load(bid)
         voice = self.default_voice(b, "english")
@@ -244,6 +293,9 @@ class TtsHost:
         from thundertalk.core.tts import trim_silence
         b = self.backend(bid)
         sr = b.sample_rate
+        if getattr(b, "streams", False) and abs(speed - 1.0) <= 0.02:
+            yield from self._stream_live(b, bid, voice, lang, text, cancel)
+            return
         pieces = plan_pieces(text, lang)
         with self._run:
             self.load(bid)
@@ -258,3 +310,25 @@ class TtsHost:
                 if pause > 0:
                     audio = np.concatenate([audio, np.zeros(int(pause * sr), np.float32)])
                 yield pcm16(audio)
+
+    def _stream_live(self, b, bid: str, voice: str, lang: str, text: str,
+                     cancel: Optional[threading.Event]) -> Iterator[bytes]:
+        """For engines that speak while they synthesize: chunks go out as they are made, sentence by sentence."""
+        from thundertalk.core import tts
+        sr = b.sample_rate
+        with self._run:
+            self.load(bid)
+            pieces = tts.plan_sentences(text, lang)
+            for k, (piece, pause) in enumerate(pieces):
+                live = b.stream(piece, voice, lang)
+                spoke = False
+                try:
+                    for chunk in tighten(live, sr):
+                        if cancel is not None and cancel.is_set():
+                            return
+                        spoke = True
+                        yield pcm16(chunk)
+                finally:
+                    live.close()
+                if spoke and pause > 0 and k < len(pieces) - 1:
+                    yield pcm16(np.zeros(int(pause * sr), np.float32))

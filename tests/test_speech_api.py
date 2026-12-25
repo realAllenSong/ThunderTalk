@@ -182,7 +182,7 @@ def test_cli_serve_passes_its_options(monkeypatch):
     events = []
     monkeypatch.setattr(cli, "_Out", lambda: SimpleNamespace(emit=lambda **e: events.append(e)))
     assert cli.main(["serve", "--port", "9999", "--asr", "qwen3-asr-06b-mlx", "--no-warm-up"]) == 0
-    assert seen == {"host": "127.0.0.1", "port": 9999, "asr": "qwen3-asr-06b-mlx", "tts": "kokoro", "warm": False}
+    assert seen == {"host": "127.0.0.1", "port": 9999, "asr": "qwen3-asr-06b-mlx", "tts": "auto", "warm": False}
     assert events[0]["label"] == "serve" and events[-1]["ok"]
 
 

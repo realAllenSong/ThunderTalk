@@ -120,12 +120,13 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 **AI 会议纪要。** 转写后，可按文稿的中文或英文生成摘要、要点、决定、行动项与待解决问题。纪要复用「AI 校对」页面选择的服务与模型，校对开关可保持关闭，不会下载模型。可复制或保存为 Markdown，也会纳入文稿的 Markdown 导出。队列勾选后，每项转写完成即生成纪要，并同时保存 Markdown。长文稿按约 6,000 字符分段，最多 16 段加一次合并，每次请求限 60 秒，可取消。云端 CLI 会把文稿内容发送给服务商；Ollama、LM Studio 使用本机服务。纪要会要求将未说明的负责人或期限标为「未提及」，请对照文稿核对生成的纪要。
 
-**朗读。** 把文字读出来，可选四个本地引擎，或 macOS 自带的声音：
+**朗读。** 把文字读出来，可选五个本地引擎，或 macOS 自带的声音：
 
 - **VoxCPM2**（OpenBMB）：48 kHz 录音棚音质，支持声音克隆；在 Apple 芯片上约为实时速度。
 - **IndexTTS-2.5**（bilibili）：克隆还原度很高，支持中、英、日、西、阿语；约为实时速度。
 - **LongCat-AudioDiT 1B**（美团）：中文和英文的声音克隆；整段一次生成，长句和短句耗时差不多。
 - **Kokoro**（8200 万参数）：小巧快速（CPU 上约为实时的 4 倍），内置 23 个精选音色（20 个中文、3 个英文）。
+- **Phonon 31M**（Gradium）：30 个英文声音，美式英式都有，下载只要 74 MB。M3 Max 上收到请求约 20 毫秒就开口，速度约为实时的 19 倍，只用 CPU。只会说英文，不支持克隆。
 - VoxCPM2、IndexTTS 和 LongCat 内置 25 个音色，都是短视频、Vlog、播客里常见的风格：影视解说、纪录片旁白（男声和女声）、三种科普讲解、两种商业解读、人文讲述、幽默讲堂、深夜电台、美食探店、新闻主播、霸道总裁、两种闺蜜分享、台湾腔，以及英文 YouTuber、播客和旁白。全部是“设计”出来的音色（由 VoxCPM2 根据文字描述生成，不是真人录音，也不模仿任何平台的音色），随应用一起提供。
 - 每个音色都能试听：点音色上的 ▶，不用生成就能先听一听。喜欢的点 ☆ 收藏，会放在最上面的「收藏」里，不管属于哪个引擎。
 - **精修**（做配音用）：每句生成四遍，用识别模型回读、和这个音色自己的录音比对声纹，留下念得对、声音没跑偏、和前后句最协调的那一遍。大约慢 4.5 倍，所以日常朗读默认不开。
@@ -271,6 +272,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 | IndexTTS-2.5（8-bit，bilibili 模型使用许可） | 2.4 GB（一个文件夹，含编码器） | MLX (Metal GPU)，无需 PyTorch | 内置音色、声音克隆 |
 | LongCat-AudioDiT 1B（8-bit，MIT） | 2.1 GB | MLX (Metal GPU) | 内置音色、声音克隆（中文、英文） |
 | Kokoro v1.1 多语言版（Apache-2.0） | 364 MB | ONNX (CPU) | 23 种内置音色（20 种中文、3 种英文） |
+| Phonon 31M（Apache-2.0） | 74 MB | ptts（Rust，CPU） | 30 种内置英文音色 |
 | MOSS-TTSD v1.0（8-bit，Apache-2.0） | 8.9 GB + 3.3 GB 分词器 | MLX (Metal GPU)，32 GB 及以上内存的 Mac | 多人对话（最多五个音色） |
 
 都是一次性下载：在“朗读”里选中某个引擎的音色时，应用会提示下载。IndexTTS 使用 [indextts-mlx](https://github.com/realAllenSong/indextts-mlx)，这是我们基于 vanch007 和 blossomstack 两个 MLX 移植打包的发行版（见 `third_party/README.md`）。
@@ -487,7 +489,7 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$APP" --selftest translate
 
 - **UI：** [PySide6](https://doc.qt.io/qtforpython-6/)（Qt 6），颜色、字体和间距集中定义在一个主题模块里
 - **语音识别：** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（ONNX）、[mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) 与 [mlx-audio](https://github.com/Blaizzy/mlx-audio)（MLX）
-- **文字转语音：** VoxCPM2 和 LongCat-AudioDiT（mlx-audio）、IndexTTS-2.5（内置的 MLX 移植版）、Kokoro（sherpa-onnx），全部在进程内运行
+- **文字转语音：** VoxCPM2 和 LongCat-AudioDiT（mlx-audio）、IndexTTS-2.5（内置的 MLX 移植版）、Kokoro（sherpa-onnx）、Phonon（自带的 Rust 运行库 ptts），全部在进程内运行
 - **翻译：** 通过 PyTorch 与 Transformers 运行的 SeamlessM4T v2
 - **音频：** 采集用 [sounddevice](https://python-sounddevice.readthedocs.io/)，文件解码用 macOS 自带的 `afconvert`
 - **快捷键：** macOS 原生 NSEvent

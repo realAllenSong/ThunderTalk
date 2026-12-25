@@ -135,6 +135,11 @@ MODELS = {
         "en": "~4× real time · M3 Max",
         "zh": "约 4 倍实时速度 · M3 Max",
     },
+    # Measured 2026-12-25: 22 English sentences x 3 runs, model loaded: 18-20x real time.
+    "models.speed.phonon": {
+        "en": "~19× real time · M3 Max",
+        "zh": "约 19 倍实时速度 · M3 Max",
+    },
     "models.speed.realtime": {
         "en": "~Real time · Apple silicon",
         "zh": "约实时速度 · Apple 芯片",

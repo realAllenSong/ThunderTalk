@@ -3,7 +3,7 @@
 without generating anything. Each clip is spoken by that engine and checked
 by reading it back with Qwen3-ASR 1.7B (retries on a mismatch).
 
-    .venv/bin/python tools/make_voice_previews.py [--engine kokoro] [--force]
+    .venv/bin/python tools/make_voice_previews.py [--engine kokoro] [--force] [--asr FOLDER]
 
 One engine is loaded at a time; run nothing else on the GPU meanwhile.
 """
@@ -27,6 +27,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", action="append", choices=speech.BACKEND_ORDER)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--asr", default="hf://Qwen/Qwen3-ASR-1.7B", help="recognizer that reads the clips back: hf://REPO or a folder")
     args = ap.parse_args()
     # This tool runs under the machine's memory queue (elbowroom), which already admitted it;
     # the app's own "40 % free" gate for background models would refuse it on a busy Mac.
@@ -34,7 +35,7 @@ def main() -> int:
     priority.background_headroom = lambda need_mb: None
 
     asr = AsrEngine()
-    asr.load_model("hf://Qwen/Qwen3-ASR-1.7B", "Qwen3-ASR", "mlx")
+    asr.load_model(args.asr, "Qwen3-ASR", "mlx")
     asr._itn_enabled = False
     verify = tts_verify.make_verifier(asr)
     eng = speech.get_engine()

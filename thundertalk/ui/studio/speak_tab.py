@@ -45,6 +45,8 @@ MY_PREFIX = "my:"
 def _voice_tag(v, zh: bool) -> str:
     """Short second line for a voice chip: "中文 · 女声" / "Chinese · female"."""
     lang = {"chinese": ("中文", "Chinese"), "english": ("英文", "English")}.get(v.language, ("多语言", "Multilingual"))
+    if v.id.startswith("phonon:"):                # all English: the accent is what tells them apart
+        return v.blurb_zh if zh else v.blurb_en
     sex = {"f": ("女声", "female"), "m": ("男声", "male")}.get(v.gender, ("", ""))
     parts = [lang[0] if zh else lang[1], sex[0] if zh else sex[1]]
     if v.id.startswith("apple:"):

@@ -41,7 +41,7 @@ class BackendVoice:
 
 @dataclass(frozen=True)
 class BackendInfo:
-    id: str                     # "kokoro" | "voxcpm2" | "indextts" | "longcat"
+    id: str                     # "kokoro" | "phonon" | "voxcpm2" | "indextts" | "longcat"
     name: str                   # display name, e.g. "VoxCPM2"
     blurb_en: str
     blurb_zh: str
@@ -70,6 +70,8 @@ class TtsBackend:
     # Generation steps aside for dictation between its own steps (gpu_lock.py),
     # so the engine need not pause between sentences while the user dictates.
     preemptible = False
+    # True: ``stream(text, voice, language, seed=…)`` yields audio while it is being made.
+    streams = False
 
     def is_ready(self) -> bool:
         """True when every download is present and complete."""

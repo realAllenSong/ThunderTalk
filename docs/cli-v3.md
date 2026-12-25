@@ -18,7 +18,7 @@ and `capabilities`. `--help` is available on every command.
 | `burn VIDEO --out video.mp4` | Transcribe first; `--subtitles FILE.srt\|vtt\|json` uses existing cues. Default burns pixels with Studio's font renderer; `--soft` muxes a selectable track. MP4/MOV/M4V output; ffmpeg required. / 默认先转写，也可提供字幕；`--soft` 为可选字幕轨，需 ffmpeg。 |
 | `translate INPUT --target cmn --out t.txt` | SeamlessM4T speech→text translation, local media or URL. Long audio runs in 30 s units. / 本地媒体或网址的语音翻译，长音频按 30 秒处理。 |
 | `translate --text TEXT --source-language eng --target cmn --out t.txt` | Text→text translation; `--text-file FILE` alternative. Use ISO-639-3 codes (`eng`, `cmn`, `jpn`, …). No translated speech generation is offered by the app. / 文字翻译，也可读文件；语言使用三字母代码。应用没有译文语音生成功能。 |
-| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|voxcpm2\|indextts`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`, `--style "warm, a bit fast"` (delivery direction for `--engine gemini` and OpenAI `gpt-*-tts`; ignored with a warning elsewhere), `--model` (cloud engines: TTS model for this call). / 朗读选项与 v2 相同，并支持保存的克隆声音；`--style` 用自然语言指定语气（Gemini、OpenAI gpt-*-tts）。 |
+| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|phonon\|voxcpm2\|indextts`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`, `--style "warm, a bit fast"` (delivery direction for `--engine gemini` and OpenAI `gpt-*-tts`; ignored with a warning elsewhere), `--model` (cloud engines: TTS model for this call). / 朗读选项与 v2 相同，并支持保存的克隆声音；`--style` 用自然语言指定语气（Gemini、OpenAI gpt-*-tts）。 |
 | `voices [list] --engine auto` | Built-in `voices` and saved `my_voices`; legacy `voices --engine …` still works. / 内置与“我的声音”；兼容旧语法。 |
 | `voices add AUDIO --name NAME [--transcript TEXT]` | Prepare the same 24 kHz reference as Studio (3–20 s, silence/level checks). `--transcript-file FILE` alternative. Returns `my:<id>` and quality warnings. No weights are trained. / 与应用相同的参考音频处理和质量检查；返回保存的声音 ID，不训练权重。 |
 | `voices rename my:ID --name NAME` | Rename a saved voice. / 重命名。 |
@@ -35,7 +35,7 @@ and `capabilities`. `--help` is available on every command.
 | `models activate ID` | Persist the ASR, Speak engine/voice or Compose default; already-running GUI picks settings up on restart. The single translation model is usable immediately by `translate`. / 保存默认模型；已打开的 GUI 重启后读取。翻译只有一个固定模型，CLI 可直接使用。 |
 | `batch JOBS [--redo] [--stop-on-error]` | Many jobs from one file, one per line: a JSON argv array, `{"argv": [...]}` or a plain command line; `#` comments. Jobs whose `--out` exists are skipped, so a stopped batch resumes. One failure does not stop the rest. / 一个文件里的多条任务；已有输出的跳过，可断点续跑；一条失败不影响其余。 |
 | `jobs` | The running app's queue: id, command, client, state, seconds; `service: false` when the app is not running. / 应用中的任务队列；应用未运行时 `service: false`。 |
-| `serve [--port 8765 --host 127.0.0.1 --asr ID --tts kokoro]` | Local speech API until Ctrl-C: `WS /v1/realtime/transcribe` (streaming recognition, VAD segments, partial + final), `POST /v1/audio/speech` (streamed Kokoro speech), `GET /v1/audio/voices`, `POST /v1/audio/transcriptions`, `GET /health`. See below. / 本地语音接口：流式识别（WebSocket）、流式朗读、声音列表、文件转写。 |
+| `serve [--port 8765 --host 127.0.0.1 --asr ID --tts auto]` | Local speech API until Ctrl-C: `WS /v1/realtime/transcribe` (streaming recognition, VAD segments, partial + final), `POST /v1/audio/speech` (streamed speech: Phonon for English when it is downloaded, else Kokoro), `GET /v1/audio/voices`, `POST /v1/audio/transcriptions`, `GET /health`. See below. / 本地语音接口：流式识别（WebSocket）、流式朗读、声音列表、文件转写。 |
 | `foley VIDEO --out OUT [--prompt TEXT --audio-out SFX.wav --steps 50 --seed N]` | Sound effects in sync with the picture (HunyuanVideo-Foley XXL, Tencent): `.mp4/.mov/.m4v` writes the video with the new sound (picture copied, original sound replaced), `.wav` the sound alone (48 kHz; mono .wav, stereo track in the video); clips over 15 s run in overlapping windows. Needs `models download hunyuanvideo-foley --accept-license` (~15 GB; Tencent Hunyuan Community License, not valid in the EU, UK or South Korea). / 按画面自动配音效：输出视频则替换原声，输出 .wav 只有音效；超过 15 秒分段生成。需先下载约 15 GB 并接受腾讯许可协议（不适用于欧盟、英国、韩国）。 |
 | `status` | App/CLI versions, capabilities, models, TTS engines, permissions, ffmpeg, cloud providers (key present, never the key). / 版本、能力、模型、权限、ffmpeg 及云端服务商。 |
 | `cloud list` | Providers, whether a key is set (`keychain`/`env`/`none`), base URL, models. / 服务商、是否有密钥、接口地址、模型。 |
@@ -54,12 +54,12 @@ Cloud engines are opt-in: ASR `--engine PROVIDER:MODEL` (`openai:gpt-transcribe`
 ASR commands accept `--engine auto|best|apple|MODEL_ID`, `--language auto|zh|en|…`,
 and `--speakers` (MOSS). `auto` uses the dictation setting then Apple; `best`
 chooses the most accurate downloaded ASR (Qwen3 1.7B first). Inference never
-implicitly downloads weights. For TTS, `best` tries IndexTTS, VoxCPM2, Kokoro
-(skipped for mixed Chinese/English), then Apple.
+implicitly downloads weights. For TTS, `best` tries VoxCPM2, IndexTTS, LongCat, Phonon
+(English only), Kokoro (both skipped for mixed Chinese/English), then Apple.
 
 ASR 命令支持引擎、语言及 `--speakers`；`auto` 沿用听写设置，`best` 优先已下载的
-Qwen3 1.7B。推理不会隐式下载模型；朗读的 `best` 依次尝试 IndexTTS、VoxCPM2、
-Kokoro（中英混合时跳过）、Apple。
+Qwen3 1.7B。推理不会隐式下载模型；朗读的 `best` 依次尝试 VoxCPM2、IndexTTS、
+LongCat、Phonon（只说英文）、Kokoro（这两个在中英混合时跳过）、Apple。
 
 `transcribe`, `notes` and speech `translate` accept `--start SECONDS`,
 `--end SECONDS`, `--max-seconds SECONDS` (ffmpeg required). The download is still
@@ -266,7 +266,7 @@ MCP 由 `ThunderTalk --mcp` 启动，18 个工具都是 CLI 薄包装；`studio_
 ## Speech API (`serve`) / 语音接口
 
 `thundertalk serve` (or `python -m thundertalk.api.server --port 8765` from a checkout) loads the most
-accurate downloaded recognition model (`--engine best`) and Kokoro, then serves on 127.0.0.1 (no
+accurate downloaded recognition model (`--engine best`), Kokoro and, if it is downloaded, Phonon, then serves on 127.0.0.1 (no
 authentication; `--host 0.0.0.0` only on a trusted network). Nothing is downloaded.
 Needs the `api` extra (`fastapi`, `uvicorn`, `websockets`).
 
@@ -277,12 +277,16 @@ Needs the `api` extra (`fastapi`, `uvicorn`, `websockets`).
   text changed) and `{"type":"final","text":…,"seg":n,"audio_ms":…,"decode_ms":…}` once Silero VAD
   hears `silence_ms` of silence. Segments are numbered from 0; a segment with no words sends no final.
   `{"type":"error","message":…}` reports a bad message, an unknown model/language or a failed decode.
-- `POST /v1/audio/speech` — OpenAI-style `{"model":"kokoro","input":…,"voice":"kokoro:0",
-  "response_format":"pcm"|"wav","speed":1.0}`; chunked audio, sentence by sentence, header
-  `X-Sample-Rate` (Kokoro 24000). OpenAI model/voice names map to the default engine and voice.
+- `POST /v1/audio/speech` — OpenAI-style `{"input":…,"model":"kokoro","voice":"kokoro:0",
+  "response_format":"pcm"|"wav","speed":1.0}`; chunked audio, headers `X-Sample-Rate`
+  (24000) and `X-Voice`. Leave `model` and `voice` out (or send OpenAI's names) and English goes to Phonon
+  when it is downloaded, everything else to Kokoro; `--tts kokoro` keeps every request on Kokoro. Phonon
+  sends audio while the sentence is still being made, the other engines sentence by sentence. Phonon given
+  text in another script answers 400.
 - `GET /v1/audio/voices` — engines that are downloaded and their voices.
 
 `tools/realtime_bench.py` replays WAV files through the WebSocket in real time and times speech.
 
 `serve` 启动本地语音接口：流式识别（VAD 分段，逐句 partial/final）、OpenAI 兼容的流式朗读和声音列表；
+不指定模型和声音时，英文用 Phonon（已下载的话），其余用 Kokoro；`--tts kokoro` 则全部用 Kokoro。
 默认只监听本机，不下载任何模型。

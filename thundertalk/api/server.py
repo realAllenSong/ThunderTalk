@@ -1,7 +1,7 @@
 """ThunderTalk speech HTTP API server: local recognition and synthesis.
 
 Usage:
-    python -m thundertalk.api.server [--port 8765] [--host 127.0.0.1] [--asr <model id>] [--tts kokoro]
+    python -m thundertalk.api.server [--port 8765] [--host 127.0.0.1] [--asr <model id>] [--tts auto]
     thundertalk serve …                 (the same, from the CLI)
 
 Endpoints:
@@ -469,7 +469,7 @@ def warm_up(tts: Optional[str]) -> None:
             print(f"Warning: speech engine {tts} not loaded ({exc})", flush=True)
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, asr: Optional[str] = None, tts: Optional[str] = "kokoro",
+def serve(host: str = "127.0.0.1", port: int = 8765, asr: Optional[str] = None, tts: Optional[str] = "auto",
           warm: bool = True) -> None:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")      # serving never downloads weights
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -492,7 +492,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--asr", "--model", dest="asr", default="",
                         help="Recognition model id (e.g. qwen3-asr-06b-mlx) or its folder; default: best downloaded")
-    parser.add_argument("--tts", default="kokoro", help="Default speech engine: kokoro (default), voxcpm2, indextts, longcat")
+    parser.add_argument("--tts", default="auto", help="Default speech engine: auto (Phonon for English if downloaded, "
+                        "else Kokoro), kokoro, phonon, voxcpm2, indextts, longcat")
     parser.add_argument("--no-warm-up", action="store_true", help="Load models on first use instead of at start")
     args = parser.parse_args(argv)
     serve(args.host, args.port, asr=args.asr or None, tts=args.tts or None, warm=not args.no_warm_up)

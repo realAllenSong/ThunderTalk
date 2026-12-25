@@ -241,8 +241,8 @@ def main() -> None:
     ap.add_argument("--concurrent", type=int, default=1, help="connections replaying each clip at once")
     ap.add_argument("--json", help="write per-clip results here")
     ap.add_argument("--tts-runs", type=int, default=0, help="time /v1/audio/speech this many times")
-    ap.add_argument("--tts-model", default="kokoro")
-    ap.add_argument("--tts-voice", default="kokoro:0")
+    ap.add_argument("--tts-model", default="", help="default: the server's choice")
+    ap.add_argument("--tts-voice", default="", help="default: the engine's own")
     ap.add_argument("--tts-text", default="The weather today looks sunny, so let's take a long walk in the park.")
     args = ap.parse_args()
     if args.clips or args.manifest:

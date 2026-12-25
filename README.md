@@ -120,12 +120,13 @@ Studio has Transcribe, Speak, Sound and Compose (on supported Macs).
 
 **AI meeting notes.** After transcription, generate a short summary, key points, decisions, action items and open questions in the transcript's English or Chinese. Notes reuse the provider and model selected on the **AI Proofread** page, even with proofreading switched off; no model is downloaded. Copy or save notes as Markdown, or include them in the transcript's Markdown export. A queue checkbox generates notes after each transcription and also saves Markdown. Long transcripts use up to 16 chunks of about 6,000 characters plus one merge, with a 60-second timeout per call and Cancel. Cloud CLIs send transcript text to their provider; Ollama and LM Studio use your local server. Notes are asked to mark missing owners or deadlines as “not mentioned”. Review the generated notes against the transcript.
 
-**Speak.** Turn text into speech with four local engines, or the voices built into macOS:
+**Speak.** Turn text into speech with five local engines, or the voices built into macOS:
 
 - **VoxCPM2** (OpenBMB): studio-quality 48 kHz speech and voice cloning; about real time on Apple silicon.
 - **IndexTTS-2.5** (bilibili): very faithful voice cloning in Chinese, English, Japanese, Spanish and Arabic; about real time.
 - **LongCat-AudioDiT 1B** (Meituan): voice cloning in Chinese and English; generates a whole piece at once, so long sentences take no longer than short ones.
 - **Kokoro** (82M): small and fast (about 4 times faster than real time, on the CPU), with 23 curated voices (20 Chinese, 3 English).
+- **Phonon 31M** (Gradium): 30 English voices, American and British, in a 74 MB download. On an M3 Max it starts speaking about 20 ms after the request and runs about 19 times faster than real time, on the CPU. English only, no cloning.
 - 25 built-in voices for VoxCPM2, IndexTTS and LongCat in the styles people know from short videos, vlogs and podcasts: film recap, documentary (a man's and a woman's), three explainer and two business-explainer narrations, culture talk, a witty lecturer, late-night radio, a food vlogger, news, a cool CEO, two chatty lifestyle voices, a Taiwanese accent, and English YouTuber, podcast and narrator voices. All are designed voices (created by VoxCPM2 from a text description, not recordings of real people or imitations of any platform's voices) that ship with the app.
 - Every voice has a short preview: click ▶ on a voice to hear it before you generate anything. Star (☆) the ones you like to keep them in a Favourites row at the top, whichever engine they belong to.
 - **Polish** (for voice-overs): each sentence is generated four times, read back by a recognizer and compared with the voice's own recording; the take that reads right, still sounds like the voice and stays in step with its neighbours is kept. About 4.5 times slower, so it is off for everyday reading.
@@ -277,6 +278,7 @@ TT=/Applications/ThunderTalk.app/Contents/MacOS/ThunderTalk
 | IndexTTS-2.5 (8-bit, bilibili Model Use License) | 2.4 GB (one folder, encoders included) | MLX (Metal GPU), no PyTorch | Built-in voices, cloning |
 | LongCat-AudioDiT 1B (8-bit, MIT) | 2.1 GB | MLX (Metal GPU) | Built-in voices, cloning (Chinese, English) |
 | Kokoro v1.1 multi-lang (Apache-2.0) | 364 MB | ONNX (CPU) | 23 built-in voices (20 Chinese, 3 English) |
+| Phonon 31M (Apache-2.0) | 74 MB | ptts (Rust, CPU) | 30 built-in English voices |
 | Apple system voices | 0 MB (part of macOS) | AVSpeechSynthesizer (CPU) | The Chinese and English voices installed on the Mac |
 | MOSS-TTSD v1.0 (8-bit, Apache-2.0) | 8.9 GB + 3.3 GB tokenizer | MLX (Metal GPU), Macs with 32 GB or more | Multi-speaker dialogue (up to five voices) |
 
@@ -514,7 +516,7 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **UI:** [PySide6](https://doc.qt.io/qtforpython-6/) (Qt 6), with the colours, type and spacing defined in one theme module
 - **Speech recognition:** [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (ONNX), [mlx-qwen3-asr](https://github.com/moona3k/mlx-qwen3-asr) and [mlx-audio](https://github.com/Blaizzy/mlx-audio) (MLX)
-- **Text to speech:** VoxCPM2 and LongCat-AudioDiT through mlx-audio, IndexTTS-2.5 through a vendored MLX port, Kokoro through sherpa-onnx; all in-process
+- **Text to speech:** VoxCPM2 and LongCat-AudioDiT through mlx-audio, IndexTTS-2.5 through a vendored MLX port, Kokoro through sherpa-onnx, Phonon through its own Rust runtime (ptts); all in-process
 - **Translation:** SeamlessM4T v2 through PyTorch and Transformers
 - **Audio:** [sounddevice](https://python-sounddevice.readthedocs.io/) for capture; macOS `afconvert` for decoding files
 - **Hotkeys:** native NSEvent on macOS

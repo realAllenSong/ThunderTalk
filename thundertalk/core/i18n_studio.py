@@ -34,6 +34,10 @@ STUDIO: dict[str, dict[str, str]] = {
         "en": "No dictation model is loaded yet. Pick one on the Models page.",
         "zh": "还没有加载听写模型，请先到「模型」页选择一个。",
     },
+    "studio.err.english_only": {
+        "en": "This voice speaks English only. Pick another voice for this text.",
+        "zh": "这个声音只会说英文，请给这段文字换一个声音。",
+    },
     "studio.err.tts_missing": {
         "en": "The voice engine isn't downloaded yet.", "zh": "语音引擎还没有下载。",
     },

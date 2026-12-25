@@ -31,7 +31,7 @@ from typing import Optional
 
 FORMATS = ("txt", "md", "srt", "vtt", "json")
 # Cloud engines (openai, gemini, elevenlabs, custom) are used only when named.
-TTS_ENGINES = ("auto", "best", "apple", "kokoro", "voxcpm2", "indextts", "longcat", "openai", "gemini", "elevenlabs", "custom")
+TTS_ENGINES = ("auto", "best", "apple", "kokoro", "phonon", "voxcpm2", "indextts", "longcat", "openai", "gemini", "elevenlabs", "custom")
 CLONE_ENGINES = ("voxcpm2", "indextts", "longcat")
 CLOUD_TTS = ("openai", "gemini", "elevenlabs", "custom")
 # `--engine best` for files, most accurate first. Dictation (`auto`) favours
@@ -46,7 +46,7 @@ DIARIZE_MODEL = "moss-transcribe-diarize-mlx"
 # Among the two that measure alike the user's ear decides: VoxCPM2 sounds best
 # to them (2026-11-21). LongCat read back as cleanly in a first comparison but
 # has far fewer hours behind it.
-TTS_QUALITY = ("voxcpm2", "indextts", "longcat", "kokoro")
+TTS_QUALITY = ("voxcpm2", "indextts", "longcat", "phonon", "kokoro")
 _LANG = {"zh": "chinese", "en": "english", "ja": "japanese", "ko": "korean"}
 
 
@@ -167,8 +167,8 @@ def _parser() -> argparse.ArgumentParser:
     se.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default); there is no authentication")
     se.add_argument("--port", type=int, default=8765)
     se.add_argument("--asr", default="", help="recognition model id; default: the most accurate downloaded")
-    se.add_argument("--tts", default="kokoro", choices=("kokoro", "voxcpm2", "indextts", "longcat"),
-                    help="default speech engine (warmed up at start)")
+    se.add_argument("--tts", default="auto", choices=("auto", "kokoro", "phonon", "voxcpm2", "indextts", "longcat"),
+                    help="default speech engine, warmed up at start; auto: Phonon for English if downloaded, else Kokoro")
     se.add_argument("--no-warm-up", action="store_true", help="load models on first use")
     return ap
 
@@ -454,7 +454,7 @@ def _best_voice(language: str, mixed: bool, settings) -> str | None:
     from thundertalk.core import speech
     saved = settings.get("studio_voice") or ""
     for bid in TTS_QUALITY:
-        if bid == "kokoro" and mixed:
+        if bid in ("kokoro", "phonon") and mixed:
             continue
         b = speech.backend(bid)
         if not b.is_ready():
@@ -609,7 +609,7 @@ def cmd_speak(a, out: _Out) -> dict:
     polish = bool(getattr(a, "polish", False))
     checks = not getattr(a, "no_check", False) and bid not in ("apple", *CLOUD_TTS)
     keep = getattr(JOB, "keep_models", False)        # in the app: the Speak page shares this engine
-    with model_slot(out, heavy=not keep and bid not in ("apple", "kokoro", *CLOUD_TTS)):
+    with model_slot(out, heavy=not keep and bid not in ("apple", "kokoro", "phonon", *CLOUD_TTS)):
         asr, own_asr = _readback_engine(out) if checks else (None, False)
         try:
             from thundertalk.core import tts_verify

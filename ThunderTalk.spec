@@ -11,6 +11,7 @@ hidden_imports = []
 hidden_imports += collect_submodules("pynput")
 hidden_imports += collect_submodules("sherpa_onnx")
 hidden_imports += collect_submodules("sounddevice")
+hidden_imports += collect_submodules("ptts")               # Phonon runtime (Rust extension)
 hidden_imports += collect_submodules("rubicon")
 # MLX & mlx_qwen3_asr: only import names, not full submodule trees.
 # They are lazy-loaded at runtime only when user selects an MLX model.
@@ -142,6 +143,7 @@ custom_datas += collect_data_files("sherpa_onnx")
 custom_datas += collect_data_files("transformers")
 custom_datas += collect_data_files("pypinyin")
 # The music runtime's diffusers checks these distributions' metadata at import.
+custom_datas += copy_metadata("ptts")                     # with its MIT and Apache-2.0 texts
 custom_datas += copy_metadata("requests")
 custom_datas += copy_metadata("filelock")
 custom_datas += copy_metadata("numpy")

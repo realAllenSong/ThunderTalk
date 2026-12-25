@@ -76,6 +76,8 @@ def friendly_error(code: str) -> str:
         return dialogue_error(code[9:])
     if code.startswith("decode:"):
         return t("studio.err.decode").format(msg=code[7:])
+    if "English only" in code:                # an English-only voice (Phonon) given another language
+        return t("studio.err.english_only")
     return t("studio.err.other").format(msg=code[6:] if code.startswith("other:") else code)
 
 
