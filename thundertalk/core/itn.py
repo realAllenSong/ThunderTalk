@@ -89,8 +89,6 @@ def _one_is_a_number(text: str, start: int, end: int) -> bool:
         return bool(_ONE_OCLOCK_BEFORE.search(before) or _ONE_OCLOCK_AFTER.match(after))
     if after.startswith("是不是"):
         return True
-    if nxt == "比" and after[1:2] in _ZH_DIGITS:                # 一比一
-        return True
     if nxt and _is_cjk(nxt) and nxt not in _AFTER_A_VALUE:
         return False
     if _ONE_AFTER_VALUE_WORD.search(before) or _LATIN_WORD_BEFORE.search(before):
@@ -264,6 +262,9 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
             return False
         if _is_weekday_or_grade(original_text, match.start(), match.end()):
             return False
+        before, following = original_text[:match.start()], original_text[match.end():match.end() + 2]
+        if (following[:1] == "比" and following[1:] in _ZH_DIGITS) or (before[-1:] == "比" and before[-2:-1] in _ZH_DIGITS):
+            return True                                                      # 四比三
         if core == "一":
             return _one_is_a_number(original_text, match.start(), match.end())
         # 二是…, 三是… count the points of a list; "二是不是太低" asks about a value.
