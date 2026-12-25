@@ -41,7 +41,10 @@ def tidy(text: str) -> str:
     out = _REPEAT_LONG.sub(r"\1", out)
     # Punctuation left doubled by a removal: "，，" → "，", leading "，" dropped.
     out = re.sub(r"([,，])\s*[,，]+", r"\1", out)
+    # ... "，。" → "。" ("说清楚，啊。" lost its 啊) and "。。" → "。"; "？！" and "……" are written on purpose.
+    out = re.sub(r"[,，、]\s*([。！？])", r"\1", out)
     out = re.sub(r"([。！？!?])\s*[,，]+", r"\1", out)
+    out = re.sub(r"。(?:\s*。)+", "。", out)
     out = re.sub(r"^\s*[,，、]\s*", "", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = out.strip()
