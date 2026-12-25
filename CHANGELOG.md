@@ -4,6 +4,11 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.31.0 (2026-12-25)
 
+- **Dictation knows when 一 is a word and when it is a number.** 一个, 一次, 大一, 十分 and 四川 stay words; 设成 1, 3楼 and 零下5度 become digits. 二零二七年 comes out as 2027年, and 一百万 as 100万 where it used to be 1000000. I compared old and new on 9,034 public transcript lines and read through the differences.
+- **Say a command and get the command.** "slash compact" is typed as /compact, "readme dot md" as readme.md, "allen at example dot com" as an address, "dash dash watch" as --watch. "They plan to slash prices" and 我说 slash 这个单词 keep the word.
+- **On 56 tricky dictation sentences** (synthetic voices, the whole sentence right): ThunderTalk 36, gpt-4o-transcribe 27, whisper-1 26. I tuned the new rules on these sentences, so read our number as a best case.
+- **Fixed: Whisper through your own OpenAI key translated English into Chinese** when the language was on Auto and the app was in Chinese.
+- **Fixed: deleting a model could crash the app** ([#24](https://github.com/realAllenSong/ThunderTalk/issues/24)). Qt draws the macOS wait cursor from a bitmap, and both crash reports stop there. Deleting no longer uses that cursor.
 - **30 new English voices: Phonon 31M.** American and British, women and men, made by Gradium (Apache-2.0). A 74 MB download that runs on the processor alone. In my own blind test against Kokoro I picked Phonon in 10 of 11 pairs. Each voice has a sample on the Speak page. English only, no cloning.
 - **The speech API answers sooner in English.** `thundertalk serve` speaks English with Phonon once it is downloaded, and sends the sound while the sentence is still being made. Through the server on an M3 Max, with other work running, the first sound came after 0.06 s; with Kokoro it was 0.47 s. Text with Chinese in it still goes to Kokoro, and `--tts kokoro` keeps everything there.
 - **Read back by two recognizers, 250 clips per engine:** word error on news sentences 3.6 and 3.9 % (Kokoro 4.7 and 5.0 %), on assistant replies 1.2 and 1.0 % (Kokoro 1.2 and 1.7 %).
