@@ -52,6 +52,7 @@ ALLOW = [
     ("Resources/transformers/testing_utils.py", "Hugging Face token"),
     ("Frameworks/kernels/_rust.abi3.so", "Hugging Face token"),
     ("Frameworks/scipy/*.so", "GitHub token"),
+    ("Frameworks/ptts/_ptts.abi3.so", "AWS key"),      # its list of web address endings in capitals (…BLOG, BLUE, BOFA…), looked at 2026-12-25
 ]
 TEXT_SUFFIXES = {".py", ".json", ".txt", ".md", ".cfg", ".toml", ".yaml", ".yml", ".ini", ".env", ".plist",
                  ".html", ".js", ".csv", ".sh", ".pem", ".key", ""}
