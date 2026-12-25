@@ -185,6 +185,9 @@ def expected_seconds(text: str, lang: str) -> float:
 
 
 _ABBREV = {"mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "etc", "e.g", "i.e", "st", "no", "fig", "inc", "ltd", "a.m", "p.m", "u.s", "u.k"}
+# abbreviations only when a number follows: "Dec. 19", "Apt. 4B", but "… in Dec. We left."
+_ABBREV_NUM = {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "apt", "vol", "ch", "pp",
+               "sec", "ext", "rm", "approx", "nos", "p"}
 _CLOSERS = "\"'”’)]）】」』»"
 
 
@@ -205,6 +208,8 @@ def _is_terminator(text: str, i: int) -> bool:
         word = text[j + 1:i].lower()
         if word in _ABBREV or (len(word) == 1 and word.isalpha()):
             return False                           # Dr. / e.g. / initials
+        if word in _ABBREV_NUM and text[i + 1:i + 3].strip()[:1].isdigit():
+            return False                           # Dec. 19
         return True
     return False
 

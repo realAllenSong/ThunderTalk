@@ -30,6 +30,8 @@ _PRODUCT = r"(?:[A-Za-z]*[A-Z][A-Za-z]*[A-Z0-9][A-Za-z0-9]*|[A-Z]{2,})"
 _MODEL_NO = re.compile(rf"\b({_PRODUCT})\s(\d{{3,4}})\b")
 _HYPHEN = re.compile(r"(?<=[A-Za-z])-(?=\d)")            # GPT-4o: a joiner, not a minus sign
 _NEEDS = re.compile(r"[0-9%$€£¥℃]")
+_VERSION = re.compile(r"(?<![\w.])(?!\d{1,2}\.\d{1,2}\.\d{4}\b)\d+\.\d+\.\d+(?!\.?\d)")            # 2.0.1, not 12.04.2026 or an IP address
+_ITEM_ID = re.compile(r"(?<!\w)#?([A-Z]{1,3}\d+)-(\d+)\b")               # #A7-3391
 _LONG_DIGITS = re.compile(r"(?<![\d.,])\d{7,}(?![\d.,]\d)")        # 4155550123, 20261202
 _DOLLARS_CENTS = re.compile(r"\$(\d+)\.(\d{2})(?!\d)")               # $2.50 (not $1.5 million)
 
@@ -63,9 +65,16 @@ def normalize(text: str, language: str) -> str:
     """``text`` with numbers written out for ``language`` ("chinese" or anything else = English).
     Text without digits or currency signs is returned unchanged; on any normaliser failure the
     original text is returned."""
+    zh = language in ("chinese", "zh", "cantonese")
+    if text and not zh:
+        from thundertalk.core.tts_backends.en_numbers import spell_words
+        text = spell_words(text)
     if not text or not _NEEDS.search(text):
         return text
-    zh = language in ("chinese", "zh", "cantonese")
+    if not zh:
+        from thundertalk.core.tts_backends import en_numbers as en
+        text = _VERSION.sub(lambda m: " point ".join(en.cardinal(int(n)) for n in m.group(0).split(".")), text)
+        text = _ITEM_ID.sub(lambda m: m.group(1) + " " + en.digits(m.group(2)), text)
     t = _HYPHEN.sub(" ", text)
     if zh:
         t = _MODEL_NO.sub(lambda m: m.group(1) + " " + "".join(_ZH_DIGITS[int(d)] for d in m.group(2)), t)
@@ -74,7 +83,6 @@ def normalize(text: str, language: str) -> str:
         except Exception:                                 # noqa: BLE001 - speak the text as written
             return text
         return out if out and out.strip() else text
-    from thundertalk.core.tts_backends import en_numbers as en
     t = _MODEL_NO.sub(lambda m: m.group(1) + " " + _en_model_number(m.group(2)), t)
     t = _LONG_DIGITS.sub(lambda m: en.digits(m.group(0)), t)
     t = _DOLLARS_CENTS.sub(lambda m: en.spell_numbers("$" + m.group(1) + "." + m.group(2)), t)

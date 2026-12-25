@@ -97,6 +97,53 @@ def _clock(h: int, m: int) -> str:
     return cardinal(h) + " " + ("oh " + _ONES[m] if m < 10 else cardinal(m))
 
 
+# ── words a speech model misreads ──
+_ROMAN = {"I": 1, "V": 5, "X": 10, "L": 50}
+_ROMAN_OK = re.compile(r"(?!L?$)(?:XL|L?X{0,3})(?:IX|IV|V?I{0,3})")         # 1-89, never a bare L
+# "Chapter IV" -> four. A lone "I" counts only before punctuation or the end ("Part I liked" is not a numeral).
+_NUMBERED = re.compile(r"\b(Chapter|Part|Section|Volume|Vol\.|Act|Scene|Book|Phase|Stage|Appendix|Article|Title|Type|Class|"
+                       r"Level|Grade|Tier|Figure|World War|Super Bowl)\s+([IVXL]+)\b(?!['’.-]\w)")
+# "Henry VIII" -> the eighth: names of kings, queens, popes and emperors only, and never a lone "I".
+_RULER = re.compile(r"\b(Henry|Louis|Elizabeth|George|Edward|Charles|William|James|Richard|Philip|Napoleon|Catherine|"
+                    r"Frederick|Peter|Nicholas|Alexander|Ferdinand|Francis|Leopold|Ramesses|Ptolemy|John Paul|Benedict|Pius|"
+                    r"Leo|Gregory|Innocent|Clement|Urban)\s+([IVXL]+)\b(?!-\w)")
+_CODE = re.compile(r"\b((?:code|pin|otp|passcode)(?:\s+is|\s+was|:)?\s+)(\d{4,6})\b(?![,.:]\d)", re.I)
+_SPOON = re.compile(r"(?<=\d)\s?(tsp|tbsp)\b\.?(?=\s+[a-z])|(?<=\d)\s?(tsp|tbsp)\b")
+_WORDS = ((re.compile(r"\be\.g\.,?(?=\s)", re.I), "for example,"), (re.compile(r"\bi\.e\.,?(?=\s)", re.I), "that is,"),
+          (re.compile(r"(?<=\d)\s?fps\b", re.I), " frames per second"),
+          (re.compile(r"\bApt\.?(?=\s*#?\d)"), "Apartment"), (re.compile(r"(?<![\w&])#(?=[A-Z]{0,3}\d)"), "number "))
+
+
+def _roman(s: str) -> int:
+    v = [_ROMAN[c] for c in s]
+    return sum(-a if a < b else a for a, b in zip(v, v[1:] + [0]))
+
+
+def _numbered(m: re.Match) -> str:
+    if not _ROMAN_OK.fullmatch(m.group(2)) or (m.group(2) == "I" and re.match(r"\s+\w", m.string[m.end():])):
+        return m.group(0)
+    return m.group(1) + " " + cardinal(_roman(m.group(2)))
+
+
+def _spoon(m: re.Match) -> str:
+    before = m.string[:m.start()]
+    one = re.search(r"(?:^|\s)1$", before) or re.search(r"(?:^|\s)\d+/\d+$", before)
+    return " " + {"tsp": "teaspoon", "tbsp": "tablespoon"}[m.group(1) or m.group(2)] + ("" if one else "s")
+
+
+def spell_words(text: str) -> str:
+    """English abbreviations, Roman numerals and one-time codes the way a person says them; the rest is left alone."""
+    if not text or _CJK.search(text):
+        return text
+    for rx, words in _WORDS:
+        text = rx.sub(words, text)
+    text = _NUMBERED.sub(_numbered, text)
+    text = _RULER.sub(lambda m: m.group(0) if m.group(2) == "I" or not _ROMAN_OK.fullmatch(m.group(2)) else
+                      m.group(1) + " the " + ordinal(_roman(m.group(2))), text)
+    text = _CODE.sub(lambda m: m.group(1) + digits(m.group(2)), text)
+    return _SPOON.sub(_spoon, text)
+
+
 def has_cjk(text: str) -> bool:
     return bool(_CJK.search(text))
 
