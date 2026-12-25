@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import subprocess
 import sys
 import time
@@ -58,7 +59,7 @@ ALWAYS_WITH = {"memory": ["transcribe", "speak", "compose"], "ui": ["unit"]}
 
 class Report:
     def __init__(self, out: Path) -> None:
-        self.out, self.rows, self.sounds = out, [], []
+        self.out, self.rows, self.sounds, self.notes = out, [], [], []
         self.f = open(out / "results.jsonl", "w")
 
     def add(self, area: str, check: str, ok: bool, detail: str = "", **data) -> None:
@@ -77,6 +78,8 @@ class Report:
                  f"{len(self.rows) - len(bad)} of {len(self.rows)} checks passed in {(time.time() - started) / 60:.0f} min.", ""]
         if bad:
             lines += ["## Failed", ""] + [f"- **{r['area']}/{r['check']}**: {r['detail']}" for r in bad] + [""]
+        if self.notes:
+            lines += ["## Not run", ""] + [f"- {n}" for n in self.notes] + [""]
         lines += ["## All checks", "", "| area | check | result | detail |", "|---|---|---|---|"]
         lines += [f"| {r['area']} | {r['check']} | {'pass' if r['ok'] else '**FAIL**'} | {r['detail']} |" for r in self.rows]
         lines += ["", "By ear: open listen.html (worst-scored first) and listen to at least the first ten."]
@@ -195,8 +198,25 @@ def read_back(app: str, files: list[str], out: Path) -> dict[str, str]:
 
 # ── areas ───────────────────────────────────────────────────────────────
 
+def _translation_model_here() -> bool:
+    """Complete copy only: the self-test would otherwise fetch 8.5 GB (it did, 2 GB of it, on 2026-12-25)."""
+    hub = Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache/huggingface/hub")
+    repo = hub / "models--facebook--seamless-m4t-v2-large"
+    if any((repo / "blobs").glob("*.incomplete")):
+        return False
+    for index in repo.glob("snapshots/*/model.safetensors.index.json"):
+        parts = set(json.loads(index.read_text("utf-8"))["weight_map"].values())
+        if parts and all((index.parent / f).exists() for f in parts):
+            return True
+    return False
+
+
 def area_core(app: str, r: Report, out: Path, a) -> None:
     for t in ("audio", "runtime", "apple", "vad", "burn", "translate"):
+        if t == "translate" and not _translation_model_here():
+            print("SKIP core/selftest translate: the 8.5 GB model is not on this Mac, and a check never downloads it", flush=True)
+            r.notes.append("Translation self-test not run: its 8.5 GB model is not on this Mac.")
+            continue
         p = subprocess.run([app, "--selftest", t], capture_output=True, text=True, timeout=900)
         r.add("core", f"selftest {t}", p.returncode == 0, (p.stdout + p.stderr).strip().splitlines()[-1][:160] if p.returncode else "")
     st = cli(app, "status")
