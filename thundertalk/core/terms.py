@@ -15,6 +15,8 @@ every engine's output.
 tech-dictation eval (2026-11-18) that are practically never meant literally
 ("Cloud Code" for Claude Code, "SuperBase" for Supabase). Each was checked
 against every reference transcript in the eval and training corpora.
+``by_context`` handles pairs where both words are real ("cloud"/Claude,
+100道/100刀): the rest of the take has to say which one it is.
 """
 
 from __future__ import annotations
@@ -68,6 +70,7 @@ _FIXES: list[tuple[re.Pattern, str]] = [
     (r"\bswift\s?ui\b", "SwiftUI"),
     (r"\bxcode\b", "Xcode"),
     (r"\bios\b", "iOS"),
+    (r"\bi\s+cloud\b", "iCloud"),
     (r"\banthropic\b", "Anthropic"),
     (r"\bnvidia\b", "NVIDIA"),
     (r"\bsupabase\b", "Supabase"),
@@ -94,8 +97,51 @@ _ACRONYMS = ("mcp", "cli", "api", "sdk", "llm", "json", "yaml", "cuda", "mlx", "
 _ACRONYM_RE = re.compile(_B0 + "(" + "|".join(_ACRONYMS) + ")" + _B1)
 
 
+# ── Two words that sound the same: what the rest of the take is about decides (2026-12-25) ──
+# "cloud" is Claude when the take also names AI assistants, unless it reads as the cloud (在 cloud 上, the cloud,
+# Google Cloud, Codex Cloud, cloud storage). Next to a Claude model or app name it needs no other sign.
+_ASSISTANTS = re.compile(_B0 + r"(?:chat\s?gpt|gpt(?:[\s-]?\d[\d.]*)?|codex|claude|anthropic|opus|sonnet|haiku|gemini|cursor|copilot)" + _B1, re.IGNORECASE)
+_CLOUD_MODEL = re.compile(_B0 + r"cloud(?=[\s,，、]+(?:opus|sonnet|haiku|fable)" + _B1 + ")", re.IGNORECASE)
+_CLOUD_APP = re.compile(_B0 + r"cloud(?=\s*(?:的\s*)?(?:desktop|cli|max|pro)" + _B1 + ")", re.IGNORECASE)
+_CLOUD = re.compile(_B0 + r"cloud" + _B1, re.IGNORECASE)
+_THE_CLOUD_BEFORE = re.compile(
+    r"(?:(?<![A-Za-z])(?:the|a|in|on|to|from|via|our|your|my|local|google|alibaba|ali|aws|amazon|azure|tencent|huawei|oracle|ibm|i|new|neo|private|"
+    r"public|hybrid|multi|sovereign|codex|cursor|sound|word|tt)|本地|云端?|公有|私有|阿里|腾讯|华为|谷歌|各种|这种|放到?|传到?|上传|部署[在到]?)[\s-]*(?:和|跟|或者?|or|and|vs\.?)?\s*$", re.IGNORECASE)
+_THE_CLOUD_AFTER = re.compile(
+    r"\s*(?:(?:platform|computing|storage|run|servers?|services?|providers?|native|functions?|asr|tts|engines?|models?|voices?|sync|backup|"
+    r"drive|gpus?|api|based|hosting|company|companies|infra|infrastructure|agents?|environment|session)\b|[上端里]|计算|服务|存储|环境|模型|引擎|平台|厂商|公司|同步|备份|"
+    r"(?:和|跟|or|and|vs\.?)\s*(?:本地|local))", re.IGNORECASE)
+# 100道 / 100到 is 100刀 (dollars) in a take about plans and credits: 100道的 pro plan. 100道题 stays.
+_PLAN = r"(?:plan|credits?|subscription|订阅|套餐|会员|额度|月费|年费)"
+_DOLLARS_OF_PLAN = re.compile(rf"(?<=\d)\s*[道到](?=的\s*(?:这个|那个|那种)?\s*[A-Za-z ]{{0,12}}{_PLAN})", re.IGNORECASE)
+_DOLLARS_ALONE = re.compile(r"(?<=\d)\s*道(?=的?\s*(?:[，。！？,.!?]|$|吧|了|左右|美|每个?月|一个?月|/月))")
+_ABOUT_PLANS = re.compile(_PLAN, re.IGNORECASE)
+_THINGS_IN_DAO = re.compile(r"\d\s*道\s*的?[^，。！？,.!?]{0,6}?(?:题|菜|工序|手续|防线|关卡|门|坎|光|疤|伤|裂|程序|考)|题目?|做题|刷题|考试|菜")
+
+
+def by_context(text: str) -> str:
+    """Pick between words that sound alike by what else the take says; without a clear sign nothing changes."""
+    if _ABOUT_PLANS.search(text) and not _THINGS_IN_DAO.search(text):
+        text = _DOLLARS_ALONE.sub("刀", _DOLLARS_OF_PLAN.sub("刀", text))
+    if not _CLOUD.search(text):
+        return text
+    text = _CLOUD_MODEL.sub("Claude", text)
+    assistants = bool(_ASSISTANTS.search(text))
+
+    def pick(m: re.Match) -> str:
+        before, after = m.string[max(0, m.start() - 16):m.start()], m.string[m.end():m.end() + 20]
+        if not assistants or _THE_CLOUD_BEFORE.search(before) or _THE_CLOUD_AFTER.match(after):
+            return m.group()
+        return "Claude"
+    if assistants:
+        text = _CLOUD_APP.sub(lambda m: m.group() if re.search(r"(?:google|codex|cursor|云)\s*$", m.string[:m.start()], re.I) else "Claude", text)
+    return _CLOUD.sub(pick, text)
+
+
 def normalize(text: str) -> str:
-    """Fix the spelling of known terms in recognized text (case and spacing only)."""
+    """Fix the spelling of known terms in recognized text, and pick between sound-alikes by context."""
+    if text:
+        text = by_context(text)
     if not text or not any(c.isascii() and c.isalpha() for c in text):
         return text
     for pat, rep in _MISHEARD + _FIXES:
