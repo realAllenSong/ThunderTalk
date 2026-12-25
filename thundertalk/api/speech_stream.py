@@ -13,7 +13,7 @@ matching (those belong to Studio and multiply the time to first audio).
 
 Engines: English text goes to Phonon when it is downloaded, everything else to
 Kokoro (both CPU, 24 kHz). Phonon hands over audio while it is still speaking the
-sentence, so its first bytes leave after about 20 ms (M3 Max); its silences are
+sentence, so its first bytes leave after about 30 ms (M3 Max); its silences are
 trimmed on the way through (``tighten``). The other local
 engines (VoxCPM2, IndexTTS, LongCat) work through the same backend interface
 when downloaded, but take seconds per sentence on the GPU.
