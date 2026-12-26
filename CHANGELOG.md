@@ -4,8 +4,11 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.31.1 (2026-12-26)
 
-- **Dictation tells Claude from cloud, and 刀 from 道, by what the sentence is about.** "升级到100道的 plan" comes out as 100刀, and a cloud named beside GPT or Codex as an assistant becomes Claude. "Run it in the cloud", Google Cloud and 100道题 stay as they are. On 3,904 of my own dictations the rules changed 34, and I read every one; on 45,170 lines of public test text they changed nothing.
-- **Clock times are written as times.** 九点四十 is 9:40 and 下午三点五分 is 下午3点05分. 九点四十 used to come out as the decimal 9.40.
+- **Dictation tells Claude from cloud, and 刀 from 道, by what the sentence is about.** "升级到100道的 plan" comes out as 100刀, and a cloud named beside GPT or Codex as an assistant becomes Claude. A word changes only when the words next to it say which one is meant, so "run it in the cloud", cloud credits, point cloud, 100道题 and 每天做20道 stay as they are. On 3,957 of my own dictations the rules changed 25, and I read every one; on 44,170 lines of public test text they changed nothing.
+- **No full stop in the middle of a sentence.** Long dictations are recognized in pieces while you speak, and each piece ended with a full stop: "这个 source 的这一个。笔记". After a word that cannot end a sentence the stop now goes. In 441 long dictations of mine that mended 121 places.
+- **Clock times are written as times.** 九点四十 is 9:40 and 下午三点五分 is 下午3点05分. 九点四十 used to come out as the decimal 9.40. Python 三点十二 is still the version 3.12.
+- **Rough numbers keep both digits.** 一两万 used to become 2万 and 百分之二三十 30%; they stay as you said them. 百分之三到五 is written 3%到5%.
+- **More fillers and restarts are taken out.** 呃 also goes before an English word (一个呃 reference), and 我我觉得 at the start of a clause becomes 我觉得. 告诉我我就去 stays.
 - **No more doubled punctuation.** When a filler word such as 呃 was taken out, the comma before it could stay behind and leave "，。".
 
 ## v1.31.0 (2026-12-25)

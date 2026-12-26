@@ -22,6 +22,34 @@ def has_audio_energy(samples: np.ndarray, sr: int = 16000) -> bool:
 _WORDS = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*|[^\W_]|[^\s]", re.UNICODE)
 
 
+# A long take is cut at pauses, and the recognizer ends every piece like a sentence: "发到 Twitter 的时候要。给一个成品".
+# After a word that cannot end a sentence the stop goes. 可以, 这个, 来 and 去 can end one, so they keep it.
+_NEVER_LAST = re.compile(
+    r"(?:(?<![第哪每中])一个|的这个|的那个|[，,]这个|(?<![一-鿿])这个|的时候要|把|被|(?<!不)让|(?<![发送还交])给|(?<![存现实正不])在|(?<![自])从|(?<![温暖平随饱])和|(?<![高])跟|以及|对于|关于|为了|"
+    r"我们的|你们的|他们的|(?<![A-Za-z])(?:the|a|an|of|to|for|with|my|your|our|their))$", re.IGNORECASE)
+_LEADS_ON = re.compile(
+    r"(?:但是|因为|如果|而且|所以|然后|或者|或者是|比如|比如说|就是说|(?:[，,。]|^)就是|还有就是|包括|(?<![成早])就|(?<![A-Za-z])(?:and|or|but|because|if|so|like))$", re.IGNORECASE)
+
+
+_NEW_START = re.compile(r"\s*(?:呃[，,]?\s*)?(?:[我你他她它们对]|然后|但是?|所以|因为|就(?!业|餐|诊)|都|有没有|在(?!线|职)|至少|怎么)")
+
+
+def mend_seam(left: str, right: str) -> str:
+    """``left`` without the full stop a cut put in the middle of a sentence."""
+    if not right.strip() or left[-1:] not in ("。", ".") or left.endswith(".."):
+        return left
+    body = left[:-1].rstrip()
+    last = _NEVER_LAST.search(body)
+    if last:
+        word = last.group().strip("，, ")
+        if right.lstrip().casefold().startswith(word.casefold()):       # 你得给。给用户选项: said again after the cut
+            return body[:last.start()] + last.group()[:-len(word)]
+        return body + "，" if _NEW_START.match(right) else body           # the speaker broke off: 是一个。我从日历里
+    if _LEADS_ON.search(body):
+        return body + ("，" if left[-1] == "。" else ",")
+    return left
+
+
 def join_chunks(left: str, right: str, *, overlap: bool = True) -> str:
     """Remove only a matching suffix/prefix at an overlapping audio boundary."""
     from thundertalk.core.live_preview import join_text
@@ -37,7 +65,7 @@ def join_chunks(left: str, right: str, *, overlap: bool = True) -> str:
             if keys_a == keys_b and (n >= 2 or len(keys_b[0]) >= 3):
                 right = right[b[n - 1].end():].lstrip(" ,，。.!！?？;；:：")
                 break
-    return join_text(left, right)
+    return join_text(mend_seam(left, right), right)
 
 
 _PAD_S = 0.15          # audio kept on both sides of a span as context

@@ -63,7 +63,7 @@ _ZH_NUMERIC_PREDICATE_NEXT = frozenset("是")
 _ONE_AFTER_VALUE_WORD = re.compile(
     r"(?:等于|设为|设成|设置为|改为|改成|变成|写成|写|选|选项|版本|编号|序号|数字|参数|数值|级别|为|是|到|至|加|减|乘以|除以)\s?$")
 _ONE_OCLOCK_BEFORE = re.compile(r"(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|半夜|今晚|明晚|昨晚)\s?$")
-_ONE_OCLOCK_AFTER = re.compile(r"点(?:钟|整|半(?!点)|[零〇一二三四五]?十?[零〇一二三四五六七八九十]分)")
+_ONE_OCLOCK_AFTER = re.compile(r"点(?:钟|整|半(?!点)|[零〇一二三四五]?十?[零〇一二三四五六七八九十]分(?!钟))")
 _ONE_MONTH_AFTER = re.compile(r"月(?:份|初|底|中旬|上旬|下旬|\d|[一二三四五六七八九十]{1,3}[号日]|(?![\u4e00-\u9fff]))")
 _ONE_LABEL_BEFORE = re.compile(r"(?<![A-Za-z])[A-Za-z]\s?$")
 _LATIN_WORD_BEFORE = re.compile(r"[A-Za-z]\s?$")
@@ -83,7 +83,7 @@ def _one_is_a_number(text: str, start: int, end: int) -> bool:
         return bool(_ONE_MONTH_AFTER.match(after)) or prev == "年"
     if nxt == "日":
         return prev == "月"
-    if nxt in ("号", "岁"):
+    if nxt in ("号", "岁") or after.startswith("倍速"):
         return True
     if nxt == "元":
         return after[1:2] not in ("化", "论", "一", "二")       # 一元化, 一元论, 一元二次方程
@@ -158,14 +158,14 @@ def _cjk_density_around(text: str, start: int, end: int) -> int:
 _ZH_NUM_RE = re.compile(
     r"[负負]?"
     r"[零〇一二两三四五六七八九十拾百佰千仟万亿]+"
-    r"(?:点[零〇一二两三四五六七八九]+(?![零〇一二两三四五六七八九十拾]))?"      # 一点二十多岁 is no decimal
+    r"(?:点[零〇一二两三四五六七八九]+(?![零〇一二两三四五六七八九十拾]|点[零〇一二两三四五六七八九十]))?"      # no decimals: 一点二十多岁, 三点四点五点
 )
 
 _ZH_TITLE_RE = re.compile(r"《[^》]*》")
 # Set phrases with number characters in them: never digits, wherever they stand.
 _ZH_PHRASES_RE = re.compile(
     r"十有八九|十全十美|十字(?!节)|十足|十万火急|十恶不赦|十年如一日|十里八乡|十拿九稳|五光十色|一五一十|一目十行|以一当十|神气十足|"
-    r"十分(?=[\u4e00-\u9fff])(?![钟之制满到左的])|三三两两|二次元|五月天|三令五申|三番五次|隔三差五|丢三落四|颠三倒四|朝三暮四|"
+    r"十分(?=[\u4e00-\u9fff])(?!满分|[钟之制到左的])|三三两两|二次元|五月天|三令五申|三番五次|隔三差五|丢三落四|颠三倒四|朝三暮四|"
     r"五十步笑百步|不管三七二十一|合二为一|三合一|二合一|九九归一|七零八落|[零五六七八九]零后|十万八千里|三十而立|四十不惑|五十知天命|六十花甲|一二三四五(?=[，,]?\s?上山)|"
     r"(?<!月)初(?:十[一二三四五]?|[一二三四五六七八九])(?:十五)?(?!步|级)|三百六十行|八九不离十|九九八十一难|一百八十度大转弯|百分百|千千万万|成千上万|千言万语|千方百计")
 
@@ -181,6 +181,13 @@ _ZH_PERCENT_RE = re.compile(
     r"|\d+(?:\.\d+)?)"
     r")"
 )
+
+
+# 一两万, 三五百, 二三十: "about", said with two digits in a row. As one number it lost the first digit (2万).
+_ROUGHLY = re.compile(r"[一二两三四五六七八九]{2}[十百千万亿]")
+_ZH_PERCENT_RANGE_RE = re.compile(
+    r"百分之([零〇一二两三四五六七八九十百]+(?:点[零〇一二三四五六七八九]+)?|\d+(?:\.\d+)?)\s*([到至])\s*"
+    r"([零〇一二两三四五六七八九十百]+(?:点[零〇一二三四五六七八九]+)?|\d+(?:\.\d+)?)(?=\s*(?:[，。！？、,.!?;；]|$|的|了|吧|之间|左右|以上|以下))")
 
 
 def _build_title_ranges(text: str) -> list[tuple[int, int]]:
@@ -199,6 +206,8 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
     text = match.group()
     core = text.lstrip("负負")
 
+    if "点" in core and re.search(r"[零〇一二两三四五六七八九十]点$", original_text[max(0, match.start() - 2):match.start()]):
+        return False                                             # 三点四点五点: hours in a row, no decimal in them
     if core == "一点一" and original_text[match.end():match.end() + 1] in ("点", "滴"):    # 一点一点来, 一点一滴
         return False
 
@@ -210,6 +219,8 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
     # would corrupt "百分之五" into "0分之5". 十/拾 IS the exception
     # because it's idiomatically spoken as the number 10
     # (十块钱 / 数十), and _parse_zh_integer special-cases it.
+    if _ROUGHLY.search(core) or any(part.count("十") > 1 for part in re.split("[万亿]", core)):
+        return False                                             # 一两万, 二三十; 二十二十五 (two numbers run together)
     has_digit = any(c in _ZH_DIGITS for c in core)
     has_decimal = "点" in core
     if not has_digit and not has_decimal:
@@ -266,8 +277,9 @@ def _should_convert_zh(match: re.Match, original_text: str, title_ranges: list[t
         if _is_weekday_or_grade(original_text, match.start(), match.end()):
             return False
         before, following = original_text[:match.start()], original_text[match.end():match.end() + 2]
-        if (following[:1] == "比" and following[1:] in _ZH_DIGITS) or (before[-1:] == "比" and before[-2:-1] in _ZH_DIGITS):
-            return True                                                      # 四比三
+        if ((following[:1] in ("比", "乘") and following[1:] and (following[1:] in _ZH_DIGITS or following[1:] == "十"))
+                or (before[-1:] == "比" and (before[-2:-1] in _ZH_DIGITS or before[-2:-1] == "十"))):
+            return True                                                      # 四比三, 九比十六, 七乘二十四
         if core == "一":
             return _one_is_a_number(original_text, match.start(), match.end())
         # 二是…, 三是… count the points of a list; "二是不是太低" asks about a value.
@@ -388,6 +400,8 @@ def _convert_percent(match: re.Match) -> str:
     """
     body = match.group(1)
 
+    if _ROUGHLY.search(body):                                    # 百分之二三十
+        return match.group()
     if _DIGIT_NUM_RE.fullmatch(body):
         return f"{body}%"
 
@@ -447,9 +461,27 @@ _ZH_CLOCK_RE = re.compile(
     rf"(?P<day>{_DAY}(?:的|大概|大约|差不多|是|在)?)?"
     r"(?<![零〇一二两三四五六七八九十百千万亿点第这那有几])"
     r"(?P<h>二十[一二三四]?|十[一二三四五六七八九]?|[零一二两三四五六七八九])点"
-    r"(?:(?P<quarter>[一三]刻)|(?P<m>[二三四五]?十[一二三四五六七八九]?|[零〇][一二三四五六七八九]|[五](?=分))(?P<fen>分(?!之))?)"
+    r"(?:(?P<quarter>[一三]刻)|(?P<m>[二三四五]?十[一二三四五六七八九]?|[零〇][一二三四五六七八九]|[五](?=分))(?P<fen>分(?![之钟]))?)"
     r"(?![零〇一二两三四五六七八九十百千万亿点])")
 # 晚一点十五号再说, 大一点二十块: 一点 is "a bit" there, not one o'clock.
+# A version or a price, not a time: Python 三点十二, 版本号是一点三十一, 四点二十块钱.
+_VERSION_BEFORE = re.compile(
+    r"(?:版本号?|升级到|更新到|回退到|降级到|(?<![A-Za-z])(?:version|ver|v|python|node|swift|xcode|macos|ios|ipados|cuda|java|go|rust|ruby|php|react|vue|"
+    r"next\.?js|django|ubuntu|android|gpt|qwen|claude|opus|sonnet|haiku|fable|gemini|grok|kimi|glm|deepseek|llama|codex|whisper|thunder\s?talk))"
+    r"\s*(?:版本|号)?\s*(?:是|为|到|的)?\s*$", re.IGNORECASE)
+_VERSION_AFTER = re.compile(r"\s*(?:这个|那个)?\s*(?:版本|版(?!权|面|块|图)|version)", re.IGNORECASE)
+_PRICE_AFTER = re.compile(r"\s*(?:块|元|美元|美金|美刀|刀|欧元|英镑)")
+_VERSION_PART = r"(?:[二三四五六七八九]?十[一二三四五六七八九]?|[零〇]?[零〇一二三四五六七八九])"      # not 五点二五点三: that is 5.2 and 5.3
+_ZH_VERSION_RE = re.compile(rf"(?<![零〇一二两三四五六七八九十百千万亿点])({_VERSION_PART})点({_VERSION_PART})点({_VERSION_PART})(?![零〇一二两三四五六七八九十百千万亿点个])")
+
+
+def _convert_version(m: re.Match) -> str:
+    """升级到一点三十一点一 → 1.31.1. Only where a version is being named: 三点四点五个人 is not one."""
+    if not (_VERSION_BEFORE.search(m.string[:m.start()][-24:]) or _VERSION_AFTER.match(m.string, m.end())):
+        return m.group()
+    return ".".join(str(_parse_zh_integer(p)) if "十" in p else _digits_only(p) for p in m.groups())
+
+
 _A_BIT_BEFORE = "早晚快慢多少大小高低差好便宜贵长短近远轻重"
 
 
@@ -458,6 +490,11 @@ def _convert_clock(m: re.Match) -> str:
     nxt = text[m.end():m.end() + 1]
     if m.group("h") == "一" and not day and text[max(0, m.start("h") - 1):m.start("h")] in tuple(_A_BIT_BEFORE):
         return m.group()
+    if nxt == "分":                                             # 早一点十五分钟: a length of time
+        return m.group()
+    if not day and not m.group("quarter") and not m.group("fen") and "十" in minutes and (
+            _VERSION_BEFORE.search(text[:m.start("h")][-24:]) or _VERSION_AFTER.match(text, m.end()) or _PRICE_AFTER.match(text, m.end())):
+        return f"{_parse_zh_integer(m.group('h'))}.{_parse_zh_integer(minutes):02d}"      # Python 3.12, 4.20块
     hour = _parse_zh_integer(m.group("h"))
     if hour is None or hour > 24:
         return m.group()
@@ -787,6 +824,9 @@ def normalize_numbers(text: str) -> str:
             return m.group()
         return _convert_percent(m)
 
+    # 百分之三到五 → 3%到5%: the sign belongs to both ends.
+    text = _ZH_PERCENT_RANGE_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else f"百分之{m.group(1)}{m.group(2)}百分之{m.group(3)}", text)
+    title_ranges = _build_title_ranges(text)
     result = _ZH_PERCENT_RE.sub(_percent_replacer, text)
 
     # Title ranges may have shifted after the percent substitution
@@ -813,6 +853,8 @@ def normalize_numbers(text: str) -> str:
 
     result = _ZH_READ_OUT_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _digits_only(m.group()), result)
     result = _ZH_HEIGHT_RE.sub(lambda m: f"{_digits_only(m.group(1))}米{_digits_only(m.group(2))}", result)
+    title_ranges = _build_title_ranges(result)
+    result = _ZH_VERSION_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _convert_version(m), result)
     title_ranges = _build_title_ranges(result)
     result = _ZH_CLOCK_RE.sub(lambda m: m.group() if _in_title(m.start(), title_ranges) else _convert_clock(m), result)
     title_ranges = _build_title_ranges(result)
