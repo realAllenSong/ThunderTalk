@@ -99,7 +99,9 @@ def menu_bar_icon_visible() -> bool:
         if QGuiApplication.platformName() != "cocoa":
             return True
         bars = [w for w in AppKit.NSApp.windows() if "StatusBar" in str(w.className())]
-        return any(w.isVisible() and w.frame().size.width > 0
+        # An icon without room: macOS 15 and 26 mark its window as covered, macOS 27 calls it visible
+        # and parks it above the screens (measured on 15.6, 26.7.3 and 27.0.1).
+        return any(w.isVisible() and w.frame().size.width > 0 and w.screen() is not None
                    and w.occlusionState() & AppKit.NSWindowOcclusionStateVisible for w in bars)
     except Exception as exc:                  # noqa: BLE001 - when in doubt, behave as before
         print(f"[Tray] visibility unknown: {type(exc).__name__}")

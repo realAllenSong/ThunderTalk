@@ -140,11 +140,15 @@ def test_icon_visibility_reads_the_real_window(monkeypatch):
     from PySide6.QtGui import QGuiApplication
     monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
 
-    def bar(occlusion, width=38.0, name="NSStatusBarWindow"):
-        return types.SimpleNamespace(className=lambda: name, isVisible=lambda: True, occlusionState=lambda: occlusion,
+    def bar(occlusion, width=38.0, name="NSStatusBarWindow", screen="main", shown=True):
+        return types.SimpleNamespace(className=lambda: name, isVisible=lambda: shown,
+                                     occlusionState=lambda: occlusion, screen=lambda: screen,
                                      frame=lambda: types.SimpleNamespace(size=types.SimpleNamespace(width=width)))
     for windows, seen in (([bar(8194)], True), ([bar(8192)], False), ([bar(8194, 0.0)], False), ([], False),
-                          ([bar(8192), bar(8194)], True), ([bar(8194, name="NSWindow")], False)):
+                          ([bar(8192), bar(8194)], True),
+                          # macOS 27: no room = "visible" but off every screen; switched off = not shown
+                          ([bar(8194, screen=None)], False), ([bar(8194, shown=False)], False),
+                          ([bar(8194, name="NSWindow")], False)):
         monkeypatch.setattr(AppKit, "NSApp", types.SimpleNamespace(windows=lambda w=windows: w))
         assert platform_utils.menu_bar_icon_visible() is seen
 
