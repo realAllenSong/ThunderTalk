@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "language": "en",
     "launch_at_startup": False,
     "silent_launch": True,
+    "close_action": "menu_bar",   # closing the window: "menu_bar" | "dock" (keep the Dock icon too) | "quit"
     "last_start_at": 0,       # tells the first start after a login from later ones (core/launch.py)
     "transcription_language": "auto",
     "save_to_clipboard": True,

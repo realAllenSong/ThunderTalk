@@ -1,0 +1,139 @@
+"""Closing the window, the hidden menu bar icon, and the log of freezes and crashes."""
+import json
+import subprocess
+import sys
+import textwrap
+import time
+import types
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from thundertalk.core import health, platform_utils
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(health, "_state", {"on": False, "file": None, "timer": None, "beat": 0.0, "mark": None})
+    hooks = sys.excepthook, health.threading.excepthook
+    yield tmp_path
+    health.faulthandler.cancel_dump_traceback_later()
+    health.faulthandler.disable()
+    sys.excepthook, health.threading.excepthook = hooks
+
+
+def _events(home):
+    return [json.loads(x) for x in (home / ".thundertalk/logs/app.log").read_text().splitlines()]
+
+
+def _window(monkeypatch, action, seen):
+    from thundertalk.ui import main_window
+    calls = []
+    monkeypatch.setattr(platform_utils, "menu_bar_icon_visible", lambda: seen)
+    monkeypatch.setattr(platform_utils, "deactivate_app", lambda: calls.append("dock icon gone"))
+    monkeypatch.setattr(main_window, "quit_app", lambda: calls.append("quit"))
+    me = types.SimpleNamespace(hide=lambda: calls.append("hidden"), _settings={"close_action": action})
+    main_window.MainWindow.closeEvent(me, types.SimpleNamespace(ignore=lambda: None))
+    return calls
+
+
+@pytest.mark.parametrize("action,seen,expected", [
+    ("menu_bar", True, ["hidden", "dock icon gone"]),
+    ("menu_bar", False, ["hidden"]),                       # notch or macOS setting: the Dock icon stays
+    ("dock", True, ["hidden"]),
+    ("dock", False, ["hidden"]),
+    ("quit", True, ["hidden", "quit"]),
+])
+def test_closing_the_window(monkeypatch, action, seen, expected):
+    assert _window(monkeypatch, action, seen) == expected
+
+
+def test_a_run_that_never_quit_is_noted(home):
+    health.start(True)
+    health._state.update(on=False)                         # crashed: no quitting()
+    health.start(True)
+    health.quitting()
+    health._state.update(on=False)
+    health.start(True)
+    names = [e["event"] for e in _events(home)]
+    assert names == ["start", "last_run_did_not_quit", "start", "quit", "start"]
+    assert (home / ".thundertalk/logs/app.log").stat().st_mode & 0o777 == 0o600
+
+
+def test_logging_off_writes_nothing(home):
+    health.start(False)
+    health.event("x")
+    health.quitting()
+    assert not (home / ".thundertalk").exists()
+
+
+def test_exception_words_stay_out_of_the_log(home, monkeypatch):
+    monkeypatch.setattr(sys, "excepthook", lambda *_: None)
+    health.start(True)
+    try:
+        raise ValueError("my dictated secret")
+    except ValueError as exc:
+        sys.excepthook(ValueError, exc, exc.__traceback__)
+    raw = (home / ".thundertalk/logs/app.log").read_text()
+    assert "ValueError" in raw and "secret" not in raw
+
+
+def test_a_freeze_is_noted_with_the_code_that_froze(home, monkeypatch):
+    monkeypatch.setattr(health, "FREEZE_S", 0.2)
+    health.start(True)
+
+    def stuck_here():
+        time.sleep(0.5)
+    health.beat()
+    stuck_here()
+    health.beat()
+    assert _events(home)[-1]["event"] == "froze"
+    assert "stuck_here" in (home / ".thundertalk/logs/freeze.log").read_text()
+
+
+def test_export_has_logs_and_crash_reports_only(home):
+    (home / "Desktop").mkdir()
+    reports = home / "Library/Logs/DiagnosticReports"
+    reports.mkdir(parents=True)
+    (reports / "ThunderTalk-2026-12-26-1.ips").write_text("{}")
+    (reports / "Other-2026.ips").write_text("{}")
+    health.start(True)
+    (home / ".thundertalk/history.jsonl").write_text("private")
+    out = health.export({"cleanup_api_key": "sk-1", "hotwords": ["Allen"], "close_action": "dock"})
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        info = z.read("info.json").decode()
+    assert "crash-reports/ThunderTalk-2026-12-26-1.ips" in names and "logs/app.log" in names
+    assert not any("Other" in n or "history" in n or "running" in n for n in names)
+    assert "sk-1" not in info and "Allen" not in info and '"close_action": "dock"' in info
+
+
+def test_leaving_finishes_background_writes_and_hooks(tmp_path):
+    code = textwrap.dedent("""
+        import atexit, threading, time
+        from thundertalk.app import _leave
+        atexit.register(lambda: print("hook"))
+        threading.Thread(target=lambda: (time.sleep(.3), print("written"))).start()
+        _leave(5)
+    """)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                       cwd=Path(__file__).parents[1], env={**__import__("os").environ, "HOME": str(tmp_path)})
+    assert r.returncode == 5 and r.stdout.split() == ["written", "hook"]
+
+
+def test_icon_visibility_reads_the_real_window(monkeypatch):
+    if sys.platform != "darwin":
+        pytest.skip("macOS only")
+    import AppKit
+    from PySide6.QtGui import QGuiApplication
+    monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
+
+    def bar(occlusion, width=38.0, name="NSStatusBarWindow"):
+        return types.SimpleNamespace(className=lambda: name, isVisible=lambda: True, occlusionState=lambda: occlusion,
+                                     frame=lambda: types.SimpleNamespace(size=types.SimpleNamespace(width=width)))
+    for windows, seen in (([bar(8194)], True), ([bar(8192)], False), ([bar(8194, 0.0)], False), ([], False),
+                          ([bar(8192), bar(8194)], True), ([bar(8194, name="NSWindow")], False)):
+        monkeypatch.setattr(AppKit, "NSApp", types.SimpleNamespace(windows=lambda w=windows: w))
+        assert platform_utils.menu_bar_icon_visible() is seen

@@ -80,6 +80,32 @@ def deactivate_app() -> None:
     _objc.objc_msgSend(_NSApp, _objc.sel_registerName(b"setActivationPolicy:"), 1)
 
 
+def show_dock_icon() -> None:
+    """The Dock icon back, without coming to the front."""
+    if _SYSTEM == "Darwin" and _init_objc():
+        _objc.objc_msgSend.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long]
+        _objc.objc_msgSend(_NSApp, _objc.sel_registerName(b"setActivationPolicy:"), 0)
+
+
+def menu_bar_icon_visible() -> bool:
+    """Is our menu bar icon really on screen? macOS drops icons that do not fit beside the notch and,
+    since macOS 26, lets the user switch an app's icon off; Qt reports the icon as shown either way.
+    True when there is nothing to ask (no Cocoa, no icon yet is False)."""
+    if _SYSTEM != "Darwin":
+        return True
+    try:
+        import AppKit
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() != "cocoa":
+            return True
+        bars = [w for w in AppKit.NSApp.windows() if "StatusBar" in str(w.className())]
+        return any(w.isVisible() and w.frame().size.width > 0
+                   and w.occlusionState() & AppKit.NSWindowOcclusionStateVisible for w in bars)
+    except Exception as exc:                  # noqa: BLE001 - when in doubt, behave as before
+        print(f"[Tray] visibility unknown: {type(exc).__name__}")
+        return True
+
+
 def on_reopen(show):
     """Call *show* when the user opens the app again (Finder, Dock, Spotlight, ``open``) while it is
     running. Qt only marks the app active, so with the window closed nothing would appear.

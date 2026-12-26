@@ -620,6 +620,14 @@ class SettingsPage(QWidget):
         t2.toggled_signal.connect(lambda v: self._settings.set("silent_launch", v))
         card2.add_row("settings.startup.silent.label", "settings.startup.silent.desc", t2, sep=True)
 
+        self._close_combo = self._combo(230)
+        for key in ("menu_bar", "dock", "quit"):
+            self._close_combo.addItem(t(f"settings.close.{key}"), key)
+        self._close_combo.setCurrentIndex(max(0, self._close_combo.findData(self._settings.get("close_action"))))
+        self._close_combo.currentIndexChanged.connect(
+            lambda i: self._settings.set("close_action", self._close_combo.itemData(i) or "menu_bar"))
+        card2.add_row("settings.close.label", "settings.close.desc", self._close_combo, sep=True)
+
         perf = self._card("settings.section.upkeep")
         self._mem_combo = self._combo(230)
         self._mem_combo.addItem(t("settings.memory.high"), "high")
@@ -646,6 +654,11 @@ class SettingsPage(QWidget):
         self._open_btn.setMinimumWidth(120)
         self._open_btn.clicked.connect(self._open_log_dir)
         logs.add_row("settings.logs.dir", "", self._open_btn, sep=True)
+
+        self._diag_btn = theme.make_button(t("settings.diag.go"), "secondary", 34, font_px=12)
+        self._diag_btn.setMinimumWidth(120)
+        self._diag_btn.clicked.connect(self._export_diagnostics)
+        logs.add_row("settings.diag.label", "settings.diag.desc", self._diag_btn, sep=True)
 
         setup = perf
         self._setup_btn = theme.make_button(t("onb.rerun.go"), "secondary", 34, font_px=12)
@@ -767,6 +780,9 @@ class SettingsPage(QWidget):
         self._mem_combo.setItemText(1, t("settings.memory.low"))
         self._mem_restart_hint.setText(t("settings.memory.restart_hint"))
         self._open_btn.setText(t("settings.logs.open"))
+        self._diag_btn.setText(t("settings.diag.go"))
+        for i in range(self._close_combo.count()):
+            self._close_combo.setItemText(i, t(f"settings.close.{self._close_combo.itemData(i)}"))
         self._setup_btn.setText(t("onb.rerun.go"))
         self._mic_combo.setItemText(0, self._auto_label())
         self._voice_record.setText(t("settings.my_voice.record"))
@@ -792,6 +808,18 @@ class SettingsPage(QWidget):
         # ASR is already loaded with the previous setting; the new value
         # only takes effect on the next model load.
         self._mem_restart_hint.show()
+
+    def _export_diagnostics(self) -> None:
+        from thundertalk.core import health
+        try:
+            path = health.export(self._settings)
+        except OSError as exc:
+            self._diag_btn.setText(t("settings.diag.failed"))
+            health.event("export_failed", type=type(exc).__name__)
+            return
+        self._diag_btn.setText(t("settings.diag.done"))
+        if platform.system() == "Darwin":
+            subprocess.run(["open", "-R", str(path)], check=False)
 
     def _open_log_dir(self) -> None:
         log_dir = Path.home() / ".thundertalk"

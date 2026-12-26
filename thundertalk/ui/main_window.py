@@ -47,6 +47,13 @@ def _nav_items() -> list[str]:
             t("nav.studio"), t("nav.settings"), t("nav.about")]
 
 
+def quit_app() -> None:
+    """Quit as the menu does, once the close click has been dealt with."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    QTimer.singleShot(0, QApplication.quit)
+
+
 class _Canvas(QWidget):
     """Central widget: plain paper behind the pages."""
 
@@ -710,8 +717,17 @@ class MainWindow(QMainWindow):
     # ── Close to tray ────────────────────────────────────────────
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Hide to system tray and return to accessory mode."""
+        """Leave the window, not the app (unless Settings says quit). The Dock icon goes too, but only
+        while the menu bar icon can be seen: with neither, the app would look as if it had quit."""
         event.ignore()
         self.hide()
-        from thundertalk.core.platform_utils import deactivate_app
-        deactivate_app()
+        action = self._settings.get("close_action")
+        if action == "quit":
+            quit_app()
+            return
+        from thundertalk.core import health
+        from thundertalk.core.platform_utils import deactivate_app, menu_bar_icon_visible
+        seen = menu_bar_icon_visible()
+        health.event("window_closed", icon_visible=seen, action=action)
+        if action != "dock" and seen:
+            deactivate_app()

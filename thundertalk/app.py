@@ -62,6 +62,28 @@ def _exit_within(seconds: float, code: int) -> None:
     timer.start()
 
 
+def _leave(code: int) -> None:
+    """Quit without taking the interpreter apart. MLX frees its compiled functions as the main thread
+    ends, after Python is gone, and every quit after a dictation crashed there: "ThunderTalk quit
+    unexpectedly", with a Reopen button (seen on 1.28.0 and 1.31.1). The exit hooks still run."""
+    import atexit
+    import os
+
+    from thundertalk.core import health
+    _exit_within(8.0, code)
+    try:
+        threading._shutdown()                 # as Python would: background writes finish first
+        atexit._run_exitfuncs()
+    finally:
+        health.quitting()
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except (AttributeError, OSError, ValueError):
+                pass
+        os._exit(code)
+
+
 # Seconds of pure digital zeros before we call a microphone deaf.
 SILENT_MIC_S = 0.8
 
@@ -550,6 +572,8 @@ def main() -> None:
     app.setWindowIcon(app_icon())
 
     settings = Settings()
+    from thundertalk.core import health
+    health.start(bool(settings.get("log_enabled")))
     history = HistoryStore()
     pipe = Pipeline(settings)
     # A take in flight survives the app going away (quit, update, crash, kill):
@@ -1786,6 +1810,12 @@ def main() -> None:
         if quiet:
             from thundertalk.core.platform_utils import set_accessory_app
             set_accessory_app()                      # no Dock icon either, as after closing the window
+
+            def _icon_or_dock() -> None:
+                from thundertalk.core.platform_utils import menu_bar_icon_visible, show_dock_icon
+                if not window.isVisible() and (settings.get("close_action") == "dock" or not menu_bar_icon_visible()):
+                    show_dock_icon()                 # the menu bar is settled by now; never leave both icons away
+            QTimer.singleShot(8000, _icon_or_dock)
             return
         window.show()
         window.raise_()
@@ -1928,6 +1958,6 @@ def main() -> None:
         QTimer.singleShot(2500, lambda: window.show_toast(
             t("toast.update_rolled_back").format(version=_taken_back), "info", 9000))
 
+    health.watch(app)
     code = app.exec()
-    _exit_within(8.0, code)
-    sys.exit(code)
+    _leave(code)
