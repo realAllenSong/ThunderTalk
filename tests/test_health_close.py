@@ -137,3 +137,26 @@ def test_icon_visibility_reads_the_real_window(monkeypatch):
                           ([bar(8192), bar(8194)], True), ([bar(8194, name="NSWindow")], False)):
         monkeypatch.setattr(AppKit, "NSApp", types.SimpleNamespace(windows=lambda w=windows: w))
         assert platform_utils.menu_bar_icon_visible() is seen
+
+
+def test_unknown_option_never_opens_the_app(monkeypatch, capsys):
+    import sys
+    import pytest
+    import thundertalk
+    from thundertalk import app as app_module
+
+    def opened(*_):
+        raise AssertionError("the app was opened")
+    monkeypatch.setattr(app_module, "QApplication", opened)
+    for option, code in (("--help", 0), ("--version", 0), ("--anything", 2)):
+        monkeypatch.setattr(sys, "argv", ["ThunderTalk", option])
+        with pytest.raises(SystemExit) as stop:
+            app_module.main()
+        assert stop.value.code == code
+    assert thundertalk.__version__ in capsys.readouterr().out
+
+
+def test_options_from_macos_still_open_the_app():
+    from thundertalk.app import _option_answer
+    for argv in ([], ["-psn_0_12345"], ["-AppleLanguages", "(en)"], ["--multiprocessing-fork", "x"]):
+        assert _option_answer(argv) is None

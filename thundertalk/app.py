@@ -543,6 +543,32 @@ def _start_service(settings, pipe) -> None:
     QApplication.instance().aboutToQuit.connect(svc.stop)
 
 
+USAGE = """ThunderTalk %s
+
+Without options this opens the app. Options:
+  --cli …         command line tools (--cli --help lists them)
+  --mcp           MCP server over stdio
+  --selftest …    checks of this copy of the app
+  --version, --help"""
+
+
+def _option_answer(argv: list[str]) -> tuple[int, str] | None:
+    """(exit code, text) for an option that must not open the app, else None.
+
+    An unknown option used to start a second, complete ThunderTalk. Only
+    ``--words`` count: macOS itself passes ``-psn_…`` and ``-AppleLanguages``."""
+    first = argv[0] if argv else ""
+    if not first.startswith("--") or first.startswith("--multiprocessing"):
+        return None
+    from thundertalk import __version__
+    usage = USAGE % __version__
+    if first == "--version":
+        return 0, __version__
+    if first == "--help":
+        return 0, usage
+    return 2, f"Unknown option {first}\n\n{usage}"
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--cli":
         from thundertalk import cli
@@ -558,6 +584,10 @@ def main() -> None:
             sys.stdout.flush()
             os._exit(code)
         sys.exit(code)
+    answer = _option_answer(sys.argv[1:])
+    if answer is not None:
+        print(answer[1], file=sys.stderr if answer[0] else sys.stdout, flush=True)
+        sys.exit(answer[0])
     qInstallMessageHandler(_qt_message_filter)
     app = QApplication(sys.argv)
     from thundertalk.ui import theme as _theme
