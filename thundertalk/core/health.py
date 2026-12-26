@@ -12,6 +12,7 @@ import faulthandler
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ from pathlib import Path
 
 FREEZE_S = 6.0            # the window has not answered for this long: note what every thread is doing
 BEAT_MS = 1000
+SYSTEM_REPORTS = Path("/Library/Logs/DiagnosticReports")
 _MAX = 400_000
 
 _state: dict = {"on": False, "file": None, "timer": None, "beat": 0.0, "mark": None}
@@ -149,26 +151,38 @@ def quitting() -> None:
         pass
 
 
+def _report_folders() -> list[Path]:
+    """Crashes land in the user's folder; hangs, CPU and disk reports in the system-wide one."""
+    mine = Path.home() / "Library/Logs/DiagnosticReports"
+    return [mine, mine / "Retired", SYSTEM_REPORTS]
+
+
+def _report_name(name: str) -> str:
+    """macOS puts the Mac's name in it ("Anna's-MacBook"); keep the time and the kind."""
+    when = re.search(r"\d{4}-\d{2}-\d{2}-\d{6}", name)
+    kind = re.search(r"(\.\w+_resource)?\.\w+$", name)
+    return f"ThunderTalk-{when[0] if when else 'report'}{kind[0] if kind else ''}"
+
+
 def export(settings, to: Path | None = None) -> Path:
-    """One zip on the Desktop: the logs above, the audio log, macOS's own crash reports of ThunderTalk,
-    this Mac's model and a few settings. No text, recordings, history or keys."""
+    """One zip on the Desktop: the logs above, the audio log, macOS's own reports of ThunderTalk
+    (crashes, hangs, heavy use), this Mac's model and a few settings. No text, recordings, history or keys."""
     to = to or Path.home() / "Desktop"
     out = to / f"ThunderTalk-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     keep = ("active_model_id", "press_mode", "hotkey", "memory_mode", "live_preview", "finish_while_speaking",
             "my_voice_only", "launch_at_startup", "silent_launch", "close_action", "mute_speakers", "overlay_position",
             "last_run_version", "log_enabled")
     info = {"machine": machine(), "settings": {k: settings.get(k) for k in keep}}
-    reports = Path.home() / "Library/Logs/DiagnosticReports"
-    found = [p for d in (reports, reports / "Retired") if d.is_dir() for p in d.glob("ThunderTalk*")
+    found = [p for d in _report_folders() if d.is_dir() for p in d.glob("ThunderTalk*")
              if p.suffix in (".ips", ".hang", ".spin", ".diag")]
     found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=1))
         for p in sorted(folder().glob("*.log*")):
             z.write(p, f"logs/{p.name}")
-        for p in found[:20]:
-            try:
-                z.write(p, f"crash-reports/{p.name}")
+        for n, p in enumerate(found[:20], 1):
+            try:                               # system-wide reports can be closed to a non-admin account
+                z.write(p, f"crash-reports/{n:02}-{_report_name(p.name)}")
             except OSError:
                 continue
     return out

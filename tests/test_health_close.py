@@ -93,11 +93,18 @@ def test_a_freeze_is_noted_with_the_code_that_froze(home, monkeypatch):
     assert "stuck_here" in (home / ".thundertalk/logs/freeze.log").read_text()
 
 
-def test_export_has_logs_and_crash_reports_only(home):
+def test_export_has_logs_and_crash_reports_only(home, monkeypatch):
     (home / "Desktop").mkdir()
     reports = home / "Library/Logs/DiagnosticReports"
     reports.mkdir(parents=True)
-    (reports / "ThunderTalk-2026-12-26-1.ips").write_text("{}")
+    (reports / "ThunderTalk-2026-12-26-005333.ips").write_text("{}")
+    system = home / "system"
+    system.mkdir()
+    monkeypatch.setattr(health, "SYSTEM_REPORTS", system)
+    (system / "ThunderTalk_2026-12-25-014324_Annas-MacBook.cpu_resource.diag").write_text("cpu")
+    closed = system / "ThunderTalk_2026-12-25-014325_Annas-MacBook.hang"
+    closed.write_text("no permission")
+    closed.chmod(0)
     (reports / "Other-2026.ips").write_text("{}")
     health.start(True)
     (home / ".thundertalk/history.jsonl").write_text("private")
@@ -105,7 +112,10 @@ def test_export_has_logs_and_crash_reports_only(home):
     with zipfile.ZipFile(out) as z:
         names = z.namelist()
         info = z.read("info.json").decode()
-    assert "crash-reports/ThunderTalk-2026-12-26-1.ips" in names and "logs/app.log" in names
+    assert "logs/app.log" in names
+    assert sorted(n.split("-", 2)[2] for n in names if n.startswith("crash-reports/")) == [
+        "ThunderTalk-2026-12-25-014324.cpu_resource.diag", "ThunderTalk-2026-12-26-005333.ips"]
+    assert not any("Annas" in n for n in names)
     assert not any("Other" in n or "history" in n or "running" in n for n in names)
     assert "sk-1" not in info and "Allen" not in info and '"close_action": "dock"' in info
 
