@@ -22,6 +22,14 @@ _OPEN_TIMEOUT_S = 5.0
 _CLOSE_TIMEOUT_S = 2.0
 
 
+def _shut(stream) -> None:
+    """MUST run on the audio thread."""
+    try:
+        stream.stop()
+    finally:
+        stream.close()
+
+
 class Player:
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -181,10 +189,14 @@ class Player:
 
         def _open():
             s = sd.OutputStream(samplerate=rate, channels=1, dtype="float32", callback=self._callback)
-            s.start()
+            try:
+                s.start()
+            except Exception:
+                s.close()
+                raise
             return s
 
-        stream = get_executor().call(_open, timeout=_OPEN_TIMEOUT_S)
+        stream = get_executor().call(_open, timeout=_OPEN_TIMEOUT_S, late=_shut)
         with self._lock:
             self._stream = stream
 
@@ -195,11 +207,7 @@ class Player:
             return
         try:
             from thundertalk.core.audio_executor import get_executor
-
-            def _close():
-                stream.stop()
-                stream.close()
-            get_executor().call(_close, timeout=_CLOSE_TIMEOUT_S)
+            get_executor().call(lambda: _shut(stream), timeout=_CLOSE_TIMEOUT_S, must_run=True)
         except Exception:
             pass
 

@@ -27,7 +27,7 @@ class _FakeStream:
 
 
 class _FakeExec:
-    def call(self, fn, timeout=None):
+    def call(self, fn, timeout=None, **_):
         return fn()
 
 

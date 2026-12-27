@@ -6,6 +6,7 @@
     ThunderTalk.app/Contents/MacOS/ThunderTalk --selftest clone --file me.wav --text "what I said"
     ThunderTalk.app/Contents/MacOS/ThunderTalk --selftest link --file https://…   (downloads the audio only)
     ThunderTalk.app/Contents/MacOS/ThunderTalk --selftest burn                   (needs ffmpeg installed)
+    ThunderTalk.app/Contents/MacOS/ThunderTalk --selftest soak --seconds 60      (repeated takes; see soak.py)
 
 The old Lab worked from source but not from the shipped app (missing server,
 ffmpeg, scipy). These exist so a release can prove each Studio feature works
@@ -292,6 +293,36 @@ def check_start() -> bool:
     return _say(window.width() > 0 and pipe is not None, "start")
 
 
+def check_soak(seconds: float, device: str = "", path: str = "", model_id: str = "") -> bool:
+    """Hundreds of takes in a row on the sound library that ships (thundertalk/soak.py)."""
+    import sounddevice as sd
+    from thundertalk import soak
+    shim = (Path(sd._libname).parent / "libttaudio.dylib").is_file()
+    if getattr(sys, "frozen", False) and not shim:
+        return _say(False, "soak", error="the PortAudio in this app is not patched (tools/patch_portaudio.py)")
+    engine = recognise = None
+    if path and model_id:
+        from thundertalk.core import audio_io
+        from thundertalk.core.asr import AsrEngine
+        from thundertalk.core.models import BUILTIN_MODELS, get_model_path
+        info = next((m for m in BUILTIN_MODELS if m.id == model_id), None)
+        directory = get_model_path(model_id) if info else ""
+        if not directory:
+            return _say(False, "soak", error=f"Model not downloaded: {model_id}")     # never fetch one for a check
+        engine, clip = AsrEngine(), audio_io.decode_audio(path, 16000)
+        engine.load_model(directory, info.family, info.backend)
+
+        def recognise() -> str:
+            return engine.recognize(clip, 16000).text
+    try:
+        result = soak.run(seconds, device, recognise)
+    finally:
+        if engine is not None:
+            engine.unload()
+    wrong = soak.verdict(result)
+    return _say(not wrong, "soak", patched=shim, **result, **({"wrong": wrong} if wrong else {}))
+
+
 def check_runtime() -> bool:
     from thundertalk.core import runtime
     runtime.install(lambda pct, msg: _say(True, "runtime-progress", percent=pct, message=msg), component="music")
@@ -369,13 +400,15 @@ def check_music(model: str = "turbo", project: str = "", dit: str = "mlx") -> bo
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="ThunderTalk --selftest")
-    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "start", "runtime", "apple", "music", "vad", "voice", "all"])
+    ap.add_argument("what", choices=["audio", "tts", "asr", "moss", "clone", "link", "burn", "translate", "start", "runtime", "apple", "music", "vad", "voice", "soak", "all"])
     ap.add_argument("--file", default="")
     ap.add_argument("--text", default="")
     ap.add_argument("--model", default="", help="ASR model id, or turbo | xl for music")
     ap.add_argument("--dit", choices=["mlx", "mps"], default="mlx", help="Music diffusion backend")
     ap.add_argument("--model-dir", default="", help="ASR directory, or ACE-Step project root (read-only)")
     ap.add_argument("--engine", default="", help="kokoro | phonon | voxcpm2 | indextts | longcat (default: all downloaded / the clone default)")
+    ap.add_argument("--seconds", type=float, default=60.0, help="how long soak runs")
+    ap.add_argument("--device", default="", help="microphone for soak (default: a virtual or the built-in one)")
     a = ap.parse_args(argv)
     ok = True
     try:
@@ -397,6 +430,8 @@ def run(argv: list[str]) -> int:
             ok &= check_vad(a.file)
         if a.what == "voice":
             ok &= check_voice(a.file)
+        if a.what == "soak":
+            ok &= check_soak(a.seconds, a.device, a.file, a.model)
         if a.what == "runtime":
             ok &= check_runtime()
         if a.what == "translate":

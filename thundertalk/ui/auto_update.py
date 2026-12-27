@@ -104,6 +104,13 @@ class AutoUpdater(QObject):
         self.changed.emit()
         self._try_restart()
 
+    def restart_instead(self) -> bool:
+        """The app has to restart anyway (ui/mic_recovery.py): True when a ready update does it."""
+        if self.state != READY or self._busy():
+            return False
+        self.restart_now()
+        return self.state == INSTALLING
+
     def install_on_quit(self) -> None:
         """Connected to aboutToQuit: an update that is ready goes in as the app exits."""
         if self.state != READY or self._installed or self._new_app is None or not self._new_app.is_dir():

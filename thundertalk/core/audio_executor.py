@@ -15,17 +15,26 @@ a single dedicated daemon thread, and callers wait with a bounded
 timeout instead of a blocking system call.
 
 If a job hangs, the watchdog releases the caller and the worker stays
-stuck inside the wedged PA call. Subsequent jobs queue up behind it and
-will also time out — that is fine: at this point the OS-level audio
-state is unrecoverable from inside the process, and the only correct
-behaviour is to keep the GUI responsive so the user can quit cleanly.
+inside the wedged PA call. The device's lock is then held for good: the
+same microphone cannot be opened again from any thread of this process,
+and macOS keeps showing it in use (measured 2026-12-27). Only leaving the
+process frees it, so ``stuck_for`` tells the app (ui/mic_recovery.py),
+and calls made meanwhile fail at once instead of waiting their timeout.
+
+A call that is only slow (a Bluetooth handshake) still finishes after its
+caller has gone. ``late`` then gets the result, so that a microphone
+nobody waits for any more is closed again and not left on.
 """
 
 from __future__ import annotations
 
 import queue
 import threading
+import time
 from typing import Any, Callable, Optional
+
+# A call still running this long after its own timeout is not coming back.
+STUCK_AFTER_S = 4.0
 
 
 class AudioCallTimeout(Exception):
@@ -33,13 +42,17 @@ class AudioCallTimeout(Exception):
 
 
 class _Job:
-    __slots__ = ("fn", "result", "exc", "done")
+    __slots__ = ("fn", "timeout", "late", "must_run", "result", "exc", "done", "lock", "abandoned", "started")
 
-    def __init__(self, fn: Callable[[], Any]) -> None:
-        self.fn: Callable[[], Any] = fn
+    def __init__(self, fn: Callable[[], Any], timeout: float, late: Optional[Callable[[Any], None]],
+                 must_run: bool) -> None:
+        self.fn, self.timeout, self.late, self.must_run = fn, timeout, late, must_run
         self.result: Any = None
         self.exc: Optional[BaseException] = None
         self.done = threading.Event()
+        self.lock = threading.Lock()          # "finished" and "given up on" exclude each other
+        self.abandoned = False
+        self.started = 0.0
 
 
 class AudioExecutor:
@@ -47,11 +60,13 @@ class AudioExecutor:
 
     Submit work via ``call(fn, timeout=2.0)``. The function runs on the
     worker thread; the caller blocks at most ``timeout`` seconds. On
-    timeout, ``AudioCallTimeout`` is raised and the job is abandoned.
+    timeout, ``AudioCallTimeout`` is raised and the job is abandoned: if it
+    had not started it never will, unless ``must_run`` (closing a stream).
     """
 
     def __init__(self) -> None:
         self._q: "queue.Queue[Optional[_Job]]" = queue.Queue()
+        self._current: Optional[_Job] = None
         self._thread = threading.Thread(
             target=self._loop, name="audio-executor", daemon=True
         )
@@ -62,21 +77,50 @@ class AudioExecutor:
             job = self._q.get()
             if job is None:
                 return
+            if job.abandoned and not job.must_run:
+                continue
+            job.started = time.monotonic()
+            self._current = job
             try:
                 job.result = job.fn()
             except BaseException as exc:
                 job.exc = exc
-            finally:
+            with job.lock:
                 job.done.set()
+                late = job.late if job.abandoned and job.exc is None else None
+            if late is not None:
+                try:
+                    late(job.result)
+                except Exception as exc:
+                    print(f"[Audio] cleaning up a late call failed: {type(exc).__name__}")
+            self._current = None
 
-    def call(self, fn: Callable[[], Any], timeout: float = 2.0) -> Any:
-        job = _Job(fn)
+    @property
+    def stuck_for(self) -> float:
+        """Seconds the running call has been past hope, 0 when all is well."""
+        job = self._current
+        if job is None:
+            return 0.0
+        return max(0.0, time.monotonic() - job.started - job.timeout - STUCK_AFTER_S)
+
+    def call(self, fn: Callable[[], Any], timeout: float = 2.0, *,
+             late: Optional[Callable[[Any], None]] = None, must_run: bool = False) -> Any:
+        job = _Job(fn, timeout, late, must_run)
+        if self.stuck_for:
+            if must_run:                      # should the stuck call return after all
+                job.abandoned = True
+                self._q.put(job)
+            raise AudioCallTimeout("an earlier audio call never returned; the microphone needs a restart of the app")
         self._q.put(job)
         if not job.done.wait(timeout=timeout):
-            raise AudioCallTimeout(
-                f"audio call did not complete within {timeout:.1f}s "
-                "(CoreAudio HAL likely wedged); job abandoned"
-            )
+            with job.lock:
+                if not job.done.is_set():
+                    job.abandoned = True
+            if job.abandoned:
+                raise AudioCallTimeout(
+                    f"audio call did not complete within {timeout:.1f}s "
+                    "(CoreAudio HAL likely wedged); job abandoned"
+                )
         if job.exc is not None:
             raise job.exc
         return job.result
@@ -95,3 +139,8 @@ def get_executor() -> AudioExecutor:
     if _default is None:
         _default = AudioExecutor()
     return _default
+
+
+def stuck_for() -> float:
+    """Like ``AudioExecutor.stuck_for``, without starting a worker."""
+    return _default.stuck_for if _default is not None else 0.0

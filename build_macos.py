@@ -23,6 +23,8 @@ import subprocess
 import sys
 import time
 
+from tools.patch_portaudio import patch_app
+
 LOCAL_IDENTITY = "ThunderTalk Local Signing"
 APP_ID = "com.thundertalk.app"
 APP_PATH = "dist/ThunderTalk.app"
@@ -231,6 +233,7 @@ def add_mover(app_path: str = APP_PATH) -> None:
 def main() -> None:
     subprocess.run([sys.executable, "-m", "PyInstaller", "ThunderTalk.spec", "--noconfirm", "--clean"], check=True)
     add_mover()
+    patch_app(Path(APP_PATH))
     identity = sign_app()
     if os.environ.get("NOTARIZE") == "1":
         if not identity.startswith("Developer ID Application:"):

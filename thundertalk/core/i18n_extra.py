@@ -113,6 +113,27 @@ EXTRA: dict[str, dict[str, str]] = {
     "overlay.load_model": {"en": "Load a model first", "zh": "请先加载模型"},
     "overlay.no_model": {"en": "No model loaded", "zh": "尚未加载模型"},
     "overlay.mic_unavailable": {"en": "Mic unavailable", "zh": "麦克风不可用"},
+    "overlay.mic_stuck.restarting": {
+        "en": "The microphone got stuck. Restarting ThunderTalk…",
+        "zh": "麦克风卡住了，正在重启 ThunderTalk…",
+    },
+    "overlay.mic_stuck.press": {
+        "en": "The microphone got stuck. Press {key} to restart ThunderTalk",
+        "zh": "麦克风卡住了，按 {key} 重启 ThunderTalk",
+    },
+    "overlay.mic_stuck.waiting": {
+        "en": "Microphone stuck. ThunderTalk restarts when this job is done",
+        "zh": "麦克风卡住了，手上的任务做完就重启 ThunderTalk",
+    },
+    "overlay.mic_stuck.again": {
+        "en": "The microphone got stuck again. Unplug it or restart the Mac",
+        "zh": "麦克风又卡住了，请重新插拔它，或重启这台 Mac",
+    },
+    "overlay.mic_stuck.reopen": {
+        "en": "The microphone got stuck. Quit ThunderTalk and open it again",
+        "zh": "麦克风卡住了，请退出 ThunderTalk 再打开",
+    },
+    "overlay.mic_stuck.back": {"en": "Restarted. You can dictate again", "zh": "已重启，可以继续听写了"},
     "overlay.mic_silent": {"en": "“{mic}” hears nothing", "zh": "「{mic}」没有声音"},
     "overlay.mic_silent.lid": {
         "en": "“{mic}” is off while the lid is closed",

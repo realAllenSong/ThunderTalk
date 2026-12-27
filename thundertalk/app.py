@@ -70,7 +70,14 @@ def _leave(code: int) -> None:
     import os
 
     from thundertalk.core import health
+    from thundertalk.core.audio_executor import stuck_for
     _exit_within(8.0, code)
+    if stuck_for():                           # PortAudio's own exit hook would wait on the same lock
+        try:
+            import sounddevice
+            atexit.unregister(sounddevice._exit_handler)
+        except (ImportError, AttributeError):
+            pass
     try:
         threading._shutdown()                 # as Python would: background writes finish first
         atexit._run_exitfuncs()
@@ -582,7 +589,7 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         from thundertalk import selftest
         code = selftest.run(sys.argv[2:])
-        if sys.argv[2:3] == ["start"]:          # pages may have started threads of their own
+        if sys.argv[2:3] in (["start"], ["soak"]):   # threads of their own, or an audio call that is stuck
             sys.stdout.flush()
             os._exit(code)
         sys.exit(code)
@@ -1213,11 +1220,15 @@ def main() -> None:
     # keystroke reaction (~100-200ms) is lost, eating 1-2 trailing syllables.
     TAIL_GRACE_MS = 250
 
+    mic_recovery = None                             # set once the window and the updater exist
+
     @Slot()
     def on_toggle() -> None:
         audio_diagnostic("hotkey", recording=pipe._recording, starting=pipe._starting,
                          stopping=pipe._stopping)
         print(f"[Toggle] on_toggle called, _recording={pipe._recording}")
+        if not pipe._recording and mic_recovery is not None and mic_recovery.hotkey():
+            return                                  # the microphone is stuck: said so, restarting
         if pipe._stopping:
             audio_diagnostic("hotkey_skipped", reason="microphone_tail")
             return  # the previous microphone stream still owns its tail
@@ -1835,9 +1846,12 @@ def main() -> None:
     _autostart, _last_start = settings.get("launch_at_startup"), float(settings.get("last_start_at") or 0)
     settings.set("last_start_at", launch.now())
 
+    from thundertalk.ui.mic_recovery import MicRecovery, reopen_after_exit, restarted_as
+    _mic_restart = restarted_as(settings)
+
     def _first_show(marked: bool) -> None:
         login = launch.by_login(marked, launch.now(), launch.login_time(), _last_start, _autostart)
-        quiet = launch.stays_quiet(settings, login, _version)
+        quiet = _mic_restart == "quiet" or launch.stays_quiet(settings, login, _version)
         print(f"[Launch] login item: {marked}, at login: {login}, window: {not quiet}")
         if quiet:
             from thundertalk.core.platform_utils import set_accessory_app
@@ -1852,7 +1866,7 @@ def main() -> None:
         window.show()
         window.raise_()
 
-    if launch.stays_quiet(settings, True, _version):
+    if _mic_restart == "quiet" or launch.stays_quiet(settings, True, _version):
         app._launched = launch.when_launched(_first_show)
     else:
         window.show()
@@ -1921,6 +1935,29 @@ def main() -> None:
     tray.bind_updater(auto_update)
     app.aboutToQuit.connect(auto_update.install_on_quit)
     auto_update.start()
+
+    # A microphone CoreAudio never gave back: tell the user and restart when nothing is lost by it.
+    def _say_mic(what: str) -> None:
+        from thundertalk.ui.keys import display_combo
+        overlay.show_error(t(f"overlay.mic_stuck.{what}").format(key=display_combo(state.hotkey)), 6000)
+
+    def _reopen(path) -> None:
+        if not auto_update.restart_instead():       # a downloaded update swaps and reopens the app itself
+            reopen_after_exit(path)
+
+    mic_recovery = MicRecovery(settings, say=_say_mic, window_open=window.isVisible, quit_app=app.quit,
+                               log=audio_diagnostic, reopen=_reopen, parent=app)
+    mic_recovery.start()
+    if _mic_restart:
+        _back = {"ticks": 0}
+
+        def _say_back() -> None:                    # once the model is ready, the promise holds
+            _back["ticks"] += 1
+            if pipe.asr.is_loaded and not pipe.dictation_active:
+                overlay.show_result(t("overlay.mic_stuck.back"))
+            elif _back["ticks"] < 60:
+                QTimer.singleShot(1000, _say_back)
+        QTimer.singleShot(1000, _say_back)
 
     app.aboutToQuit.connect(hotkey.stop)
 

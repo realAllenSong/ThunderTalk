@@ -198,3 +198,15 @@ def test_activity_registry(monkeypatch):
     flag["v"] = False
     assert not app_activity.busy()      # a check that fails never blocks forever
     app_activity.clear()
+
+
+def test_a_restart_for_another_reason_takes_a_ready_update_along(qapp, tmp_path):
+    u, f = _make(qapp, tmp_path)
+    assert u.restart_instead() is False and f.quits == 0          # nothing ready: the caller restarts itself
+    u.check_now()
+    _settle(qapp)
+    f.busy = True
+    assert u.restart_instead() is False and not u.waiting
+    f.busy = False
+    assert u.restart_instead() is True
+    assert f.installs == [("prepared-1.29.0", True)] and f.quits == 1

@@ -5,6 +5,8 @@ open_source: true
 checks:            # every command must exit 0; the release needs N/N
   - tools/test_all.sh
   - .venv/bin/python tools/release_security.py --app dist/ThunderTalk.app
+stability:         # the built app, used over and over: must not hang, slow down or keep growing
+  - dist/ThunderTalk.app/Contents/MacOS/ThunderTalk --selftest soak --seconds 60 --file tests/fixtures/speech-zh-kokoro.wav --model qwen3-asr-06b-tuned-mlx
 artifact: dist/ThunderTalk-v*-macOS.zip   # built app/dmg/zip, audited by release-hardening's release_check.py
 updater: thundertalk/core/updater.py
 quiet_launch: ""   # env var or flag that launches the app without taking the screen (agents test with it)

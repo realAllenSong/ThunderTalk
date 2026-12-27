@@ -55,3 +55,75 @@ def test_serializes_calls_in_order() -> None:
     for i in range(10):
         ex.call(lambda i=i: log.append(i))
     assert log == list(range(10))
+
+
+# ── a call that never comes back, and one that is only late ──
+
+def _stick(ex, monkeypatch, after=0.1):
+    """Wedge the worker as CoreAudio does; returns the event that lets it go."""
+    from thundertalk.core import audio_executor
+    monkeypatch.setattr(audio_executor, "STUCK_AFTER_S", after)
+    release = threading.Event()
+    with pytest.raises(AudioCallTimeout):
+        ex.call(release.wait, timeout=0.1)
+    return release
+
+
+def test_a_stuck_call_is_noticed_and_later_calls_fail_at_once(monkeypatch):
+    ex = AudioExecutor()
+    assert ex.stuck_for == 0
+    release = _stick(ex, monkeypatch)
+    time.sleep(0.15)
+    assert ex.stuck_for > 0
+    t0 = time.perf_counter()
+    with pytest.raises(AudioCallTimeout):
+        ex.call(lambda: 1, timeout=5.0)
+    assert time.perf_counter() - t0 < 0.1            # was 5 s of silence at every key press
+    release.set()
+    time.sleep(0.05)
+    assert ex.stuck_for == 0 and ex.call(lambda: 1) == 1
+
+
+def test_a_slow_call_is_not_called_stuck(monkeypatch):
+    """Between its timeout and STUCK_AFTER_S a Bluetooth handshake may still finish."""
+    ex = AudioExecutor()
+    release = _stick(ex, monkeypatch, after=30)
+    assert ex.stuck_for == 0
+    threading.Timer(0.1, release.set).start()
+    assert ex.call(lambda: 7, timeout=2.0) == 7
+
+
+def test_what_a_late_call_opened_is_closed_again(monkeypatch):
+    ex, closed, go = AudioExecutor(), [], threading.Event()
+
+    def open_slowly():
+        go.wait()
+        return "microphone"
+    with pytest.raises(AudioCallTimeout):
+        ex.call(open_slowly, timeout=0.1, late=closed.append)
+    go.set()
+    ex.call(lambda: None)
+    assert closed == ["microphone"]
+    assert ex.call(lambda: "x", late=closed.append) == "x" and closed == ["microphone"]    # in time: the caller owns it
+
+
+def test_given_up_calls_do_not_run_later_but_closing_does(monkeypatch):
+    ex, ran = AudioExecutor(), []
+    release = _stick(ex, monkeypatch, after=30)
+    for name, must in (("open", False), ("close", True)):
+        with pytest.raises(AudioCallTimeout):
+            ex.call(lambda name=name: ran.append(name), timeout=0.05, must_run=must)
+    release.set()
+    ex.call(lambda: None)
+    assert ran == ["close"]
+
+
+def test_a_failing_late_cleanup_does_not_end_the_worker():
+    ex, go = AudioExecutor(), threading.Event()
+
+    def bad(_):
+        raise OSError("gone")
+    with pytest.raises(AudioCallTimeout):
+        ex.call(go.wait, timeout=0.05, late=bad)
+    go.set()
+    assert ex.call(lambda: 5) == 5

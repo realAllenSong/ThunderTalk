@@ -111,6 +111,14 @@ def _full_reinit() -> None:
     sd._initialize()
 
 
+def _close_stream(stream) -> None:
+    """MUST run on the executor thread."""
+    try:
+        stream.stop()
+    finally:
+        stream.close()
+
+
 class AudioRecorder:
     def __init__(self, sample_rate: int = SAMPLE_RATE) -> None:
         self._sr = int(sample_rate)          # dictation uses 16 kHz; voice cloning records at 24 kHz
@@ -178,11 +186,16 @@ class AudioRecorder:
                     device=dev_idx,
                     callback=self._audio_cb,
                 )
-                stream.start()
+                try:
+                    stream.start()
+                except Exception:
+                    stream.close()
+                    raise
                 return stream
 
             try:
-                self._stream = self._exec.call(_open, timeout=_OPEN_TIMEOUT_S)
+                # Opened after we gave up: close it, or the microphone stays on with nobody listening.
+                self._stream = self._exec.call(_open, timeout=_OPEN_TIMEOUT_S, late=_close_stream)
             except AudioCallTimeout:
                 print("[Audio] start: open stream timed out — CoreAudio wedged")
                 self._stream = None
@@ -222,12 +235,8 @@ class AudioRecorder:
             self._stream = None
 
             if stream is not None:
-                def _close() -> None:
-                    stream.stop()
-                    stream.close()
-
                 try:
-                    self._exec.call(_close, timeout=_CLOSE_TIMEOUT_S)
+                    self._exec.call(lambda: _close_stream(stream), timeout=_CLOSE_TIMEOUT_S, must_run=True)
                 except AudioCallTimeout:
                     print(
                         f"[Audio] stop: close timed out after "
