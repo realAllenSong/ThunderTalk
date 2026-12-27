@@ -4,10 +4,11 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.32.2 (2026-12-27)
 
-- **Fixed: the microphone could get stuck on after a dictation, and every later one failed with "Mic unavailable".** Stopping a recording and macOS's own audio thread could each wait for the other forever. Only quitting ThunderTalk freed the microphone. It is a bug in PortAudio, the sound library ThunderTalk uses; it is fixed in PortAudio's source but not yet in the package ThunderTalk installs, so ThunderTalk now removes the cause itself. With the timing forced, the old library hung in 8 of 8 runs; the fixed one never did in 264 starts and stops on two devices. Playing sound in Studio had the same bug and gets the same fix.
+- **Fixed: the microphone could get stuck on after a dictation, and every later one failed with "Mic unavailable".** Stopping a recording and macOS's own audio thread could each wait for the other forever. Only quitting ThunderTalk freed the microphone. It is a bug in PortAudio, the sound library ThunderTalk uses; it is fixed in PortAudio's source but not yet in the package ThunderTalk installs, so ThunderTalk now removes the cause itself. With the timing forced, recording and playback on the old library hung in 8 of 8 runs; the fixed one got through 146 recordings and 7 playbacks without a hang. Playing sound in Studio had the same bug and gets the same fix.
 - **If the microphone ever gets stuck for another reason, ThunderTalk says so and frees it.** It restarts itself when nothing is running. With the window open it asks you to press the dictation key first, and it never restarts twice within ten minutes. The words you had already said are still typed. Before, each try waited five seconds and failed without a reason.
 - **A microphone that opens too late is closed again** instead of staying on with nobody listening.
 - **New check before every release:** the finished app opens the microphone, records, stops, plays a sound and recognizes speech over and over, and must not hang, slow down, change its text or use more and more memory.
+- **Updated a dependency with known security holes** (PyJWT 2.13.0 → 2.15.1). It comes with the MCP library, and ThunderTalk does not use the affected part.
 
 ## v1.32.1 (2026-12-27)
 
