@@ -35,3 +35,4 @@ jobs:
       - run: python3 .github/cla.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          CLA_STATUS: CLAAssistant    # the name the rule on main waits for

@@ -4,7 +4,7 @@
     python3 .github/cla.py              look at every open pull request
     python3 .github/cla.py --dry-run    the same, only saying what it would do (--pr N: just that one, open or not)
 
-Each pull request gets a commit status named cla and, while a signature is missing, one comment that says how to sign.
+Each pull request gets a commit status named cla (or $CLA_STATUS, the name a rule on main waits for) and, while a signature is missing, one comment that says how to sign.
 Signing is posting SENTENCE as a comment. Signatures are kept in signatures/cla.json (or $CLA_FILE) on the cla-signatures
 branch, which is made when the first one arrives, in the format of the CLA Assistant action that did this before. Every run looks at all open pull requests afresh, so a run that
 was missed or cancelled loses nothing. Nothing from a pull request is ever checked out or run."""
@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 
 SENTENCE = "I have read the CLA Document and I hereby sign the CLA"
-BRANCH, FILE, STATUS = "cla-signatures", os.environ.get("CLA_FILE") or "signatures/cla.json", "cla"
+BRANCH, FILE, STATUS = "cla-signatures", os.environ.get("CLA_FILE") or "signatures/cla.json", os.environ.get("CLA_STATUS") or "cla"
 NO_NEED = {"realallensong", "claude", "dependabot[bot]", "renovate[bot]", "github-actions[bot]"}
 MARK = "<!-- cla -->"
 
