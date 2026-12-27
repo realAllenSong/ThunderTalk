@@ -2,6 +2,10 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.32.1 (2026-12-27)
+
+- **Quitting after a dictation really is clean now.** 1.32.0 was meant to stop "ThunderTalk quit unexpectedly", and it did not: an error on the way out skipped the new, clean exit, so the app could still crash at that last step. Nothing you dictated was lost. The error is fixed, the clean exit now runs whatever else goes wrong, and a test quits a real app window so this cannot slip through again.
+
 ## v1.32.0 (2026-12-27)
 
 - **Fewer mistakes with a fan running.** The part of ThunderTalk ASR that listens was trained again on speech with fan noise mixed in; the part that writes was left alone. Error rates on recordings kept out of training (the fan noise is simulated): the fan of my own Mac 8.6 → 8.0 %, the same fan louder 13.3 → 11.6 %, random fans 10.2 → 9.2 %. Short sentences that mix Chinese and English gain most (random fans 22.7 → 17.6 %). In quiet nothing much moves: 5.65 → 5.66 % over 8,034 public recordings, with Chinese-English conversation slightly worse (6.34 → 6.47 %). Speed is the same. After the update the new model (1.2 GB) downloads in the background; dictation keeps working with the old one until it is there.
