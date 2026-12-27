@@ -41,12 +41,13 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.31
+## What's new in v1.32
 
-- **30 new English voices (Phonon 31M)**: American and British, a 74 MB download that runs on the processor. In my own blind test against Kokoro I picked it in 10 of 11 pairs.
-- **Voice agents answer sooner**: `thundertalk serve` uses Phonon for English, and the first sound comes after 0.06 seconds, against 0.47 with Kokoro (M3 Max). Text with Chinese in it still goes to Kokoro.
+- **Fewer mistakes with a fan running**: the default dictation model was trained again on speech with fan noise. On simulated fan noise, errors fell from 10.2 to 9.2 %; in quiet they stay the same.
+- **Dictation tells Claude from cloud**, 100刀 from 100道, and writes 九点四十 as 9:40. It goes by the words around them.
+- **You choose what closing the window does**: menu bar, menu bar and Dock, or quit. When the menu bar has no room for the icon, the Dock icon stays.
 
-Last release (v1.30): Only my voice learns from a 30-second reading; ThunderTalk installs itself; Settings and Models in tabs.
+Last release (v1.31): 30 new English voices (Phonon 31M), and `thundertalk serve` starts speaking English after 0.06 seconds.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 

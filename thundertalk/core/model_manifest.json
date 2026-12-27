@@ -382,7 +382,7 @@
 "revision": "b5c4a8fe4838212f403214863fb019c71c1e5314"
 },
 "Oulasong/ThunderTalk-ASR-0.6B": {
-"commit": "66cafdd9f10804d1d25cff128d57aa74df8e2871",
+"commit": "2277701c5709aee0adb3f1554a15a9deaeed598b",
 "files": {
 ".gitattributes": {
 "git": "a6344aac8c09253b3b630fb776ae94478aa0275b",
@@ -397,8 +397,8 @@
 "size": 11358
 },
 "README.md": {
-"git": "f72b466cf88116338581d47470d94f7ee622c3da",
-"size": 5854
+"git": "f661490674cbc3fa68ef62a641a14c25e2159cc8",
+"size": 7298
 },
 "chat_template.json": {
 "git": "c44736493efd71ec96218cc626904698cdb13235",
@@ -417,7 +417,7 @@
 "size": 1671853
 },
 "model.safetensors": {
-"sha256": "b52e5d67d5d74a71c7d44017b31d7d45fbb9c11fa0fe7bad7485e27d2e1510f4",
+"sha256": "81232a9b5fd48d17ade80b44f4e8029096b6d6a391d4d9e93f6285a99ccc5a8a",
 "size": 1171535937
 },
 "preprocessor_config.json": {
@@ -437,7 +437,7 @@
 "size": 2776833
 }
 },
-"revision": "v3"
+"revision": "v4"
 },
 "Qwen/Qwen3-ASR-0.6B": {
 "commit": "5eb144179a02acc5e5ba31e748d22b0cf3e303b0",

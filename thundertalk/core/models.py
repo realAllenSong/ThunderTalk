@@ -517,7 +517,7 @@ class DownloadCancelled(Exception):
 # fetched in the background and swapped in when it is complete (app.py).
 # A full commit hash pins a repo we don't tag ourselves.
 HF_REVISIONS: dict[str, str] = {
-    "Oulasong/ThunderTalk-ASR-0.6B": "v3",
+    "Oulasong/ThunderTalk-ASR-0.6B": "v4",
     "mlx-community/cohere-transcribe-2.0-8bit": "062c60e1cbad7fdb2591235b569fb8ba6b709f8b",
     "mlx-community/cohere-transcribe-2.0-nano-8bit": "a672c2ff33b580749bd81473b4526a1a0b021e9f",
 }

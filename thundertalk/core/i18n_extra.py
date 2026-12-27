@@ -202,11 +202,11 @@ EXTRA: dict[str, dict[str, str]] = {
         "zh": "支持 30 种语言及 22 种中文方言。",
     },
     "model.blurb.qwen3-asr-06b-tuned-mlx": {
-        # v3, the revision models.HF_REVISIONS pins (model card, "v3 results"); keep in step when the pin moves
+        # v4, the revision models.HF_REVISIONS pins (model card, "v4 results"); keep in step when the pin moves
         "en": "ThunderTalk's own fine-tune of Qwen3-ASR-0.6B, 8-bit: the most accurate and fastest dictation "
-              "model here (fewer errors than the original, about 3× faster, 84% of developer and AI names written right).",
+              "model here (fewer errors than the original, about 3× faster, 84% of names and technical terms written right).",
         "zh": "ThunderTalk 自己微调并 8 位量化的 Qwen3-ASR-0.6B：这里最准也最快的听写模型"
-              "（错误比原版少，速度约为原版 3 倍，开发者和 AI 名词 84% 能写对）。",
+              "（错误比原版少，速度约为原版 3 倍，人名和技术名词 84% 能写对）。",
     },
     "model.blurb.qwen3-asr-06b-int8": {
         "en": "Runs on the CPU, at about the same speed as the GPU build.",
@@ -690,6 +690,15 @@ EXTRA: dict[str, dict[str, str]] = {
     "model.blurb.apple-speech.short": {"en": "Comes with macOS, nothing to download. Good for clear speech close to the microphone.", "zh": "macOS 自带，不用下载。适合离麦克风近、说得清楚的时候。"},
     "model.blurb.cohere-transcribe-2-8bit-mlx.short": {"en": "Mostly English? It makes fewer mistakes there. Weaker on Chinese and names.", "zh": "主要说英文就选它，错得更少；中文和人名较弱。"},
     "model.blurb.cohere-transcribe-2-nano-8bit-mlx.short": {"en": "Small and very quick for English. Clearly weaker on Chinese.", "zh": "小而快，适合英文；中文明显较弱。"},
+    "whatsnew.fan": {"en": "Fewer mistakes when the fan is loud.", "zh": "风扇声大的时候，错得更少。"},
+    "whatsnew.fan.detail": {"en": "The default dictation model was trained again with fan noise. The new version (1.2 GB) downloads in the background, and you can keep dictating meanwhile.",
+                            "zh": "默认的听写模型加入风扇声重新训练过。新模型 1.2 GB，在后台下载，不耽误你继续听写。"},
+    "whatsnew.context": {"en": "Dictation tells Claude from cloud.", "zh": "听写分得清 Claude 和 cloud、100刀和100道。"},
+    "whatsnew.context.detail": {"en": "It goes by the words around it. Clock times come out as 9:40, and long dictations no longer get a full stop in the middle of a sentence.",
+                                "zh": "看前后的词来判断。九点四十会写成 9:40，长听写也不会在一句话中间冒出句号。"},
+    "whatsnew.close": {"en": "Choose what closing the window does.", "zh": "关闭窗口后做什么，可以自己选。"},
+    "whatsnew.close.detail": {"en": "Keep ThunderTalk in the menu bar, in the Dock as well, or quit. If the menu bar has no room for the icon, the Dock icon stays. It is in Settings › General.",
+                              "zh": "留在菜单栏、同时留在程序坞，或者直接退出。菜单栏放不下图标时，会保留程序坞图标。在“设置 › 通用”里改。"},
     "whatsnew.phonon": {"en": "30 new English voices that answer at once: Phonon.", "zh": "30 个新的英文声音，几乎立刻开口：Phonon。"},
     "whatsnew.phonon.detail": {"en": "American and British, a 74 MB download on the Speak page. Voice agents that use thundertalk serve get them for English automatically.",
                                "zh": "美式英式都有，在“朗读”页下载，74 MB。用 thundertalk serve 的语音助手说英文时会自动用它。"},

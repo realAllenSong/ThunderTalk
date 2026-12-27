@@ -2,18 +2,19 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
-## v1.31.1 (2026-12-26)
+## v1.32.0 (2026-12-27)
 
-- **Fewer mistakes with a fan running.** The part of ThunderTalk ASR that listens was trained again on speech with fan noise mixed in; the part that writes was left alone. Error rates on recordings kept out of training (the fan noise is simulated): the fan of my own Mac 8.6 → 8.0 %, the same fan louder 13.3 → 11.6 %, random fans 10.2 → 9.2 %. Short sentences that mix Chinese and English gain most (random fans 22.7 → 17.6 %). In quiet nothing much moves: 5.65 → 5.66 % over 8,034 public recordings, with Chinese-English conversation slightly worse (6.34 → 6.47 %). Speed is the same.
-- **Closing the window never looks like quitting.** The Dock icon goes away with the window, which left only the menu bar icon, and macOS drops that one when there is no room beside the notch. ThunderTalk now checks that its icon can be seen, and keeps the Dock icon when it cannot. Settings › General has a new choice for closing the window: keep in the menu bar, in the menu bar and the Dock, or quit.
-- **Quitting no longer ends in a crash.** Quitting after a dictation could bring up "ThunderTalk quit unexpectedly" while the app was putting its memory away. Nothing was lost, but it looked like a crash and offered to reopen the app.
-- **Export Diagnostics.** Settings › General puts crash reports, logs and your Mac's model in one zip on the Desktop. It holds no text or recordings, and nothing is sent. Enable Logging now does what it says: it notes crashes and freezes, never what you said.
+- **Fewer mistakes with a fan running.** The part of ThunderTalk ASR that listens was trained again on speech with fan noise mixed in; the part that writes was left alone. Error rates on recordings kept out of training (the fan noise is simulated): the fan of my own Mac 8.6 → 8.0 %, the same fan louder 13.3 → 11.6 %, random fans 10.2 → 9.2 %. Short sentences that mix Chinese and English gain most (random fans 22.7 → 17.6 %). In quiet nothing much moves: 5.65 → 5.66 % over 8,034 public recordings, with Chinese-English conversation slightly worse (6.34 → 6.47 %). Speed is the same. After the update the new model (1.2 GB) downloads in the background; dictation keeps working with the old one until it is there.
+- **Closing the window never looks like quitting.** The Dock icon goes away with the window, which left only the menu bar icon, and macOS hides that one when the menu bar is full or the notch is in the way. ThunderTalk now checks that its icon can be seen, and keeps the Dock icon when it cannot. Checked on macOS 26.7 and 27.0 with a full menu bar. Settings › General has a new choice for closing the window: keep in the menu bar, in the menu bar and the Dock, or quit.
+- **Quitting skips the step that could crash.** Quitting after a dictation could bring up "ThunderTalk quit unexpectedly": the app crashed while putting its memory away. Nothing was lost, but it offered to reopen the app. That memory is now left to macOS.
+- **Export Diagnostics.** Settings › General puts crash and hang reports, logs and your Mac's model in one zip on the Desktop. It holds no text or recordings, and nothing is sent. Enable Logging now does what it says: it notes crashes and freezes, never what you said.
 - **Dictation tells Claude from cloud, and 刀 from 道, by what the sentence is about.** "升级到100道的 plan" comes out as 100刀, and a cloud named beside GPT or Codex as an assistant becomes Claude. A word changes only when the words next to it say which one is meant, so "run it in the cloud", cloud credits, point cloud, 100道题 and 每天做20道 stay as they are. On 3,957 of my own dictations the rules changed 25, and I read every one; on 44,170 lines of public test text they changed nothing.
 - **No full stop in the middle of a sentence.** Long dictations are recognized in pieces while you speak, and each piece ended with a full stop: "这个 source 的这一个。笔记". After a word that cannot end a sentence the stop now goes. In 441 long dictations of mine that mended 121 places.
 - **Clock times are written as times.** 九点四十 is 9:40 and 下午三点五分 is 下午3点05分. 九点四十 used to come out as the decimal 9.40. Python 三点十二 is still the version 3.12.
 - **Rough numbers keep both digits.** 一两万 used to become 2万 and 百分之二三十 30%; they stay as you said them. 百分之三到五 is written 3%到5%.
 - **More fillers and restarts are taken out.** 呃 also goes before an English word (一个呃 reference), and 我我觉得 at the start of a clause becomes 我觉得. 告诉我我就去 stays.
 - **No more doubled punctuation.** When a filler word such as 呃 was taken out, the comma before it could stay behind and leave "，。".
+- **An unknown command line option no longer opens a second app.** `ThunderTalk --help` and `--version` answer in the terminal.
 
 ## v1.31.0 (2026-12-25)
 
