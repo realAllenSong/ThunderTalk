@@ -4,7 +4,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.32.1 (2026-12-27)
 
-- **Quitting after a dictation really is clean now.** 1.32.0 was meant to stop "ThunderTalk quit unexpectedly", and it did not: an error on the way out skipped the new, clean exit, so the app could still crash at that last step. Nothing you dictated was lost. The error is fixed, the clean exit now runs whatever else goes wrong, and a test quits a real app window so this cannot slip through again.
+- **Fixed: quitting after a dictation could still end in "ThunderTalk quit unexpectedly".** 1.32.0 was meant to stop this and did not: an error on the way out skipped the new exit. Nothing you dictated was lost. The error is fixed, and the clean exit now runs even if another step fails.
 
 ## v1.32.0 (2026-12-27)
 
