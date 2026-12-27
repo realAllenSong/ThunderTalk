@@ -17,3 +17,13 @@ site_urls:
 llms_txt: docs/llms.txt
 allow_paths: []    # globs of tracked files allowed to contain /Users/<you>/ paths
 waive: {}          # id: "why, who decided, date" — only with the user's decision
+# What we hear about before it breaks (rosetta ship deps, daily).
+watch_repos: [PortAudio/portaudio, spatialaudio/python-sounddevice]
+upstream_watch:
+  - {pypi: sounddevice, after: 0.5.6, why: "if its PortAudio has commit 1ca0eee (#1174), native/audio_shim.c and tools/patch_portaudio.py can go"}
+accept_advisories:
+  BIT-pytorch-2025-3000: "torch.jit.script on hostile code; the app has no torch in it, only its metadata (2026-12-27)"
+  GHSA-rrmf-rvhw-rf47: "same as BIT-pytorch-2025-3000"
+  CVE-2026-59890: "setuptools: building a source package, which the app never does (2026-12-27)"
+  BIT-setuptools-2026-59890: "same as CVE-2026-59890"
+  GHSA-xmj3-9gf7-h52w: "setuptools: wheels on Windows only (2026-12-27)"
