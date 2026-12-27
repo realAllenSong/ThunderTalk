@@ -75,13 +75,15 @@ def _leave(code: int) -> None:
         threading._shutdown()                 # as Python would: background writes finish first
         atexit._run_exitfuncs()
     finally:
-        health.quitting()
-        for stream in (sys.stdout, sys.stderr):
-            try:
-                stream.flush()
-            except (AttributeError, OSError, ValueError):
-                pass
-        os._exit(code)
+        try:
+            health.quitting()
+            for stream in (sys.stdout, sys.stderr):
+                try:
+                    stream.flush()
+                except (AttributeError, OSError, ValueError):
+                    pass
+        finally:
+            os._exit(code)                    # whatever went wrong above, never the crash
 
 
 # Seconds of pure digital zeros before we call a microphone deaf.

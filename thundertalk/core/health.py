@@ -142,7 +142,11 @@ def quitting() -> None:
     if not _state["on"]:
         return
     if _state["timer"] is not None:
-        _state["timer"].stop()
+        try:
+            _state["timer"].stop()
+        except RuntimeError:                  # Qt has already taken it apart, with the app
+            pass
+        _state["timer"] = None
     faulthandler.cancel_dump_traceback_later()
     event("quit")
     try:

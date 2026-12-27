@@ -1,5 +1,6 @@
 """Closing the window, the hidden menu bar icon, and the log of freezes and crashes."""
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -129,8 +130,32 @@ def test_leaving_finishes_background_writes_and_hooks(tmp_path):
         _leave(5)
     """)
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
-                       cwd=Path(__file__).parents[1], env={**__import__("os").environ, "HOME": str(tmp_path)})
+                       cwd=Path(__file__).parents[1], env={**os.environ, "HOME": str(tmp_path)})
     assert r.returncode == 5 and r.stdout.split() == ["written", "hook"]
+
+
+def test_leaving_a_real_qt_app_that_watched_for_freezes(tmp_path):
+    """Qt destroys the freeze timer in an exit hook, before the log is closed (1.32.0 crashed there)."""
+    code = textwrap.dedent("""
+        import sys
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from thundertalk.app import _leave
+        from thundertalk.core import health
+        app = QApplication([])
+        health.start(True)
+        health.watch(app)
+        QTimer.singleShot(50, app.quit)
+        app.exec()
+        _leave(5)
+    """)
+    env = {**os.environ, "HOME": str(tmp_path), "QT_QPA_PLATFORM": "offscreen"}
+    run = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60,
+                         cwd=Path(__file__).parents[1])
+    assert run.returncode == 5, run.stderr
+    log = (tmp_path / ".thundertalk/logs/app.log").read_text()
+    assert '"event": "quit"' in log and "exception" not in log
+    assert not list((tmp_path / ".thundertalk/logs").glob("*running*"))
 
 
 def test_icon_visibility_reads_the_real_window(monkeypatch):
