@@ -1,0 +1,14 @@
+# Does nothing itself: it starts the CLA check the moment a pull request opens or changes (cla-check.yml says why it may not
+# listen to pull requests directly). No permissions, no secrets, no code from the pull request.
+name: Pull request
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  opened:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "The CLA check runs next."

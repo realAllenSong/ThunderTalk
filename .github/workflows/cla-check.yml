@@ -5,10 +5,13 @@
 name: CLA
 
 on:
+  workflow_run:
+    workflows: [Pull request]
+    types: [requested, completed]
   issue_comment:
     types: [created]
   schedule:
-    - cron: "8,23,38,53 * * * *"    # there is no CI on pull requests to go by
+    - cron: "23 * * * *"    # catches a pull request whose run waits for approval; GitHub is often hours late
   workflow_dispatch:
 
 permissions: {}
@@ -17,6 +20,7 @@ jobs:
   cla:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        (contains(github.event.comment.body, 'sign the CLA') || github.event.comment.body == 'recheck'))
     runs-on: ubuntu-latest
