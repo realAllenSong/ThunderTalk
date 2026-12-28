@@ -174,6 +174,7 @@ ThunderTalk ASR 0.6B, the default model, is one of the best speech recognizers y
 - The first column is the fair one: ThunderTalk ASR was trained on other public corpora (ASCEND, FLEURS, AMI). There its lead comes from Chinese (3.3%, against 6.6% for OpenAI and 7.5% for Whisper); in English the three best are within noise of each other (2.4–2.6%).
 - Our own test set comes from the same public corpora as the training data (different recordings), which favours our model. OpenAI's score there is mostly its short English clips (49%): it answered Chinese speakers' English in Chinese. On long English recordings it was the most accurate of all (3.4%).
 - Strong Chinese-only local models (SenseVoice, Paraformer) were not part of this comparison.
+- This table is version 2 of the model. The app now ships version 4: on 8,034 public recordings it makes 6.5% errors on mixed Chinese and English (7.6% for the Qwen3-ASR 0.6B it was tuned from), 4.5% on Chinese (4.5%) and 6.9% on English (7.2%). Every test set is on the [model page](https://huggingface.co/Oulasong/ThunderTalk-ASR-0.6B#results).
 
 ## Download
 
