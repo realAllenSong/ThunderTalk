@@ -103,9 +103,10 @@ def test_volume_fallback_preserves_channel_balance(setup):
 
 
 @pytest.mark.parametrize("muted, expected", [(True, 0), (False, 100)])
-def test_recording_volume_inherits_old_switch_and_is_mac_only(monkeypatch, muted, expected):
+@pytest.mark.parametrize("system", ["Darwin", "Linux", "Windows"])
+def test_recording_volume_inherits_old_switch(monkeypatch, muted, expected, system):
     settings = {"mute_speakers": muted}
-    monkeypatch.setattr(audio, "_SYSTEM", "Darwin")
+    monkeypatch.setattr(audio, "_SYSTEM", system)
     assert audio.recording_volume(settings) == expected
     for bad in (None, -10, 110, "20", True):
         settings["recording_volume_percent"] = bad
@@ -113,9 +114,6 @@ def test_recording_volume_inherits_old_switch_and_is_mac_only(monkeypatch, muted
     for percent in audio.RECORDING_VOLUMES:
         settings["recording_volume_percent"] = percent
         assert audio.recording_volume(settings) == percent
-    monkeypatch.setattr(audio, "_SYSTEM", "Linux")
-    settings["recording_volume_percent"] = 20
-    assert audio.recording_volume(settings) == expected
 
 
 def test_reduce_playback_scales_each_channel_once_and_restores_exactly(setup):

@@ -15,7 +15,8 @@ _lock = threading.Lock()
 class _PrivateRotatingFileHandler(RotatingFileHandler):
     def _open(self):
         fd = os.open(self.baseFilename, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
-        os.fchmod(fd, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
         return os.fdopen(fd, "a", encoding=self.encoding)
 
 

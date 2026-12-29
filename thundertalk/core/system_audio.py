@@ -1,6 +1,6 @@
 """Serialized, recoverable speaker ducking for recording sessions.
 
-macOS restores the exact Float32 controls captured before a recording.
+Restore the native controls captured before a recording.
 Only the default output (and aggregate members) is adjusted. The worker polls
 routes every 100 ms while recording. Detectable user changes win: preserve the
 new volume/mute, releasing only an unchanged mute that we applied ourselves.
@@ -40,7 +40,7 @@ def recording_volume(settings) -> int:
     if settings is None:
         return 0
     percent = settings.get("recording_volume_percent")
-    if _SYSTEM == "Darwin" and type(percent) is int and percent in RECORDING_VOLUMES:
+    if type(percent) is int and percent in RECORDING_VOLUMES:
         return percent
     return 100 if settings.get("mute_speakers") is False else 0
 
@@ -303,11 +303,12 @@ class _DuckingController:
             return
         self._diag("journal_load")
         # Prevent another app instance from recovering our live recording.
-        import fcntl
+        from thundertalk.core.file_lock import lock_exclusive
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
         handle = open(self.path.with_suffix(".lock"), "a+b")
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_exclusive(handle, blocking=False)
             if self.path.exists():
                 data = json.loads(self.path.read_text())
                 if data["version"] != 1 or not isinstance(data["devices"], dict):
@@ -332,6 +333,8 @@ class _DuckingController:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp, self.path)
+        if os.name == "nt":  # Windows cannot open a directory with os.open for fsync.
+            return
         fd = os.open(self.path.parent, os.O_RDONLY)
         try:
             os.fsync(fd)
@@ -962,13 +965,25 @@ class _DuckingController:
 
 class _SystemAudioExecutor:
     """One FIFO worker for requests, route monitoring and shutdown restoration."""
-    def __init__(self, controller=None):
+    def __init__(self, controller=None, *, desktop=None):
         self.controller = controller
+        self._desktop = desktop
+        self._muted = set()
         self._q = queue.Queue()
         self._thread = threading.Thread(target=self._loop, name="system-audio-executor", daemon=True)
         self._thread.start()
 
     def _loop(self):
+        if self._desktop:
+            # COM initialization, PulseAudio connections and teardown all
+            # belong to this worker, never the Qt or microphone threads.
+            try:
+                backend = self._desktop()
+                self.controller = _DuckingController(backend, _journal_path())
+            except Exception as exc:  # noqa: BLE001
+                # Optional drivers can fail on import or while connecting.
+                # Keep the worker alive so recording futures always complete.
+                audio_diagnostic("volume_backend_unavailable", error=type(exc).__name__)
         while True:
             try:
                 job = self._q.get(timeout=0.1)
@@ -981,6 +996,8 @@ class _SystemAudioExecutor:
                         traceback.print_exc()
                 continue
             if job is None:
+                if self._desktop and self.controller:
+                    self.controller.backend.close()
                 return
             fn, future = job
             deliver_result = future.set_running_or_notify_cancel()
@@ -995,6 +1012,32 @@ class _SystemAudioExecutor:
                 if deliver_result:
                     future.set_result(result)
 
+    def begin(self, generation, volume_percent):
+        if self.controller:
+            return self.controller.begin(generation, volume_percent)
+        if volume_percent:
+            # A mute-only utility must never turn a partial reduction into silence.
+            audio_diagnostic("mute_skipped", reason="no_adjustable_volume")
+            return
+        if not self._muted:
+            _portable_mute(True)
+        self._muted.add(generation)
+
+    def end(self, generation):
+        if self.controller:
+            return self.controller.end(generation)
+        if generation in self._muted:
+            self._muted.remove(generation)
+            if not self._muted:
+                _portable_mute(False)
+
+    def close(self):
+        if self.controller:
+            self.controller.close()
+        elif self._muted:
+            _portable_mute(False)
+            self._muted.clear()
+
     def submit(self, fn: Callable):
         future = Future()
         self._q.put((fn, future))
@@ -1005,13 +1048,21 @@ class _SystemAudioExecutor:
         self._thread.join(timeout=5)
 
 
+def _journal_path():
+    return Path.home() / ".thundertalk" / "audio-ducking.json"
+
+
 def _get_system_audio_executor():
     global _system_audio_executor
     with _executor_lock:
         if _system_audio_executor is None:
-            controller = _DuckingController(_DarwinAudio(), Path.home() / ".thundertalk" /
-                                           "audio-ducking.json") if _SYSTEM == "Darwin" else None
-            _system_audio_executor = _SystemAudioExecutor(controller)
+            if _SYSTEM == "Darwin":
+                _system_audio_executor = _SystemAudioExecutor(_DuckingController(_DarwinAudio(), _journal_path()))
+            else:
+                from thundertalk.core.desktop_audio import PulseAudio, WindowsAudio
+
+                desktop = {"Linux": PulseAudio, "Windows": WindowsAudio}.get(_SYSTEM)
+                _system_audio_executor = _SystemAudioExecutor(desktop=desktop)
         return _system_audio_executor
 
 
@@ -1034,8 +1085,7 @@ class AudioDuckingSession:
         self.generation = generation
         self.requested_at = time.perf_counter()
         audio_diagnostic("session_requested", generation=generation)
-        self.ready = executor.submit(lambda: executor.controller.begin(generation, volume_percent)
-                                     if executor.controller else _portable_mute(True))
+        self.ready = executor.submit(lambda: executor.begin(generation, volume_percent))
         self.ready.add_done_callback(self._ready_logged)
 
     def _ready_logged(self, future):
@@ -1063,16 +1113,13 @@ class AudioDuckingSession:
 
     def restore(self):
         self.diagnostic("restore_requested")
-        return self._executor.submit(lambda: self._executor.controller.end(self.generation)
-                                     if self._executor.controller else _portable_mute(False))
+        return self._executor.submit(lambda: self._executor.end(self.generation))
 
 
 def mute_system_audio(volume_percent: int = 0) -> AudioDuckingSession:
-    """Request mute (default) or keep a fraction of the current volume on macOS."""
+    """Request mute (default) or keep a fraction of the current playback level."""
     if type(volume_percent) is not int or not 0 <= volume_percent < 100:
         raise ValueError("Expected a playback percentage below 100")
-    if volume_percent and _SYSTEM != "Darwin":
-        raise ValueError("Partial playback volume requires macOS")
     with _lock:
         generation = next(_generation)
     return AudioDuckingSession(_get_system_audio_executor(), generation, volume_percent)
@@ -1093,8 +1140,7 @@ def shutdown_system_audio() -> None:
     if executor is None or not executor._thread.is_alive():
         return
     try:
-        executor.submit(lambda: executor.controller.close() if executor.controller else
-                        _portable_mute(False)).result(timeout=5)
+        executor.submit(executor.close).result(timeout=5)
     except Exception as exc:
         print(f"[Audio] Shutdown restoration could not finish: {exc}")
     executor.shutdown()

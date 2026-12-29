@@ -66,8 +66,6 @@ def test_recording_volume_remembers_selection_across_restarts_and_languages(
     from thundertalk.core import system_audio
     from thundertalk.ui.pages import settings_page
 
-    monkeypatch.setattr(settings_page.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(system_audio, "_SYSTEM", "Darwin")
     settings = Settings()
     settings.set("mute_speakers", False)
     page = settings_page.SettingsPage(settings)
