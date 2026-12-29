@@ -4,6 +4,9 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.32.3 (2026-12-29)
 
+- **Playback during recording** stays muted by default and respects the previous mute switch. Settings → Voice lets you keep 10% to 90% of the current volume or leave it unchanged. Dictation, voice samples and Studio reference recordings use the same choice. Thanks to [einfachBlu](https://github.com/realAllenSong/ThunderTalk/pull/25).
+- **Restoring volume** now handles devices that round to coarse steps and manual adjustments after a headset changes its audio controls. The audio worker also spends less time waiting between checks on busy Macs.
+- **The dictation bar** corrects its position after macOS displays it. If a crowded menu bar on macOS 27 may have hidden the icon, ThunderTalk keeps its Dock icon available.
 - **Fixed a case where macOS listed the microphone but dictation said it was unavailable.** I reproduced it with Audio visualizer in Codex. If the mic is still starting after 250 ms and that component is running, ThunderTalk plays a quarter second of silence once to wake the audio path. Volume and default devices stay as they were.
 - **Press Esc to cancel while the microphone connects.** A second open no longer queues behind a timed-out request. Audio from an old stream cannot spill into the next take.
 - **Clearer diagnostics.** A timeout now records which step stalled. If the visualizer is running, ThunderTalk shows how to turn it off. A scheduled restart is cancelled if audio has already recovered.

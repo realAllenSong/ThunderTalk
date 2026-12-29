@@ -43,6 +43,7 @@ ThunderTalk 是一款 macOS 语音输入应用。在任意应用里按下快捷�
 
 ## v1.32.3 新功能
 
+- **录音时默认仍然完全静音。** 在「设置 → 声音」里，可以保留原音量的 10% 到 90%，也可以保持不变。
 - **麦克风启动。** Codex 音频可视化有时会让 macOS 迟迟打不开麦克风。ThunderTalk 会尝试唤醒它，等待时可以按 Esc 取消。
 
 每个版本的完整内容和测量数据：[更新日志](CHANGELOG.zh.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases)。

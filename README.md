@@ -43,6 +43,7 @@ The interface is deliberately quiet: warm paper background, near-black ink, one 
 
 ## What's new in v1.32.3
 
+- **Playback stays muted by default while recording.** In Settings → Voice, you can keep 10% to 90% of the current volume or leave it unchanged.
 - **Microphone startup.** When the Codex audio visualizer stalls the microphone on macOS, ThunderTalk tries to wake it. Press Esc to cancel while it connects.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).

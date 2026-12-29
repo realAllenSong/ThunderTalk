@@ -718,6 +718,10 @@ EXTRA: dict[str, dict[str, str]] = {
     "model.blurb.apple-speech.short": {"en": "Comes with macOS, nothing to download. Good for clear speech close to the microphone.", "zh": "macOS 自带，不用下载。适合离麦克风近、说得清楚的时候。"},
     "model.blurb.cohere-transcribe-2-8bit-mlx.short": {"en": "Mostly English? It makes fewer mistakes there. Weaker on Chinese and names.", "zh": "主要说英文就选它，错得更少；中文和人名较弱。"},
     "model.blurb.cohere-transcribe-2-nano-8bit-mlx.short": {"en": "Small and very quick for English. Clearly weaker on Chinese.", "zh": "小而快，适合英文；中文明显较弱。"},
+    "whatsnew.recording_volume": {"en": "Playback during recording", "zh": "录音时的播放音量"},
+    "whatsnew.recording_volume.detail": {
+        "en": "Playback stays muted by default. In Settings → Voice, choose how much to keep. At 20%, a volume of 50% drops to 10% while you record.",
+        "zh": "默认仍是完全静音。在「设置 → 声音」里可以选择保留多少播放音量。比如原来是 50%，选择保留 20%，录音时就是 10%。"},
     "whatsnew.mic_start": {"en": "When the microphone is slow to start", "zh": "麦克风迟迟打不开时"},
     "whatsnew.mic_start.detail": {
         "en": "ThunderTalk can now wake a microphone stalled by the Codex audio visualizer. Press Esc to cancel while it connects.",
