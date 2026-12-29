@@ -487,14 +487,26 @@ class SettingsPage(QWidget):
         h.addWidget(rescan)
         card.add_row("settings.mic.from", "settings.mic.desc", mic_ctl)
 
-        self._mute_toggle = theme.ToggleSwitch(self._settings.get("mute_speakers"))
-        self._mute_toggle.toggled_signal.connect(lambda v: self._settings.set("mute_speakers", v))
-        card.add_row("settings.mute.label", "settings.mute.desc", self._mute_toggle, sep=True)
+        from thundertalk.core import system_audio
+
+        combo = self._volume_combo = self._combo(160)
+        for percent in system_audio.RECORDING_VOLUMES:
+            combo.addItem(f"{percent}%", percent)
+        self._translate_volume_options()
+        combo.setCurrentIndex(combo.findData(system_audio.recording_volume(self._settings)))
+        combo.currentIndexChanged.connect(
+            lambda i: self._settings.set("recording_volume_percent", combo.itemData(i)))
+        card.add_row("settings.recording_volume.label", "settings.recording_volume.desc", combo, sep=True)
         self._recordings_toggle = theme.ToggleSwitch(self._settings.get("keep_recent_recordings"))
         self._recordings_toggle.toggled_signal.connect(
             lambda v: self._settings.set("keep_recent_recordings", v))
         card.add_row("settings.keep_recent_recordings.label",
                      "settings.keep_recent_recordings.desc", self._recordings_toggle, sep=True)
+
+    def _translate_volume_options(self) -> None:
+        combo = self._volume_combo
+        combo.setItemText(0, t("settings.recording_volume.mute"))
+        combo.setItemText(combo.count() - 1, t("settings.recording_volume.unchanged"))
 
     def _refresh_mic_list(self, *, force_rescan: bool = False) -> None:
         """Rebuild the mic dropdown from AudioRecorder's executor-backed
@@ -785,6 +797,7 @@ class SettingsPage(QWidget):
             self._close_combo.setItemText(i, t(f"settings.close.{self._close_combo.itemData(i)}"))
         self._setup_btn.setText(t("onb.rerun.go"))
         self._mic_combo.setItemText(0, self._auto_label())
+        self._translate_volume_options()
         self._voice_record.setText(t("settings.my_voice.record"))
         self._voice_rebuild.setText(t("settings.my_voice.rebuild"))
         self._voice_delete.setText(t("settings.my_voice.delete"))

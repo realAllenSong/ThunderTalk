@@ -175,7 +175,7 @@ def export(settings, to: Path | None = None) -> Path:
     out = to / f"ThunderTalk-diagnostics-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     keep = ("active_model_id", "press_mode", "hotkey", "memory_mode", "live_preview", "finish_while_speaking",
             "my_voice_only", "launch_at_startup", "silent_launch", "close_action", "mute_speakers", "overlay_position",
-            "last_run_version", "log_enabled")
+            "recording_volume_percent", "last_run_version", "log_enabled")
     info = {"machine": machine(), "settings": {k: settings.get(k) for k in keep}}
     found = [p for d in _report_folders() if d.is_dir() for p in d.glob("ThunderTalk*")
              if p.suffix in (".ips", ".hang", ".spin", ".diag")]

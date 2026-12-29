@@ -366,6 +366,13 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Automatically mute system speakers to avoid feedback from playback.",
         "zh": "录音时自动静音系统扬声器，防止扬声器声音被麦克风拾取。",
     },
+    "settings.recording_volume.label": {"en": "Playback During Recording", "zh": "录音时的播放音量"},
+    "settings.recording_volume.desc": {
+        "en": "Playback is muted by default. Choose a percentage to keep some sound while recording.",
+        "zh": "默认完全静音。也可以选择保留当前播放音量的比例，录音结束后恢复。",
+    },
+    "settings.recording_volume.mute": {"en": "Mute", "zh": "静音"},
+    "settings.recording_volume.unchanged": {"en": "Unchanged", "zh": "保持不变"},
     "settings.recog.label": {
         "en": "Recognition Language", "zh": "识别语言",
     },

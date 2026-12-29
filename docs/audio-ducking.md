@@ -1,9 +1,30 @@
 # Speaker ducking: investigation and restoration policy
 
-`mute_speakers` remains enabled by default. Dictation and Studio reference
-recording use the same session controller. It silences the selected output and
-any active aggregate members; unrelated outputs are read-only. Imported files
-and speech playback do not acquire recording sessions.
+Dictation, voice samples and Studio reference recordings share one controller.
+It manages the selected output and any active aggregate members. Imported
+files and speech playback do not acquire recording sessions.
+
+**Settings → Voice → Microphone → Playback During Recording** sets
+`recording_volume_percent`. Until a level is chosen, the previous
+`mute_speakers` switch applies (on by default).
+
+- **Mute** (0) uses the output's mute control when available.
+- **10% to 90%** scales each output's own native volume. For example, 20% of
+  0.5 is 0.1. The controller adjusts the master or individual channels once
+  and never falls back to mute. Fixed-volume outputs stay unchanged.
+- **Unchanged** (100) skips the session entirely.
+
+The original scalars are journaled before any write. A manual volume change
+during recording wins. If you mute playback yourself, the original volume
+is restored under your mute. After a crash, recovery runs on the next launch.
+
+The same controller handles macOS Core Audio, Windows Core Audio render
+endpoints (pycaw) and Linux sinks (pulsectl, including PipeWire's PulseAudio
+server). Windows uses the endpoint master scalar. Linux keeps the individual
+channel levels and targets sinks by name. If only a legacy mute utility is
+available, it is used for **Mute** only. The percentage options leave playback
+alone in that case. These audio adapters do not change which operating systems
+the packaged application supports.
 
 ## Findings
 
@@ -31,16 +52,16 @@ restoration validation. Teams/WeMeet were not reset to guessed values.
 One FIFO worker owns every OS call, with a controller lock and monotonically
 allocated session generations. Each recording releases its own token;
 repeated/stale releases cannot restore another recording. Overlapping
-recordings share the first original snapshot until the final owner releases.
-The microphone opens after confirmed mute, and capture starts only after a second
-verification following microphone setup. A hotkey during pending
+recordings share the first level and snapshot until the final owner releases.
+Dictation starts capture immediately and adjusts playback in the background.
+Studio verifies the output again after microphone setup. A hotkey during pending
 startup cancels that session; toggles during the microphone tail are ignored.
 Restoration uses the captured token even if the setting changes mid-recording.
 
 Snapshots contain native master/channel Float32 scalars and mute flags,
 plus the default output's AppleScript volume/mute fallback. `volm` controls take
 precedence over `vmvc`; no percent/bar/dB conversion is used for native restore.
-Mute is tried first, then verified volume zero, then AppleScript mute-only.
+In Mute mode the controller tries mute, verified volume zero, then AppleScript mute-only.
 The default route is checked immediately after microphone startup and every
 100 ms while recording. Newly selected devices are snapshotted before mutation.
 An aggregate's active subdevices are handled individually.

@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "hold_delay_ms": 300,     # Hold to Record: how long the hotkey must be held to start
     "microphone": "auto",
     "mute_speakers": True,
+    "recording_volume_percent": None,  # inherit mute_speakers until a level is chosen
     "language": "en",
     "launch_at_startup": False,
     "silent_launch": True,
@@ -169,7 +170,8 @@ class Settings:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".settings-",
                                              suffix=".tmp", dir=_PATH.parent, delete=False) as f:
                 tmp = Path(f.name)
-                os.fchmod(f.fileno(), 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(f.fileno(), 0o600)
                 json.dump(self._data, f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
@@ -184,11 +186,12 @@ class Settings:
     def set(self, key: str, value: Any) -> None:
         # The GUI keeps one instance alive while CLI management uses another.
         # Merge from disk under one process/thread lock before changing a key.
-        import fcntl
+        from thundertalk.core.file_lock import lock_exclusive
+
         with _WRITE_LOCK:
             _PATH.parent.mkdir(parents=True, exist_ok=True)
             with _PATH.with_suffix(".lock").open("a+") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                lock_exclusive(lock)
                 self.load()
                 self._data[key] = value
                 self.save()

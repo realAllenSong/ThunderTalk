@@ -45,7 +45,7 @@ class CloneDialog(QDialog):
     capture_ready = Signal(object)
 
     def __init__(self, parent: Optional[QWidget], asr_engine, library: voices.VoiceLibrary,
-                 microphone: str = "auto", mute_speakers: bool = True,
+                 microphone: str = "auto", volume_percent: int = 0,
                  for_voice: Optional[voices.SavedVoice] = None) -> None:
         super().__init__(parent)
         self._for = for_voice              # set: record another way of speaking for this voice
@@ -57,7 +57,7 @@ class CloneDialog(QDialog):
         self._recorder: Optional[AudioRecorder] = None
         self._ducking_session = None
         self._starting = False
-        self._mute_speakers = mute_speakers
+        self._volume_percent = volume_percent
         self.audio_ready.connect(self._start_capture, Qt.QueuedConnection)
         self.capture_ready.connect(self._finish_capture, Qt.QueuedConnection)
         self._rec_t0 = 0.0
@@ -232,9 +232,9 @@ class CloneDialog(QDialog):
             return
         self._player.shutdown()
         self._starting = True
-        if self._mute_speakers:
+        if self._volume_percent < 100:
             try:
-                session = mute_system_audio()
+                session = mute_system_audio(self._volume_percent)
             except Exception as exc:
                 # Muting is a courtesy; it must never block recording.
                 print(f"[Audio] Studio speaker mute startup failed: {exc}")

@@ -11,7 +11,11 @@ from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout,
 from thundertalk.core import voice_sample
 from thundertalk.core.audio import AudioRecorder
 from thundertalk.core.i18n import t
-from thundertalk.core.system_audio import mute_system_audio, stop_recording_and_restore
+from thundertalk.core.system_audio import (
+    mute_system_audio,
+    recording_volume,
+    stop_recording_and_restore,
+)
 from thundertalk.ui import theme
 from thundertalk.ui.styled_dialog import paint_panel
 from thundertalk.ui.widgets import ThinProgress, Waveform
@@ -113,11 +117,12 @@ class VoiceSample(QWidget):
         self._audio, self._why = None, ""
         self._set(STARTING)
         threading.Thread(target=_fetch_models, daemon=True, name="voice-sample-models").start()   # while they read
-        if self._settings.get("mute_speakers") is False:
+        volume = recording_volume(self._settings)
+        if volume == 100:
             self._open_mic(None)
             return
         try:                                # music from the speakers is not their voice
-            session = mute_system_audio()
+            session = mute_system_audio(volume)
         except Exception as exc:            # noqa: BLE001 - a courtesy, never a reason not to record
             print(f"[VoiceSample] speaker mute failed: {exc}")
             self._open_mic(None)
@@ -146,6 +151,13 @@ class VoiceSample(QWidget):
             self._release()
             self._fail("mic")
             return
+        if session is not None:
+            # Recheck the output after opening a headset microphone. Otherwise
+            # the controller treats later user changes as part of the transition.
+            try:
+                session.synchronize()  # queued on the audio worker, never wait on the UI thread
+            except Exception as exc:
+                print(f"[VoiceSample] playback check unavailable: {type(exc).__name__}")
         self._t0 = self._grew = time.monotonic()
         self._got = 0.0
         self._wave.set_idle(False)

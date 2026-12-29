@@ -61,6 +61,30 @@ def test_settings_tabs_hold_every_card_once(qapp, isolated_home, monkeypatch):
         page.deleteLater()
 
 
+def test_recording_volume_remembers_selection_across_restarts_and_languages(
+        qapp, isolated_home, no_audio_hw, monkeypatch):
+    from thundertalk.core import system_audio
+    from thundertalk.ui.pages import settings_page
+
+    settings = Settings()
+    settings.set("mute_speakers", False)
+    page = settings_page.SettingsPage(settings)
+    try:
+        combo = page._volume_combo
+        assert combo.currentText() == "Unchanged"
+        combo.setCurrentIndex(combo.findData(20))
+        assert system_audio.recording_volume(Settings()) == 20
+        monkeypatch.setattr(i18n, "LANG", "zh")
+        page.retranslate()
+        assert combo.currentText() == "20%"
+        assert combo.itemText(0) == "静音"
+        assert combo.itemText(combo.count() - 1) == "保持不变"
+        combo.setCurrentIndex(0)
+        assert system_audio.recording_volume(Settings()) == 0
+    finally:
+        page.deleteLater()
+
+
 def test_every_short_line_has_the_whole_text_behind_it():
     from thundertalk.core import i18n as core
     words = core._STRINGS
@@ -68,3 +92,25 @@ def test_every_short_line_has_the_whole_text_behind_it():
     assert len(short) > 10
     for k in short:
         assert k[:-len(".short")] in words, k
+
+def test_playback_defaults_to_mute_until_the_user_selects_a_level(qapp, isolated_home, no_audio_hw, monkeypatch):
+    from thundertalk.core.system_audio import recording_volume
+    from thundertalk.ui.pages.settings_page import SettingsPage
+
+    settings = Settings()
+    page = SettingsPage(settings)
+    try:
+        page.show_tab("voice")
+        combo = page._volume_combo
+        assert combo.currentData() == 0
+        assert combo.currentText() == "Mute"
+        assert [combo.itemData(i) for i in range(combo.count())] == list(range(0, 101, 10))
+        monkeypatch.setattr(i18n, "LANG", "zh")
+        page.retranslate()
+        assert combo.currentText() == "静音"
+        assert settings.get("recording_volume_percent") is None
+        for value in (20, 100, 0):
+            combo.setCurrentIndex(combo.findData(value))
+            assert recording_volume(Settings()) == value
+    finally:
+        page.deleteLater()

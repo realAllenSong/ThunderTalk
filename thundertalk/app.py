@@ -36,7 +36,7 @@ from thundertalk.core.platform_utils import (
     request_microphone,
 )
 from thundertalk.core.system_audio import (
-    mute_system_audio, recover_system_audio, shutdown_system_audio, stop_recording_and_restore,
+    mute_system_audio, recording_volume, recover_system_audio, shutdown_system_audio, stop_recording_and_restore,
     audio_diagnostic,
 )
 from thundertalk.core.text_output import paste_text, save_frontmost_app
@@ -460,6 +460,7 @@ class Pipeline(QObject):
         self._starting = False
         self._stopping = False
         self._ducking_session = None
+        self._playback_percent = 0
         self._stopping_session = None
         self._take_id = 0               # one per dictation; Esc cancels by id (#13)
         self._cancelled_take = -1
@@ -1405,7 +1406,8 @@ def main() -> None:
             pipe._starting = True
             pipe._take_id += 1
             _sync_escape()
-            audio_diagnostic("recording_requested", ducking=bool(settings.get("mute_speakers")))
+            pipe._playback_percent = volume = recording_volume(settings)
+            audio_diagnostic("recording_requested", ducking=volume < 100, volume_percent=volume)
             DICTATION.begin()
             overlay.show_connecting()
             voice_sample.interrupt()
@@ -1500,9 +1502,10 @@ def main() -> None:
         if pipe.asr.streams_locally and not direct and settings.get("finish_while_speaking") is not False:
             local_live.start(FAST_WINDOW_S if settings.get("fast_finish") is True else DEFAULT_WINDOW_S)
         print("[Toggle] Recording started")
-        if settings.get("mute_speakers"):
+        # Use the preference from this keypress only after the microphone opened.
+        if pipe._playback_percent < 100:
             try:
-                session = mute_system_audio()
+                session = mute_system_audio(pipe._playback_percent)
             except Exception as exc:
                 # Muting is a courtesy; it must never block dictation.
                 print(f"[Toggle] speaker mute startup failed: {exc}")
@@ -1514,7 +1517,7 @@ def main() -> None:
     mic_startup.ready.connect(_start_capture)
 
     def _on_mute_ready(session) -> None:
-        """Muting finished after capture began: let the session watch the
+        """Playback adjustment finished after capture began: let the session watch the
         microphone's output-graph change, then verify in the background.
         Results are logged only; the take is never interrupted or trimmed."""
         if session is not pipe._ducking_session or not pipe._recording:

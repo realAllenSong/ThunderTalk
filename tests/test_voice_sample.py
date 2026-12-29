@@ -203,3 +203,37 @@ def test_no_text_is_cut_in_any_state_of_the_window(qapp, monkeypatch, lang):
     assert heights[2] == heights[0], "the window jumps when recording starts"
     s.phase = ui.IDLE
     d.close()
+
+
+@pytest.mark.parametrize("level", [None, 20, 100])
+def test_voice_sample_finishes_playback_transition_and_restores_on_cancel(box, qapp_or_new, monkeypatch, level):
+    from concurrent.futures import Future
+    from thundertalk.ui import voice_sample as ui
+
+    events = []
+    box.conf.pop("mute_speakers")
+    box.conf["recording_volume_percent"] = level
+
+    class Session:
+        def __init__(self, percent):
+            events.append(percent)
+            self.ready = Future()
+            self.ready.set_result(None)
+
+        def microphone_transition(self, phase):
+            events.append(phase)
+
+        def synchronize(self):
+            assert box.mics and box.mics[0].is_recording
+            events.append("sync")
+            return self.ready
+
+        def restore(self):
+            events.append("restore")
+
+    monkeypatch.setattr(ui, "mute_system_audio", Session)
+    box.w.start()
+    settle(box.w, qapp_or_new, ("recording", "failed"))
+    assert box.w.phase == "recording"
+    box.w.cancel()
+    assert events == ([] if level == 100 else [level or 0, "open", "sync", "close", "restore"])

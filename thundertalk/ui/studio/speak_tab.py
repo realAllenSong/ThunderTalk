@@ -24,6 +24,7 @@ from thundertalk.core import audio_io, i18n, speech, tts
 from thundertalk.core.i18n import t
 from thundertalk.core.memory_policy import IDLE_SECONDS
 from thundertalk.core.playback import Player
+from thundertalk.core.system_audio import recording_volume
 from thundertalk.core.tts_backends.previews import has_preview, load_preview
 from thundertalk.core.voices import SavedVoice, VoiceLibrary
 from thundertalk.ui import theme
@@ -733,8 +734,8 @@ class SpeakTab(QWidget):
 
     def _clone_new(self) -> None:
         mic = self._settings.microphone if self._settings is not None else "auto"
-        mute = self._settings.get("mute_speakers") if self._settings is not None else True
-        dlg = CloneDialog(self.window(), self._asr, self._lib, mic, mute_speakers=mute)
+        dlg = CloneDialog(self.window(), self._asr, self._lib, mic,
+                          volume_percent=recording_volume(self._settings))
         dlg.exec()
         if dlg.saved is not None:
             self._voice_id = MY_PREFIX + dlg.saved.id
@@ -768,8 +769,8 @@ class SpeakTab(QWidget):
         if v is None:
             return
         mic = self._settings.microphone if self._settings is not None else "auto"
-        mute = self._settings.get("mute_speakers") if self._settings is not None else True
-        dlg = CloneDialog(self.window(), self._asr, self._lib, mic, mute_speakers=mute, for_voice=v)
+        dlg = CloneDialog(self.window(), self._asr, self._lib, mic,
+                          volume_percent=recording_volume(self._settings), for_voice=v)
         dlg.exec()
         if dlg.scene_saved is not None:
             self._sync_scenes()
