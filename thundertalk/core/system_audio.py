@@ -1,7 +1,7 @@
 """Serialized, recoverable speaker ducking for recording sessions.
 
-macOS snapshots native Float32 controls, never converts percentages to scalars.
-Only the default output (and aggregate members) is silenced. The worker polls
+macOS restores the exact Float32 controls captured before a recording.
+Only the default output (and aggregate members) is adjusted. The worker polls
 routes every 100 ms while recording. Detectable user changes win: preserve the
 new volume/mute, releasing only an unchanged mute that we applied ourselves.
 """
@@ -32,10 +32,28 @@ _system_audio_executor = None
 _SETTLE_TIMEOUT = 0.5
 _LAYOUT_PATIENCE = 5      # idle restore attempts (1/s) before a changed control layout counts as lasting
 _SETTLE_INTERVAL = 0.02
+RECORDING_VOLUMES = range(0, 101, 10)
+
+
+def recording_volume(settings) -> int:
+    """Percentage of the current level to keep. Older settings only have a mute switch."""
+    if settings is None:
+        return 0
+    percent = settings.get("recording_volume_percent")
+    if _SYSTEM == "Darwin" and type(percent) is int and percent in RECORDING_VOLUMES:
+        return percent
+    return 100 if settings.get("mute_speakers") is False else 0
 
 
 class AudioSilenceError(RuntimeError):
-    """A controllable output did not confirm silence; do not start capture."""
+    """A controllable output did not confirm the requested playback level."""
+
+
+def _at_target(actual, target, original=None):
+    # A hardware gain may round by up to one percentage point. Never accept
+    # a lagging getter that still shows the original volume as a reduced level.
+    return actual == target or (original is not None and actual is not None
+                                and actual < original and abs(actual - target) <= 0.01)
 
 
 def _fourcc(value: str) -> int:
@@ -225,6 +243,8 @@ class _DuckingController:
         self.path = path
         self.lock = threading.RLock()
         self.sessions = set()
+        self._volume_percent = 0
+        self._failed_outputs = set()
         self.saved = {}
         self._journal_lock = None
         self._loaded = False
@@ -259,14 +279,16 @@ class _DuckingController:
         with self._transition_lock:
             return bool(self.sessions.intersection(self._transitions)) or getattr(self, "_restoring_transition", False)
 
-    def _settled(self, uid, targets=None, required=None, timeout=_SETTLE_TIMEOUT):
+    def _settled(self, uid, targets=None, required=None, timeout=_SETTLE_TIMEOUT, *, original_gains=None):
         deadline = time.monotonic() + timeout
         previous = None
         stable = 0
         while True:
             current = self.backend.controls(uid)
             compatible = current is not None and (required is None or set(required) <= set(current))
-            matches = compatible and (targets is None or all(current.get(k) == v for k, v in targets.items()))
+            matches = compatible and (targets is None or all(
+                _at_target(current.get(k), v, original_gains[k] if original_gains else None)
+                for k, v in targets.items()))
             stable = stable + 1 if matches and current == previous else 1 if matches else 0
             if stable >= 3:
                 return current
@@ -340,6 +362,19 @@ class _DuckingController:
             self._diag("journal_write_failed", error=type(exc).__name__)
             print(f"[Audio] Could not update recovery journal: {exc}")
 
+    @staticmethod
+    def _remember_gains(saved, current):
+        # Track the exact hardware steps from now on, including when a crash
+        # interrupted the write before the first readback reached the journal.
+        for key, target in saved.get("intent", {}).items():
+            if _at_target(current.get(key), target, saved["original"][key]):
+                saved["expected"][key] = current[key]
+        # A master can have read-only mirrors or independent channel gains.
+        if "volm:0" in saved.get("intent", {}):
+            for key in saved["original"]:
+                if key.startswith("volm:") and current.get(key) == saved["expected"]["volm:0"]:
+                    saved["expected"][key] = current[key]
+
     def _observe(self, uid, saved, *, strict=True):
         current = self.backend.controls(uid)
         if current is not None and not set(saved["original"]) <= set(current):
@@ -350,12 +385,15 @@ class _DuckingController:
                        decision="defer_not_user_change")
             return None, None
         apple = self.backend.apple_read() if saved["apple_owned"] and self.backend.default() == uid else None
+        if current is not None and saved.get("volume_percent") and saved.get("applying"):
+            self._remember_gains(saved, current)
         observed = current
         if current is not None and (self._in_transition() or saved.get("graph_reset")):
             # PortAudio opening/closing can reset mute without a key press.
             # Volume differences on stable elements still count as user changes.
+            ignore_mute_reset = not saved.get("volume_percent")
             observed = {k: saved["expected"].get(k, v)
-                        if k.startswith("mute:") or saved.get("graph_reset") else v
+                        if (ignore_mute_reset and k.startswith("mute:")) or saved.get("graph_reset") else v
                         for k, v in current.items()}
             if observed != current:
                 self._diag("boundary_change", uid, current=current, expected=saved["expected"],
@@ -406,9 +444,10 @@ class _DuckingController:
         previous_intent = saved.get("intent", {}).copy()
         previous_native = saved.get("native_intent", {}).copy()
         planned = targets.copy()
+        partial = saved.get("volume_percent")
         for prefix in ("mute", "volm"):
             master = f"{prefix}:0"
-            if master in targets:
+            if master in targets and not partial:
                 planned.update({k: targets[master] for k in saved["original"]
                                 if k.startswith(f"{prefix}:")})
         saved["expected"].update(planned)
@@ -434,7 +473,8 @@ class _DuckingController:
         # Mirrors of a rejected master are not owned by this operation.
         for key in set(planned) - set(confirmed):
             self._rejected_intent(saved, key, previous_expected, previous_intent, previous_native)
-        current = self._settled(uid, confirmed, saved["original"])
+        current = self._settled(uid, confirmed, saved["original"],
+                                original_gains=saved["original"] if partial else None)
         relaid = False
         if current is None:
             # Opening the microphone can re-lay out the output's controls
@@ -444,6 +484,9 @@ class _DuckingController:
             relaid = current is not None
             if relaid:
                 self._diag("controls_relaid", uid, current=current, original=saved["original"])
+        if partial and current is not None:
+            self._remember_gains(saved, current)
+            confirmed = {k: saved["expected"][k] for k in confirmed}
         complete = current is not None and all(current.get(k) == v for k, v in confirmed.items())
         self._diag("mute_readback", uid, current=current, expected=saved["expected"],
                    confirmed=complete, silenced=self._silenced(uid, current))
@@ -457,6 +500,8 @@ class _DuckingController:
                     saved["user_changed"] = True
             saved["applying"] = not complete
         self._persist()
+        if partial:
+            return complete and accepted == targets.keys() and all(current[k] > 0 for k in accepted)
         return complete and self._silenced(uid, current)
 
     @staticmethod
@@ -469,7 +514,27 @@ class _DuckingController:
                 saved[field].pop(key, None)
         saved["expected"][key] = expected[key]
 
+    def _lower_volume(self, uid, saved, writable):
+        original = saved["original"]
+        # Use one master OR the independent channels. Never attenuate twice
+        # or change the balance on an output with only some writable channels.
+        if "volm:0" in writable:
+            gains = {"volm:0"}
+        elif "vmvc:0" in writable:
+            gains = {"vmvc:0"}
+        else:
+            gains = {f"volm:{i}" for i in range(1, self.backend.channels(uid) + 1)}
+        if not gains or not gains <= writable:
+            self._diag("mute_skipped", uid, reason="no_adjustable_volume")
+            return
+        targets = {k: ctypes.c_float(original[k] * self._volume_percent / 100).value
+                   for k in gains if original[k] > 0}
+        if targets and not self._apply(uid, saved, targets):
+            raise AudioSilenceError("Output volume change was not confirmed")
+
     def _duck(self, uid):
+        if uid in self._failed_outputs:
+            return
         if uid in self.saved:
             self._diag("mute_skipped", uid, reason="snapshot_exists",
                        current=self.backend.controls(uid), expected=self.saved[uid]["expected"])
@@ -478,9 +543,10 @@ class _DuckingController:
         if original is None:
             self._diag("mute_skipped", uid, reason="disconnected")
             return
-        apple = self.backend.apple_read() if self.backend.default() == uid else None
+        apple = self.backend.apple_read() if not self._volume_percent and self.backend.default() == uid else None
         saved = {"original": original, "expected": original.copy(), "apple_original": apple,
-                 "apple_expected": apple, "apple_owned": False, "user_changed": False}
+                 "apple_expected": apple, "apple_owned": False, "user_changed": False,
+                 "volume_percent": self._volume_percent}
         self.saved[uid] = saved
         self._diag("snapshot", uid, original=original, apple=apple)
         self._persist()  # fail closed: never mute without a durable snapshot
@@ -488,6 +554,16 @@ class _DuckingController:
             self._diag("mute_skipped", uid, reason="already_silent")
             return
         writable = {k for k in original if self.backend.writable(uid, k)}
+        if self._volume_percent:
+            try:
+                self._lower_volume(uid, saved, writable)
+            except Exception:
+                # This may be a route change halfway through a long recording.
+                # Roll back a partial stereo write now and avoid retrying every poll.
+                self._failed_outputs.add(uid)
+                self._restore_device(uid, saved)
+                raise
+            return  # partial volume must never fall back to muting
         mutes = {k: True for k in writable if k.startswith("mute:")}
         if mutes and self._apply(uid, saved, mutes):
             return
@@ -568,7 +644,7 @@ class _DuckingController:
         self._persist()
         return accepted and actual is not None and actual[1]
 
-    def begin(self, generation):
+    def begin(self, generation, volume_percent=0):
         started = time.perf_counter()
         with self.lock:
             self._diag("session_start", generation=generation)
@@ -576,6 +652,10 @@ class _DuckingController:
             if generation in self.sessions:
                 return
             if not self.sessions:
+                # Overlapping recordings share the first level and snapshot,
+                # including any output added before the final release.
+                self._volume_percent = volume_percent
+                self._failed_outputs.clear()
                 self._restore()  # recover a previous crash before a fresh snapshot
                 if any(uid in self.saved for uid in self.backend.route()):
                     self._diag("session_start_skipped", reason="pending_route_recovery")
@@ -616,6 +696,16 @@ class _DuckingController:
                 for uid in self.backend.route():
                     saved = self.saved.get(uid)
                     if saved is None:
+                        continue
+                    if saved.get("volume_percent"):
+                        if not saved.get("graph_reset") or saved["user_changed"] or not saved.get("intent"):
+                            continue
+                        if self._settled(uid, required=saved["original"]) is None:
+                            continue
+                        if not self._apply(uid, saved, saved["intent"]):
+                            raise AudioSilenceError("Microphone graph reset playback volume")
+                        saved.pop("graph_reset", None)
+                        self._persist()
                         continue
                     current = self._settled(uid, required=saved["original"])
                     if saved["user_changed"] or (self._silenced(uid, current) and not saved.get("graph_reset")):
@@ -705,6 +795,17 @@ class _DuckingController:
             print(f"[Audio] Could not restore output control {key}: {exc}")
             return False
 
+    @staticmethod
+    def _owns_gain(saved, current, key):
+        # A manual mute or adjustment to another channel shouldn't strand
+        # an otherwise untouched channel at its reduced gain.
+        if saved.get("volume_percent"):
+            if current.get(key) == saved["expected"][key]:
+                return True
+            if not (saved.get("graph_reset") or saved.get("applying")):
+                return False
+        return not saved["user_changed"]
+
     def _restore_changed_layout(self, uid, saved):
         """Finish a restore on a device that no longer exposes the journal's controls.
 
@@ -726,7 +827,7 @@ class _DuckingController:
         intent = saved.get("intent", {k: v for k, v in expected.items() if original.get(k) != v})
         if saved["apple_owned"] or not intent or not set(intent) <= set(current):
             return False
-        ours = [k for k in sorted(intent) if k.startswith("mute:") or not saved["user_changed"]]
+        ours = [k for k in sorted(intent) if k.startswith("mute:") or self._owns_gain(saved, current, k)]
         ok = all([self._restore_write(uid, k, original[k], force=k.startswith("mute:")) for k in ours])
         check = self.backend.controls(uid)
         ok = ok and check is not None and all(check.get(k) == original[k] for k in ours)
@@ -738,6 +839,9 @@ class _DuckingController:
         return ok
 
     def _restore_device(self, uid, saved):
+        if saved.get("volume_percent") and not saved.get("intent"):
+            del self.saved[uid]  # no volume controls were touched on this output
+            return
         present = self.backend.controls(uid)
         seen = None if present is None else tuple(sorted(present))
         if uid in self._waiting and self._waiting[uid] == seen:
@@ -793,11 +897,10 @@ class _DuckingController:
                     ok &= self._apple_write(uid, "mute", before[1])
                     self._apple_settled(before[1])
                 # Native controls (if present) have final authority below.
-        if not saved["user_changed"]:
-            for key, value in sorted(original.items()):
-                if key.startswith(("volm:", "vmvc:")) and key in intent:
-                    targets[key] = value
-                    ok &= self._restore_write(uid, key, value, force=key in native_intent)
+        for key, value in sorted(original.items()):
+            if key.startswith(("volm:", "vmvc:")) and key in intent and self._owns_gain(saved, current, key):
+                targets[key] = value
+                ok &= self._restore_write(uid, key, value, force=key in native_intent)
         for key, value in original.items():
             if key.startswith("mute:") and key in intent:
                 if current.get(key) == expected[key] or current.get(key) == value or saved.get("applying"):
@@ -926,12 +1029,12 @@ def _portable_mute(muted):
 
 class AudioDuckingSession:
     """A recording owns one token; stale/duplicate releases cannot unmute another."""
-    def __init__(self, executor, generation):
+    def __init__(self, executor, generation, volume_percent=0):
         self._executor = executor
         self.generation = generation
         self.requested_at = time.perf_counter()
         audio_diagnostic("session_requested", generation=generation)
-        self.ready = executor.submit(lambda: executor.controller.begin(generation)
+        self.ready = executor.submit(lambda: executor.controller.begin(generation, volume_percent)
                                      if executor.controller else _portable_mute(True))
         self.ready.add_done_callback(self._ready_logged)
 
@@ -964,11 +1067,15 @@ class AudioDuckingSession:
                                      if self._executor.controller else _portable_mute(False))
 
 
-def mute_system_audio() -> AudioDuckingSession:
-    """Return immediately; `ready` confirms native silence before microphone open."""
+def mute_system_audio(volume_percent: int = 0) -> AudioDuckingSession:
+    """Request mute (default) or keep a fraction of the current volume on macOS."""
+    if type(volume_percent) is not int or not 0 <= volume_percent < 100:
+        raise ValueError("Expected a playback percentage below 100")
+    if volume_percent and _SYSTEM != "Darwin":
+        raise ValueError("Partial playback volume requires macOS")
     with _lock:
         generation = next(_generation)
-    return AudioDuckingSession(_get_system_audio_executor(), generation)
+    return AudioDuckingSession(_get_system_audio_executor(), generation, volume_percent)
 
 
 def unmute_system_audio(session: AudioDuckingSession) -> Future:

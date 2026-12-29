@@ -61,6 +61,32 @@ def test_settings_tabs_hold_every_card_once(qapp, isolated_home, monkeypatch):
         page.deleteLater()
 
 
+def test_recording_volume_remembers_selection_across_restarts_and_languages(
+        qapp, isolated_home, no_audio_hw, monkeypatch):
+    from thundertalk.core import system_audio
+    from thundertalk.ui.pages import settings_page
+
+    monkeypatch.setattr(settings_page.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(system_audio, "_SYSTEM", "Darwin")
+    settings = Settings()
+    settings.set("mute_speakers", False)
+    page = settings_page.SettingsPage(settings)
+    try:
+        combo = page._volume_combo
+        assert combo.currentText() == "Unchanged"
+        combo.setCurrentIndex(combo.findData(20))
+        assert system_audio.recording_volume(Settings()) == 20
+        monkeypatch.setattr(i18n, "LANG", "zh")
+        page.retranslate()
+        assert combo.currentText() == "20%"
+        assert combo.itemText(0) == "静音"
+        assert combo.itemText(combo.count() - 1) == "保持不变"
+        combo.setCurrentIndex(0)
+        assert system_audio.recording_volume(Settings()) == 0
+    finally:
+        page.deleteLater()
+
+
 def test_every_short_line_has_the_whole_text_behind_it():
     from thundertalk.core import i18n as core
     words = core._STRINGS

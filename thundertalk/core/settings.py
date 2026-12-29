@@ -15,6 +15,7 @@ DEFAULTS: dict[str, Any] = {
     "hold_delay_ms": 300,     # Hold to Record: how long the hotkey must be held to start
     "microphone": "auto",
     "mute_speakers": True,
+    "recording_volume_percent": None,  # macOS: inherit mute_speakers until a level is chosen
     "language": "en",
     "launch_at_startup": False,
     "silent_launch": True,

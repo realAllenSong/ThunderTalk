@@ -95,7 +95,7 @@ Also:
 - **Updates don't interrupt you.** They download in the background, are checked for signature and notarization, and go in when you restart or quit. Never during a dictation.
 - **Downloads work in mainland China.** If Hugging Face is out of reach, they switch to a mirror, and every file is checked. With Hugging Face blocked, a 110 MB model arrived in 7.7 seconds.
 - **Memory is given back.** Studio models leave after three idle minutes. Idle memory went from about 9 GB to under 2 GB. A memory profile in Settings saves roughly 3 GB more.
-- **It can mute your speakers while you record.** The volume goes back to where it was, even after a crash.
+- **Keep background audio at a comfortable level.** On macOS, choose mute, a percentage of the current volume, or unchanged in Settings → Voice → Playback During Recording. ThunderTalk restores the previous level when you stop or reopen the app after a crash.
 
 **Privacy**
 

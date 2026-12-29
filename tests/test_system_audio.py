@@ -102,6 +102,152 @@ def test_volume_fallback_preserves_channel_balance(setup):
     assert backend.controls("speakers") == original
 
 
+@pytest.mark.parametrize("muted, expected", [(True, 0), (False, 100)])
+def test_recording_volume_inherits_old_switch_and_is_mac_only(monkeypatch, muted, expected):
+    settings = {"mute_speakers": muted}
+    monkeypatch.setattr(audio, "_SYSTEM", "Darwin")
+    assert audio.recording_volume(settings) == expected
+    for bad in (None, -10, 110, "20", True):
+        settings["recording_volume_percent"] = bad
+        assert audio.recording_volume(settings) == expected
+    for percent in audio.RECORDING_VOLUMES:
+        settings["recording_volume_percent"] = percent
+        assert audio.recording_volume(settings) == percent
+    monkeypatch.setattr(audio, "_SYSTEM", "Linux")
+    settings["recording_volume_percent"] = 20
+    assert audio.recording_volume(settings) == expected
+
+
+def test_reduce_playback_scales_each_channel_once_and_restores_exactly(setup):
+    backend, controller = setup
+    backend.state["speakers"]["volm:2"] = 0.125
+    original = backend.controls("speakers")
+    controller.begin(1, 20)
+    controller.transition(1, "open")
+    controller.synchronize(1)
+    controller.begin(2, 60)
+    controller.end(1)
+    assert backend.controls("speakers") == {"volm:1": 0.0625, "volm:2": pytest.approx(0.025), "mute:0": False}
+    assert not controller.saved["speakers"]["user_changed"]
+    # A new route gets the first session's percentage of its own level.
+    backend.selected = "headphones"
+    backend.state["headphones"] = {"vmvc:0": 0.25}
+    controller.poll()
+    assert backend.state["headphones"]["vmvc:0"] == pytest.approx(0.05)
+    controller.end(2)
+    assert backend.controls("speakers") == original
+    assert backend.controls("headphones") == {"vmvc:0": 0.25}
+    assert all(key.startswith(("volm:", "vmvc:")) and value > 0 for _, key, value in backend.calls)
+    assert not controller.path.exists()
+
+
+@pytest.mark.parametrize("controls", [{"mute:0": False}, {"mute:0": True, "volm:0": 1.0},
+                                      {"volm:1": 0.5}, {"volm:0": 0.0, "mute:0": False}])
+def test_partial_volume_never_falls_back_to_mute(setup, controls):
+    backend, controller = setup
+    backend.state["speakers"] = controls
+    controller.begin(1, 20)
+    controller.transition(1, "open")
+    controller.synchronize(1)
+    controller.end(1)
+    assert not backend.calls
+    assert not controller.path.exists()
+
+
+def test_partial_volume_respects_manual_adjustments_after_crash(setup):
+    backend, controller = setup
+    original = backend.controls("speakers")
+    controller.begin(1, 20)
+    backend.state["speakers"].update({"volm:1": 0.45, "mute:0": True})
+    controller._journal_lock.close()
+    replacement = audio._DuckingController(backend, controller.path)
+    try:
+        replacement.recover()
+        assert backend.controls("speakers") == {**original, "volm:1": 0.45, "mute:0": True}
+        assert not replacement.path.exists()
+    finally:
+        replacement.close()
+        controller.saved.clear()
+        controller.sessions.clear()
+
+
+def test_partial_volume_rechecks_after_microphone_rebuild(setup):
+    backend, controller = setup
+    original = backend.controls("speakers")
+    controller.begin(1, 20)
+    controller.transition(1, "open")
+    backend.state["speakers"] = {"vmvc:0": 0.7}
+    controller.poll()
+    backend.state["speakers"] = original.copy()
+    controller.synchronize(1)
+    assert backend.controls("speakers") == {"volm:1": 0.0625, "volm:2": 0.0625, "mute:0": False}
+    backend.state["speakers"].update({"volm:1": 0.25, "volm:2": 0.25})
+    controller.poll()
+    controller.end(1)
+    assert backend.controls("speakers") == {"volm:1": 0.25, "volm:2": 0.25, "mute:0": False}
+    assert not controller.path.exists()
+
+
+def test_partial_volume_rounded_master_with_channel_mirrors(setup, monkeypatch):
+    backend, controller = setup
+    original = {"volm:0": 0.75, "volm:1": 0.75, "volm:2": 0.75}
+    backend.state["speakers"] = original.copy()
+    write = backend.write
+
+    def rounded_master(uid, key, value):
+        assert key == "volm:0"
+        value = round(value * 64) / 64
+        backend.state[uid].update({"volm:1": value, "volm:2": value})
+        return write(uid, key, value)
+
+    monkeypatch.setattr(backend, "write", rounded_master)
+    controller.begin(1, 20)
+    controller.poll()
+    assert backend.controls("speakers")["volm:0"] == 10 / 64
+    assert not controller.saved["speakers"]["user_changed"]
+    controller.end(1)
+    assert backend.controls("speakers") == original
+    assert not controller.path.exists()
+
+
+def test_refused_channel_on_a_new_route_rolls_back_without_muting_or_retrying(setup):
+    backend, controller = setup
+    controller.begin(1, 20)
+    backend.selected = "headphones"
+    original = {"volm:1": 1.0, "volm:2": 1.0, "mute:0": False}
+    backend.state["headphones"] = original.copy()
+    backend.failed.add(("headphones", "volm:2"))
+    with pytest.raises(audio.AudioSilenceError):
+        controller.poll()
+    assert backend.controls("headphones") == original
+    writes = len(backend.calls)
+    controller.poll()
+    assert len(backend.calls) == writes
+    controller.end(1)
+    assert all(key.startswith("volm:") for _, key, _ in backend.calls)
+    assert not controller.path.exists()
+
+
+def test_public_session_keeps_both_headphone_channels_audible_and_restores_on_cancel(setup, monkeypatch):
+    backend, controller = setup
+    original = {"volm:1": 1.0, "volm:2": 1.0, "mute:0": False}
+    backend.state["speakers"] = original.copy()
+    executor = audio._SystemAudioExecutor(controller)
+    monkeypatch.setattr(audio, "_SYSTEM", "Darwin")
+    monkeypatch.setattr(audio, "_get_system_audio_executor", lambda: executor)
+    try:
+        session = audio.mute_system_audio(20)
+        session.ready.result(timeout=2)
+        assert backend.controls("speakers") == {"volm:1": pytest.approx(0.2), "volm:2": pytest.approx(0.2),
+                                                "mute:0": False}
+        audio.stop_recording_and_restore(None, session)
+        executor.submit(lambda: None).result(timeout=2)
+        assert backend.controls("speakers") == original
+        assert not controller.path.exists()
+    finally:
+        executor.shutdown()
+
+
 def test_partial_channel_mute_falls_back_to_volume(setup):
     backend, controller = setup
     backend.state["speakers"] = {"volm:1": 0.3125, "volm:2": 0.25, "mute:1": False}

@@ -54,7 +54,7 @@ class FakeRecorder:
 @pytest.fixture
 def dialog(qapp, isolated_home, monkeypatch):
     session = FakeSession()
-    monkeypatch.setattr(clone, "mute_system_audio", lambda: session)
+    monkeypatch.setattr(clone, "mute_system_audio", lambda percent: session)
     monkeypatch.setattr(clone, "AudioRecorder", FakeRecorder)
     dlg = clone.CloneDialog(None, None, voices.VoiceLibrary())
     yield dlg, session
@@ -110,8 +110,8 @@ def test_stop_error_releases_session(dialog, qapp, monkeypatch):
 
 def test_mute_setting_off_uses_no_session(qapp, isolated_home, monkeypatch):
     monkeypatch.setattr(clone, "AudioRecorder", FakeRecorder)
-    monkeypatch.setattr(clone, "mute_system_audio", lambda: pytest.fail("mute disabled"))
-    dlg = clone.CloneDialog(None, None, voices.VoiceLibrary(), mute_speakers=False)
+    monkeypatch.setattr(clone, "mute_system_audio", lambda percent: pytest.fail("mute disabled"))
+    dlg = clone.CloneDialog(None, None, voices.VoiceLibrary(), volume_percent=100)
     try:
         dlg._toggle_record()
         assert dlg._recorder.is_recording
@@ -120,9 +120,21 @@ def test_mute_setting_off_uses_no_session(qapp, isolated_home, monkeypatch):
         dlg.reject()
 
 
+def test_partial_volume_uses_the_same_session_and_restores_on_cancel(qapp, isolated_home, monkeypatch):
+    session = FakeSession()
+    levels = []
+    monkeypatch.setattr(clone, "mute_system_audio", lambda percent: levels.append(percent) or session)
+    monkeypatch.setattr(clone, "AudioRecorder", FakeRecorder)
+    dlg = clone.CloneDialog(None, None, voices.VoiceLibrary(), volume_percent=20)
+    dlg._toggle_record()
+    dlg.reject()
+    assert levels == [20]
+    assert session.restores == 1
+
+
 def test_mute_request_error_still_records_without_ducking(dialog, monkeypatch):
     dlg, session = dialog
-    def fail():
+    def fail(percent):
         raise RuntimeError("CoreAudio unavailable")
     monkeypatch.setattr(clone, "mute_system_audio", fail)
     dlg._toggle_record()

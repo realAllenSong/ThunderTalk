@@ -36,7 +36,7 @@ from thundertalk.core.platform_utils import (
     request_microphone,
 )
 from thundertalk.core.system_audio import (
-    mute_system_audio, recover_system_audio, shutdown_system_audio, stop_recording_and_restore,
+    mute_system_audio, recording_volume, recover_system_audio, shutdown_system_audio, stop_recording_and_restore,
     audio_diagnostic,
 )
 from thundertalk.core.text_output import paste_text, save_frontmost_app
@@ -1404,20 +1404,21 @@ def main() -> None:
             pipe._starting = True
             pipe._take_id += 1
             _sync_escape()
-            audio_diagnostic("recording_requested", ducking=bool(settings.get("mute_speakers")))
+            volume = recording_volume(settings)
+            audio_diagnostic("recording_requested", ducking=volume < 100, volume_percent=volume)
             DICTATION.begin()
             overlay.show_recording()
             app.processEvents()
             if not pipe._starting:
                 return
             # Open the microphone first and keep every sample from the key
-            # press on: people start talking immediately. Muting background
+            # press on: people start talking immediately. Adjusting background
             # audio runs alongside and never delays or trims the take.
             if not _start_capture():
                 return
-            if settings.get("mute_speakers"):
+            if volume < 100:
                 try:
-                    session = mute_system_audio()
+                    session = mute_system_audio(volume)
                 except Exception as exc:
                     # Muting is a courtesy; it must never block dictation.
                     print(f"[Toggle] speaker mute startup failed: {exc}")
@@ -1527,7 +1528,7 @@ def main() -> None:
         return True
 
     def _on_mute_ready(session) -> None:
-        """Muting finished after capture began: let the session watch the
+        """Playback adjustment finished after capture began: let the session watch the
         microphone's output-graph change, then verify in the background.
         Results are logged only; the take is never interrupted or trimmed."""
         if session is not pipe._ducking_session or not pipe._recording:
