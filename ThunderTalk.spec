@@ -86,8 +86,9 @@ custom_datas = [(str(_p), "assets" if _p.is_file() else f"assets/{_p.name}")
 custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/model_manifest.json', 'thundertalk/core'),     # mirror hash checks
                  ('thundertalk/core/runtime_music_manifest.json', 'thundertalk/core'),
-                 ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core'),
-                 ('third_party/acestep', 'third_party/acestep')]
+                 ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core')]
+from build_macos import acestep_data
+custom_datas += acestep_data()
 # Sound for video runs the open-source MLX port (foley_mlx), downloaded as the "foley" runtime component.
 hidden_imports += ["thundertalk.core.foley", "thundertalk.core.foley_worker", "thundertalk.cli_foley"]
 # Sound effects: Stable Audio 3 on MLX (adapted from mlx-audio, MIT; its licence text ships beside it).

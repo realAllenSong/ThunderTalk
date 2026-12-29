@@ -78,3 +78,19 @@ def test_notarize_uses_keychain_profile_then_staples(signing, monkeypatch, tmp_p
     submit = next(c for c in signing if c[:3] == ["xcrun", "notarytool", "submit"])
     assert submit[submit.index("--keychain-profile") + 1] == build.NOTARY_PROFILE and "--wait" in submit
     assert ["xcrun", "stapler", "staple", "Test.app"] in signing
+
+
+def test_vendor_files_exclude_local_test_caches(tmp_path):
+    from pathlib import Path
+    for name in ("LICENSE", "core/worker.py", "core/__pycache__/worker.cpython-312.pyc",
+                 "core/worker.pyc", ".venv/secret.py", "note.txt"):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("test")
+    assert build.acestep_data(tmp_path) == [
+        (str(tmp_path / "LICENSE"), "third_party/acestep"),
+        (str(tmp_path / "core/worker.py"), "third_party/acestep/core"),
+    ]
+    spec = (Path(build.__file__).parent / "ThunderTalk.spec").read_text()
+    assert "custom_datas += acestep_data()" in spec
+    assert "('third_party/acestep', 'third_party/acestep')" not in spec

@@ -33,6 +33,18 @@ NOTARY_PROFILE = os.environ.get("NOTARY_PROFILE", "ThunderTalk-notary")
 _MACHO = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 
 
+def acestep_data(root: Path = Path("third_party/acestep")) -> list[tuple[str, str]]:
+    """Vendor the runtime and its licence. Test imports leave bytecode with absolute paths."""
+    files = []
+    for src in sorted(root.rglob("*")):
+        relative = src.relative_to(root)
+        if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
+            continue
+        if (src.suffix == ".py" or relative == Path("LICENSE")) and src.is_file() and not src.is_symlink():
+            files.append((str(src), str(Path("third_party/acestep") / relative.parent)))
+    return files
+
+
 def signing_identities() -> dict[str, str]:
     keychain = Path.home() / "Library/Keychains/ThunderTalkLocalSigning.keychain-db"
     password_file = Path.home() / ".thundertalk/signing/keychain-password"
