@@ -10,12 +10,18 @@ Anti-pop measures:
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import tempfile
 import threading
+import time
+import wave
 from typing import Optional
 
 import numpy as np
 import sounddevice as sd
 
+from thundertalk.core.audio_diagnostics import audio_diagnostic
 from thundertalk.core.audio_executor import AudioCallTimeout, get_executor
 
 SAMPLE_RATE = 16_000
@@ -27,7 +33,7 @@ _SKIP_CHUNKS = 5                           # discard first N callback chunks (~5
 
 # Watchdog budgets (seconds). Generous enough that healthy CoreAudio
 # completes in well under each, tight enough that the GUI never feels
-# hung. All numbers are wall-clock on the GUI thread.
+# hung. Dictation waits off the GUI thread.
 #
 # _OPEN_TIMEOUT_S covers the worst-case start path:
 # Pa_Terminate + Pa_Initialize (~100-300ms typical) + InputStream open
@@ -36,6 +42,45 @@ _OPEN_TIMEOUT_S = 5.0
 _CLOSE_TIMEOUT_S = 2.0
 _QUERY_TIMEOUT_S = 2.0
 _REINIT_TIMEOUT_S = 4.0
+
+
+def visualizer_running() -> bool:
+    """Check only on a slow open. No process list or names in logs."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        return subprocess.run(
+            ["/usr/bin/pgrep", "-f", r"^.*/Contents/Resources/native/system-audio-spectrum( |$)"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=0.25,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _wake_playback(finished: threading.Event) -> None:
+    """An idle system playback tap can block AudioDeviceStart, even for input.
+
+    A separate, bounded CoreAudio client starts the output clock without
+    touching volume, route, or PortAudio (whose worker is waiting in start).
+    Only silence goes to the temporary file, never microphone samples.
+    """
+    if finished.is_set() or not visualizer_running() or finished.is_set():
+        return
+    try:
+        with tempfile.TemporaryFile() as silent:
+            with wave.open(silent, "wb") as wav:
+                wav.setparams((2, 2, 44100, 0, "NONE", ""))
+                wav.writeframes(bytes(4 * 11025))
+            silent.seek(0)
+            if finished.is_set():
+                return
+            audio_diagnostic("mic_playback_wake")
+            result = subprocess.run(["/usr/bin/afplay", f"/dev/fd/{silent.fileno()}"],
+                                    pass_fds=(silent.fileno(),), timeout=2,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            audio_diagnostic("mic_playback_wake_done", code=result.returncode)
+    except (OSError, subprocess.SubprocessError, wave.Error) as exc:
+        audio_diagnostic("mic_playback_wake_failed", error=type(exc).__name__)
 
 
 def _query_input_device_names() -> list[str]:
@@ -165,7 +210,7 @@ class AudioRecorder:
         except AudioCallTimeout:
             return []
 
-    def start(self, device: Optional[str] = None) -> None:
+    def start(self, device: Optional[str] = None, *, timeout: Optional[float] = None) -> None:
         with self._lock:
             self.stop()
             self._chunks.clear()
@@ -176,28 +221,58 @@ class AudioRecorder:
             self.lid_closed_builtin = False
             self._generation += 1
             self._recording = True
+            token = self._stream_token = object()
+
+            finished = threading.Event()
+            phase = "queue"
+            started = time.monotonic()
 
             def _open() -> sd.InputStream:
+                nonlocal phase
+                phase = "resolve"
                 dev_idx = _resolve_device_idx(device or _auto_device_name())
+                phase = "create"
+
+                def capture(*args):
+                    # A late stream may still be closing when the user tries again.
+                    if token is self._stream_token:
+                        self._audio_cb(*args)
+
                 stream = sd.InputStream(
                     samplerate=self._sr,
                     channels=CHANNELS,
                     dtype="float32",
                     device=dev_idx,
-                    callback=self._audio_cb,
+                    callback=capture,
                 )
+                wake = None
                 try:
+                    phase = "start"
+                    if sys.platform == "darwin":
+                        wake = threading.Timer(0.25, _wake_playback, args=(finished,))
+                        wake.daemon = True
+                        try:
+                            wake.start()
+                        except RuntimeError:
+                            pass  # resource pressure must not cost a working microphone
                     stream.start()
+                    phase = "started"
                 except Exception:
                     stream.close()
                     raise
+                finally:
+                    finished.set()
+                    if wake is not None:
+                        wake.cancel()
                 return stream
 
             try:
                 # Opened after we gave up: close it, or the microphone stays on with nobody listening.
-                self._stream = self._exec.call(_open, timeout=_OPEN_TIMEOUT_S, late=_close_stream)
+                self._stream = self._exec.call(_open, timeout=_OPEN_TIMEOUT_S if timeout is None else timeout,
+                                               late=_close_stream, mic_open=True)
             except AudioCallTimeout:
-                print("[Audio] start: open stream timed out — CoreAudio wedged")
+                audio_diagnostic("mic_open_timeout", phase=phase, ms=round((time.monotonic() - started) * 1000))
+                print("[Audio] start: open stream timed out")
                 self._stream = None
                 self._recording = False
                 return
@@ -206,6 +281,8 @@ class AudioRecorder:
                 self._stream = None
                 self._recording = False
                 raise
+            finally:
+                finished.set()
 
             try:
                 actual = self._exec.call(

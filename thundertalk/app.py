@@ -1220,6 +1220,8 @@ def main() -> None:
     # keystroke reaction (~100-200ms) is lost, eating 1-2 trailing syllables.
     TAIL_GRACE_MS = 250
 
+    from thundertalk.ui.mic_recovery import MicStartup, visualizer_running
+    mic_startup = MicStartup(pipe.recorder, pipe)
     mic_recovery = None                             # set once the window and the updater exist
 
     @Slot()
@@ -1227,7 +1229,7 @@ def main() -> None:
         audio_diagnostic("hotkey", recording=pipe._recording, starting=pipe._starting,
                          stopping=pipe._stopping)
         print(f"[Toggle] on_toggle called, _recording={pipe._recording}")
-        if not pipe._recording and mic_recovery is not None and mic_recovery.hotkey():
+        if not pipe.dictation_active and mic_recovery is not None and mic_recovery.hotkey():
             return                                  # the microphone is stuck: said so, restarting
         if pipe._stopping:
             audio_diagnostic("hotkey_skipped", reason="microphone_tail")
@@ -1235,11 +1237,7 @@ def main() -> None:
         if pipe._starting:
             audio_diagnostic("capture_cancelled", reason="hotkey_during_startup")
             pipe._starting = False
-            session, pipe._ducking_session = pipe._ducking_session, None
-            try:
-                stop_recording_and_restore(pipe.recorder, session)
-            except Exception as exc:
-                audio_diagnostic("cancel_capture_failed", error=type(exc).__name__)
+            mic_startup.cancel()
             DICTATION.end()
             state.set_recording(st.REC_IDLE)
             overlay.hide_overlay()
@@ -1371,6 +1369,9 @@ def main() -> None:
             QTimer.singleShot(TAIL_GRACE_MS, _finalize_stop)
         else:
             # ---- START recording ----
+            if mic_startup.pending:
+                overlay.show_error(t("overlay.mic_stuck.recovering"))
+                return
             if not pipe.asr.is_loaded:
                 audio_diagnostic("hotkey_skipped", reason="model_unavailable",
                                  loading=state.model_status == st.MODEL_LOADING)
@@ -1406,25 +1407,10 @@ def main() -> None:
             _sync_escape()
             audio_diagnostic("recording_requested", ducking=bool(settings.get("mute_speakers")))
             DICTATION.begin()
-            overlay.show_recording()
-            app.processEvents()
-            if not pipe._starting:
-                return
-            # Open the microphone first and keep every sample from the key
-            # press on: people start talking immediately. Muting background
-            # audio runs alongside and never delays or trims the take.
-            if not _start_capture():
-                return
-            if settings.get("mute_speakers"):
-                try:
-                    session = mute_system_audio()
-                except Exception as exc:
-                    # Muting is a courtesy; it must never block dictation.
-                    print(f"[Toggle] speaker mute startup failed: {exc}")
-                    audio_diagnostic("mute_unavailable_continue", error=type(exc).__name__)
-                    return
-                pipe._ducking_session = session
-                session.ready.add_done_callback(lambda _future: pipe.audio_ready.emit(session))
+            overlay.show_connecting()
+            voice_sample.interrupt()
+            mic = settings.microphone
+            mic_startup.begin(None if mic == "auto" else mic)
 
     def _recording_of(samples, take: int) -> dict:
         return {"samples": samples,
@@ -1446,11 +1432,7 @@ def main() -> None:
                          stopping=pipe._stopping, transcribing=transcribing)
         if pipe._starting:                      # microphone still opening
             pipe._starting = False
-            session, pipe._ducking_session = pipe._ducking_session, None
-            try:
-                stop_recording_and_restore(pipe.recorder, session)
-            except Exception as exc:
-                audio_diagnostic("cancel_capture_failed", error=type(exc).__name__)
+            mic_startup.cancel()
             DICTATION.end()
         elif pipe._recording:
             # Stop as usual so the take is still recognised (its text goes to
@@ -1473,28 +1455,22 @@ def main() -> None:
         if listener is not None:
             listener.set_escape_armed(pipe.dictation_active or state.recording != st.REC_IDLE)
 
-    def _start_capture() -> bool:
-        voice_sample.interrupt()             # reading a voice sample: the dictation goes first
-        mic = settings.microphone
-        try:
-            audio_diagnostic("microphone_open")
-            pipe.recorder.start(device=None if mic == "auto" else mic)
-            audio_diagnostic("microphone_opened")
-            if not pipe.recorder.is_recording:
-                raise RuntimeError("microphone startup timed out")
-        except Exception as exc:
-            try:
-                pipe.recorder.stop()
-            except Exception as stop_exc:
-                audio_diagnostic("startup_cleanup_failed", error=type(stop_exc).__name__)
-            pipe._starting = False
+    def _start_capture(error: str) -> None:
+        if not pipe._starting:
+            return
+        pipe._starting = False
+        if error:
             DICTATION.end()
             _sync_escape()
-            print(f"[Toggle] recording startup failed: {exc}")
-            overlay.show_error(t("overlay.mic_unavailable"))
-            return False
-        pipe._starting = False
+            key = "overlay.mic_unavailable"
+            if error == "timeout":
+                visualizer = visualizer_running()
+                audio_diagnostic("mic_timeout_hint", visualizer=visualizer)
+                key = "overlay.mic_stuck.visualizer" if visualizer else "overlay.mic_timeout"
+            overlay.show_error(t(key), 6000)
+            return
         pipe._recording = True
+        overlay.show_recording()
         journal.begin(new_recording_id(), model=settings.active_model_id or pipe.asr.current_model or "unknown",
                       language=settings.transcription_language)
         if _voice["t"] is not None:
@@ -1524,7 +1500,18 @@ def main() -> None:
         if pipe.asr.streams_locally and not direct and settings.get("finish_while_speaking") is not False:
             local_live.start(FAST_WINDOW_S if settings.get("fast_finish") is True else DEFAULT_WINDOW_S)
         print("[Toggle] Recording started")
-        return True
+        if settings.get("mute_speakers"):
+            try:
+                session = mute_system_audio()
+            except Exception as exc:
+                # Muting is a courtesy; it must never block dictation.
+                print(f"[Toggle] speaker mute startup failed: {exc}")
+                audio_diagnostic("mute_unavailable_continue", error=type(exc).__name__)
+                return
+            pipe._ducking_session = session
+            session.ready.add_done_callback(lambda _future: pipe.audio_ready.emit(session))
+
+    mic_startup.ready.connect(_start_capture)
 
     def _on_mute_ready(session) -> None:
         """Muting finished after capture began: let the session watch the

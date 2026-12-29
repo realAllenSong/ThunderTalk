@@ -152,7 +152,67 @@ def test_the_helper_opens_the_app_only_after_this_one_has_gone(tmp_path):
 def test_every_message_fits_the_bar_in_both_languages():
     table = next(v for v in vars(i18n_extra).values() if isinstance(v, dict) and "overlay.mic_unavailable" in v)
     texts = {k: v for k, v in table.items() if k.startswith("overlay.mic_stuck.")}
-    assert {k.rsplit(".", 1)[1] for k in texts} == {"restarting", "press", "waiting", "again", "reopen", "back"}
+    assert {k.rsplit(".", 1)[1] for k in texts} == {"restarting", "press", "waiting", "again", "reopen", "back", "visualizer", "recovering"}
     for v in texts.values():
         for lang in ("en", "zh"):
             assert len(v[lang].format(key="Right ⌥")) <= 70, v[lang]
+
+
+def test_visualizer_stall_does_not_restart_when_hal_recovers(qapp, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(mr, "get_executor", lambda: SimpleNamespace(pending_mic_open=True))
+    monkeypatch.setattr(mr, "visualizer_running", lambda: True)
+    a = App(stuck=1)
+    a.r.check()
+    assert a.said == ["visualizer"]
+    monkeypatch.setattr(mr, "visualizer_running", lambda: False)
+    a.r.check()
+    assert a.said[-1] == "recovering"
+    a.stuck = 0
+    a.r.check()
+    assert not a.r.hotkey() and not a.r._leaving and not a.reopened
+
+
+def test_recovered_while_restart_was_scheduled(qapp):
+    a = App(stuck=1)
+    a.r.check()
+    a.stuck = 0
+    a.r._restart(a.path)
+    assert not a.r.hotkey() and not a.reopened
+
+
+@pytest.mark.parametrize("cancel,ok", [(True, True), (False, False), (False, True)])
+def test_open_is_cancellable_and_only_success_is_logged_as_open(qapp, monkeypatch, cancel, ok):
+    import threading
+    release, results, logged = threading.Event(), [], []
+    monkeypatch.setattr(mr, "audio_diagnostic", lambda key, **kw: logged.append(key))
+
+    class Recorder:
+        is_recording = False
+
+        def start(self, device, timeout):
+            assert device == "usb" and release.wait(2)
+            self.is_recording = ok
+
+        def stop(self):
+            self.is_recording = False
+
+    r = Recorder()
+    op = mr.MicStartup(r)
+    op.ready.connect(results.append)
+    op.begin("usb")
+    assert op.pending
+    if cancel:
+        op.cancel()
+        with pytest.raises(RuntimeError):
+            op.begin(None)
+    release.set()
+    deadline = time.monotonic()+2
+    while op.pending and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(.005)
+    assert not op.pending
+    assert results == ([] if cancel else ["" if ok else "timeout"])
+    assert r.is_recording == (ok and not cancel)
+    assert ("microphone_opened" in logged) == ok
+    assert ("microphone_open_failed" in logged) != ok

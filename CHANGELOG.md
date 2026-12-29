@@ -2,6 +2,12 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.32.3 (2026-12-29)
+
+- **Fixed a case where macOS listed the microphone but dictation said it was unavailable.** I reproduced it with Audio visualizer in Codex. If the mic is still starting after 250 ms and that component is running, ThunderTalk plays a quarter second of silence once to wake the audio path. Volume and default devices stay as they were.
+- **Press Esc to cancel while the microphone connects.** A second open no longer queues behind a timed-out request. Audio from an old stream cannot spill into the next take.
+- **Clearer diagnostics.** A timeout now records which step stalled. If the visualizer is running, ThunderTalk shows how to turn it off. A scheduled restart is cancelled if audio has already recovered.
+
 ## v1.32.2 (2026-12-27)
 
 - **Fixed: the microphone could get stuck on after a dictation, and every later one failed with "Mic unavailable".** Stopping a recording and macOS's own audio thread could each wait for the other forever. Only quitting ThunderTalk freed the microphone. It is a bug in PortAudio, the sound library ThunderTalk uses; it is fixed in PortAudio's source but not yet in the package ThunderTalk installs, so ThunderTalk now removes the cause itself. With the timing forced, recording and playback on the old library hung in 8 of 8 runs; the fixed one got through 146 recordings and 7 playbacks without a hang. Playing sound in Studio had the same bug and gets the same fix.

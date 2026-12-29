@@ -42,7 +42,7 @@ class AudioCallTimeout(Exception):
 
 
 class _Job:
-    __slots__ = ("fn", "timeout", "late", "must_run", "result", "exc", "done", "lock", "abandoned", "started")
+    __slots__ = ("fn", "timeout", "late", "must_run", "result", "exc", "done", "lock", "abandoned", "started", "mic_open")
 
     def __init__(self, fn: Callable[[], Any], timeout: float, late: Optional[Callable[[Any], None]],
                  must_run: bool) -> None:
@@ -53,6 +53,7 @@ class _Job:
         self.lock = threading.Lock()          # "finished" and "given up on" exclude each other
         self.abandoned = False
         self.started = 0.0
+        self.mic_open = False
 
 
 class AudioExecutor:
@@ -103,9 +104,19 @@ class AudioExecutor:
             return 0.0
         return max(0.0, time.monotonic() - job.started - job.timeout - STUCK_AFTER_S)
 
+    @property
+    def pending_mic_open(self) -> bool:
+        """A timed-out open still owns the HAL thread. Never queue another take behind it."""
+        job = self._current
+        return bool(job and job.mic_open and job.abandoned and not job.done.is_set())
+
     def call(self, fn: Callable[[], Any], timeout: float = 2.0, *,
-             late: Optional[Callable[[Any], None]] = None, must_run: bool = False) -> Any:
+             late: Optional[Callable[[Any], None]] = None, must_run: bool = False,
+             mic_open: bool = False) -> Any:
         job = _Job(fn, timeout, late, must_run)
+        job.mic_open = mic_open
+        if mic_open and self.pending_mic_open:
+            raise AudioCallTimeout("previous microphone open is still pending")
         if self.stuck_for:
             if must_run:                      # should the stuck call return after all
                 job.abandoned = True

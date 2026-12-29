@@ -85,3 +85,90 @@ def test_quiet_room_noise_is_not_deaf():
 def test_real_coreaudio_listing_has_one_default():
     assert sum(d.is_default for d in idev.list_inputs()) <= 1
     assert isinstance(idev.lid_closed(), bool)
+
+
+@pytest.mark.parametrize("present,finished,fail", [(False,False,False),(True,True,False),
+                                                    (True,False,False),(True,False,True)])
+def test_only_slow_visualizer_opens_try_silence(monkeypatch, present, finished, fail):
+    import os
+    import subprocess
+    import threading
+    import wave
+    from thundertalk.core import audio
+    calls = []
+    monkeypatch.setattr(audio, "visualizer_running", lambda: present)
+    done = threading.Event()
+    if finished:
+        done.set()
+
+    def play(cmd, *, pass_fds, timeout, **kw):
+        assert cmd == ["/usr/bin/afplay", f"/dev/fd/{pass_fds[0]}"]
+        assert timeout <= 2
+        with os.fdopen(os.dup(pass_fds[0]), "rb") as f, wave.open(f) as w:
+            assert w.getnframes() == 11025 and not any(w.readframes(11025))
+        calls.append(cmd)
+        if fail:
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(audio.subprocess, "run", play)
+    audio._wake_playback(done)
+    assert len(calls) == int(present and not finished)
+
+
+def test_blocked_device_start_wakes_once_and_never_leaks_into_next_take(monkeypatch):
+    import threading
+    from thundertalk.core import audio
+    from thundertalk.core.audio_executor import AudioExecutor
+
+    ex = AudioExecutor()
+    callbacks, wakes = [], []
+    wake = threading.Event()
+
+    class Stream:
+        device = 1
+
+        def __init__(self, **kwargs):
+            callbacks.append(kwargs["callback"])
+
+        def start(self):
+            if len(callbacks) == 1:
+                assert wake.wait(2)
+
+        def stop(self):
+            pass
+
+        def close(self):
+            pass
+
+    def silent_wake(finished):
+        assert not finished.is_set()
+        wakes.append(True)
+        wake.set()
+
+    monkeypatch.setattr(audio, "get_executor", lambda: ex)
+    monkeypatch.setattr(audio, "_wake_playback", silent_wake)
+    monkeypatch.setattr(audio, "_auto_device_name", lambda: None)
+    monkeypatch.setattr(audio.sys, "platform", "darwin")
+    monkeypatch.setattr(audio.sd, "InputStream", Stream)
+    monkeypatch.setattr(audio.sd, "query_devices", lambda *a: dict(name="test", default_samplerate=16000,
+                                                                 max_input_channels=1))
+    monkeypatch.setattr(idev, "is_built_in", lambda name: False)
+    rec = audio.AudioRecorder()
+    try:
+        rec.start()
+        assert rec.is_recording and wakes == [True]
+        rec.stop()
+        wake.clear()
+        rec.start()
+        assert not wake.wait(.35)
+        data = np.ones((160, 1), np.float32)
+        for _ in range(10):
+            callbacks[0](data, 160, None, None)
+        assert rec.snapshot() is None
+        for _ in range(10):
+            callbacks[1](data, 160, None, None)
+        assert rec.snapshot() is not None
+    finally:
+        rec.stop()
+        ex.shutdown()

@@ -127,3 +127,16 @@ def test_a_failing_late_cleanup_does_not_end_the_worker():
         ex.call(go.wait, timeout=0.05, late=bad)
     go.set()
     assert ex.call(lambda: 5) == 5
+
+
+def test_retry_does_not_queue_behind_an_abandoned_open():
+    ex, release, closed = AudioExecutor(), threading.Event(), []
+    with pytest.raises(AudioCallTimeout):
+        ex.call(lambda: release.wait(2), timeout=.05, mic_open=True, late=closed.append)
+    assert ex.pending_mic_open
+    with pytest.raises(AudioCallTimeout, match="previous microphone"):
+        ex.call(lambda: pytest.fail("ghost take"), timeout=.1, mic_open=True)
+    release.set()
+    assert ex.call(lambda: "next") == "next" and closed == [True]
+    assert not ex.pending_mic_open
+    ex.shutdown()

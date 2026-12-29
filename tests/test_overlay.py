@@ -204,3 +204,18 @@ def test_hover_on_later_page_preserves_page_and_remaining_budget(qapp, monkeypat
     now[0] = 100 + 30 + total + 0.01
     ov._tick()
     assert ov._state == ov._IDLE
+
+
+def test_connecting_never_claims_to_be_listening(qapp):
+    from thundertalk.core.i18n import t
+    ov = VoiceOverlay()
+    ov.show_error("previous error")
+    ov.show_connecting()
+    assert ov._state == ov._CONNECTING and not ov._hide_timer.isActive()
+    assert ov._text == t("overlay.mic_connecting")
+    ov.set_preview_text("stale transcript")
+    assert not ov.preview_lines
+    connecting = ov.grab().toImage()
+    ov.show_recording()
+    assert ov._state == ov._RECORDING and ov.grab().toImage() != connecting
+    ov.hide_overlay()

@@ -252,12 +252,12 @@ def test_journal_write_failure_never_mutes(setup, monkeypatch):
     backend, controller = setup
     def fail():
         raise OSError("disk full")
-    monkeypatch.setattr(controller, "_persist", fail)
-    with pytest.raises(OSError):
-        controller.begin(1)
-    assert backend.state["speakers"]["mute:0"] is False
-    assert not backend.calls
-    monkeypatch.undo()
+    with monkeypatch.context() as local:
+        local.setattr(controller, "_persist", fail)
+        with pytest.raises(OSError):
+            controller.begin(1)
+        assert backend.state["speakers"]["mute:0"] is False
+        assert not backend.calls
 
 
 def test_crash_recovery_uses_uid_not_transient_device_id(setup):
@@ -459,11 +459,11 @@ def test_restore_when_disk_fills_after_mute(setup, monkeypatch):
     controller.begin(1)
     def full_disk():
         raise OSError("disk full")
-    monkeypatch.setattr(controller, "_persist", full_disk)
-    controller.end(1)
-    assert backend.state["speakers"]["mute:0"] is False
-    assert backend.state["speakers"]["volm:1"] == 0.3125
-    monkeypatch.undo()
+    with monkeypatch.context() as local:
+        local.setattr(controller, "_persist", full_disk)
+        controller.end(1)
+        assert backend.state["speakers"]["mute:0"] is False
+        assert backend.state["speakers"]["volm:1"] == 0.3125
 
 
 def test_exception_mid_duck_restores_every_touched_channel(setup, monkeypatch):
@@ -535,11 +535,11 @@ def test_failed_restore_of_one_device_still_restores_other_device(setup, monkeyp
         if uid == "speakers" and value is False:
             raise RuntimeError("broken driver")
         return write(uid, key, value)
-    monkeypatch.setattr(backend, "write", fail_first_device)
-    controller.end(1)
-    assert backend.state["new"]["mute:0"] is False
-    assert "speakers" in controller.saved
-    monkeypatch.undo()
+    with monkeypatch.context() as local:
+        local.setattr(backend, "write", fail_first_device)
+        controller.end(1)
+        assert backend.state["new"]["mute:0"] is False
+        assert "speakers" in controller.saved
     controller.recover()
     assert backend.state["speakers"]["mute:0"] is False
     assert not controller.saved
@@ -555,10 +555,10 @@ def test_restore_readback_failure_retains_journal_even_after_user_volume_change(
         if key == "mute:0" and value is False:
             return True  # driver accepts a write but does not apply it
         return write(uid, key, value)
-    monkeypatch.setattr(backend, "write", ignored_unmute)
-    controller.end(1)
-    assert controller.path.exists()
-    monkeypatch.undo()
+    with monkeypatch.context() as local:
+        local.setattr(backend, "write", ignored_unmute)
+        controller.end(1)
+        assert controller.path.exists()
     controller.recover()
     assert backend.state["speakers"]["mute:0"] is False
     assert backend.state["speakers"]["volm:1"] == 0.25

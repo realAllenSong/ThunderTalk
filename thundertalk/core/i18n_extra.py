@@ -112,6 +112,13 @@ EXTRA: dict[str, dict[str, str]] = {
     "overlay.too_short": {"en": "Too short", "zh": "录音太短"},
     "overlay.load_model": {"en": "Load a model first", "zh": "请先加载模型"},
     "overlay.no_model": {"en": "No model loaded", "zh": "尚未加载模型"},
+    "overlay.mic_connecting": {"en": "Connecting mic (Esc to cancel)", "zh": "正在连接麦克风（Esc 取消）"},
+    "overlay.mic_timeout": {"en": "Mic timed out. Pause audio capture and retry", "zh": "麦克风启动超时，请暂停其他音频采集后重试"},
+    "overlay.mic_stuck.visualizer": {
+        "en": "Try turning off Audio visualizer in Codex → General",
+        "zh": "请尝试关闭 Codex 设置 → 通用 → Audio visualizer",
+    },
+    "overlay.mic_stuck.recovering": {"en": "Waiting for audio to recover…", "zh": "正在等待系统音频恢复…"},
     "overlay.mic_unavailable": {"en": "Mic unavailable", "zh": "麦克风不可用"},
     "overlay.mic_stuck.restarting": {
         "en": "The microphone got stuck. Restarting ThunderTalk…",
@@ -711,6 +718,10 @@ EXTRA: dict[str, dict[str, str]] = {
     "model.blurb.apple-speech.short": {"en": "Comes with macOS, nothing to download. Good for clear speech close to the microphone.", "zh": "macOS 自带，不用下载。适合离麦克风近、说得清楚的时候。"},
     "model.blurb.cohere-transcribe-2-8bit-mlx.short": {"en": "Mostly English? It makes fewer mistakes there. Weaker on Chinese and names.", "zh": "主要说英文就选它，错得更少；中文和人名较弱。"},
     "model.blurb.cohere-transcribe-2-nano-8bit-mlx.short": {"en": "Small and very quick for English. Clearly weaker on Chinese.", "zh": "小而快，适合英文；中文明显较弱。"},
+    "whatsnew.mic_start": {"en": "When the microphone is slow to start", "zh": "麦克风迟迟打不开时"},
+    "whatsnew.mic_start.detail": {
+        "en": "ThunderTalk can now wake a microphone stalled by the Codex audio visualizer. Press Esc to cancel while it connects.",
+        "zh": "遇到 Codex 音频可视化让麦克风卡住的情况，ThunderTalk 会尝试唤醒它。连接期间可以按 Esc 取消。"},
     "whatsnew.fan": {"en": "Fewer mistakes when the fan is loud.", "zh": "风扇声大的时候，错得更少。"},
     "whatsnew.fan.detail": {"en": "The default dictation model was trained again with fan noise. The new version (1.2 GB) downloads in the background, and you can keep dictating meanwhile.",
                             "zh": "默认的听写模型加入风扇声重新训练过。新模型 1.2 GB，在后台下载，不耽误你继续听写。"},

@@ -1,6 +1,7 @@
 """When CoreAudio never gives the microphone back.
 
-A stop or open call that never returns holds the device's lock for as long as the process lives: the
+A stalled playback tap can recover in place (see audio._wake_playback). A stop or open call
+that never returns holds the device's lock for as long as the process lives: the
 microphone stays on and every later dictation fails (audio_executor.py). Only a restart frees it. So
 once such a call is past hope, the words of the last dictation are delivered as usual, the user is told,
 and the app opens itself again:
@@ -14,13 +15,16 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
+import threading
 import time
 from typing import Callable, Optional
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
 
 from thundertalk.core import app_activity, updater
-from thundertalk.core.audio_executor import stuck_for
+from thundertalk.core.audio_executor import get_executor, stuck_for
+from thundertalk.core.audio import visualizer_running
+from thundertalk.core.audio_diagnostics import audio_diagnostic
 
 AGAIN_S = 600.0            # stuck again this soon after a restart: another one will not help
 QUIET_S = 120.0            # a start later than this is not the one we asked for
@@ -48,6 +52,65 @@ def restarted_as(settings, now: Optional[float] = None) -> str:
     return how if 0 <= since <= QUIET_S else ""
 
 
+class MicStartup(QObject):
+    """One in-flight dictation open. Only the GUI thread can accept or cancel it."""
+    _done = Signal(str)
+    ready = Signal(str)
+    TIMEOUT = 9.0  # The HAL can come back after 7.5 s. Never wait on the event loop.
+
+    def __init__(self, recorder, parent=None):
+        super().__init__(parent)
+        self.recorder = recorder
+        self.pending = False
+        self._cancelled = False
+        self._done.connect(self._finish, Qt.QueuedConnection)
+
+    def begin(self, device):
+        if self.pending:
+            raise RuntimeError("microphone still opening")
+        self.pending, self._cancelled = True, False
+        audio_diagnostic("microphone_open")
+        started = time.monotonic()
+
+        def run():
+            error = ""
+            try:
+                self.recorder.start(device=device, timeout=self.TIMEOUT)
+                if not self.recorder.is_recording:
+                    error = "timeout"
+            except Exception as exc:
+                error = type(exc).__name__
+            elapsed = round(1000 * (time.monotonic() - started))
+            if error:
+                audio_diagnostic("microphone_open_failed", error=error, ms=elapsed)
+            else:
+                audio_diagnostic("microphone_opened", ms=elapsed)
+            try:
+                self._done.emit(error)
+            except RuntimeError:  # Qt already shut down
+                self.recorder.stop()
+
+        try:
+            threading.Thread(target=run, name="mic-start", daemon=True).start()
+        except RuntimeError:
+            self._finish("thread")
+
+    def cancel(self):
+        # The worker owns the recorder lock until open returns. Don't wait for it here.
+        self._cancelled = True
+
+    @Slot(str)
+    def _finish(self, error):
+        self.pending = False
+        if self._cancelled or error:
+            try:
+                self.recorder.stop()
+            except Exception as exc:
+                audio_diagnostic("startup_cleanup_failed", error=type(exc).__name__)
+        if not self._cancelled:
+            self.ready.emit(error)
+
+
 class MicRecovery(QObject):
     POLL_MS = 1000
 
@@ -61,6 +124,8 @@ class MicRecovery(QObject):
         self._settings, self._say, self._window_open, self._quit, self._log = settings, say, window_open, quit_app, log
         self._stuck, self._busy, self._app_path, self._reopen, self._now = stuck, busy, app_path, reopen, now
         self._told = ""
+        self._visualizer_seen = False
+        self._grace_until = 0.0
         self._asked = False                  # the user pressed the key: restart even with the window open
         self._leaving = False
         self._timer = QTimer(self)
@@ -85,7 +150,21 @@ class MicRecovery(QObject):
         if self._leaving:
             return
         if not self._stuck():
+            self._visualizer_seen = False
+            self._grace_until = 0.0
             self._told, self._asked = "", False      # it came back by itself
+            return
+        # A stalled system playback tap can hold up *every* input, across app restarts.
+        # Let CoreAudio unwind when the tap disappears before considering a restart.
+        if get_executor().pending_mic_open and visualizer_running():
+            self._visualizer_seen = True
+            self._tell("visualizer")
+            return
+        if self._visualizer_seen:
+            self._visualizer_seen = False
+            self._grace_until = self._now() + 16  # observed CoreAudio retry period is ~14 s
+        if self._now() < self._grace_until:
+            self._tell("recovering")
             return
         app = self._app_path()
         if app is None:
@@ -102,7 +181,7 @@ class MicRecovery(QObject):
             QTimer.singleShot(1500, lambda: self._restart(app))      # long enough to read it
 
     def _restart(self, app: pathlib.Path) -> None:
-        if self._busy():                     # something began in the last second
+        if not self._stuck() or self._busy():  # the device recovered or a job began
             self._leaving = False
             return
         self._settings.set("mic_restart_at", self._now())

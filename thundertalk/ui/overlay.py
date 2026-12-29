@@ -79,7 +79,7 @@ def wrap_tail(text: str, font, width: int, max_lines: int = _PV_LINES) -> list[s
 
 class VoiceOverlay(QWidget):
 
-    _IDLE, _RECORDING, _TRANSCRIBING, _RESULT, _ERROR, _CLEANUP, _DIFF = range(7)
+    _IDLE, _RECORDING, _TRANSCRIBING, _RESULT, _ERROR, _CLEANUP, _DIFF, _CONNECTING = range(8)
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -168,6 +168,17 @@ class VoiceOverlay(QWidget):
     def set_hotkey(self, combo: str) -> None:
         self._hotkey = combo
         self.update()
+
+    def show_connecting(self) -> None:
+        """Do not show the listening indicator or count audio before the stream opens."""
+        self._hide_timer.stop()
+        self._reset_diff()
+        self._state = self._CONNECTING
+        self._text = t("overlay.mic_connecting")
+        self._tick_n = 0
+        self._set_preview_lines([])
+        self._present()
+        self._anim.start(320)
 
     def show_recording(self) -> None:
         self._hide_timer.stop()
@@ -486,7 +497,7 @@ class VoiceOverlay(QWidget):
         p.translate(bar.topLeft())
         if self._state == self._RECORDING:
             self._paint_recording(p)
-        elif self._state in (self._TRANSCRIBING, self._CLEANUP):
+        elif self._state in (self._TRANSCRIBING, self._CLEANUP, self._CONNECTING):
             self._paint_transcribing(p)
         else:
             self._paint_message(p)
