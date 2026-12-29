@@ -931,3 +931,23 @@ def test_failed_microphone_mute_reassertion_keeps_previous_restore_ownership(set
     assert ('speakers', 'mute:0', False) in backend.calls
     assert backend.controls('speakers') == original
     assert not controller.path.exists()
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_readback_wait_keeps_the_interval_even_when_poll_is_unavailable(monkeypatch, unavailable):
+    calls = []
+
+    class Poll:
+        def poll(self, ms):
+            calls.append(("poll", ms))
+            if unavailable:
+                raise OSError("unavailable")
+
+    monkeypatch.setattr(audio, "_SYSTEM", "Darwin")
+    monkeypatch.setattr(audio.select, "poll", Poll, raising=False)
+    monkeypatch.setattr(audio.time, "sleep", lambda s: calls.append(("sleep", s)))
+    audio._wait_for_readback()
+    expected = [("poll", 20)]
+    if unavailable:
+        expected.append(("sleep", 0.02))
+    assert calls == expected

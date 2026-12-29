@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import queue
+import select
 import subprocess
 import threading
 import time
@@ -32,6 +33,18 @@ _system_audio_executor = None
 _SETTLE_TIMEOUT = 0.5
 _LAYOUT_PATIENCE = 5      # idle restore attempts (1/s) before a changed control layout counts as lasting
 _SETTLE_INTERVAL = 0.02
+
+
+def _wait_for_readback() -> None:
+    # On macOS 15, 26 and 27 in a VM, a 20 ms sleep took up to 95 ms.
+    # An empty poll blocks without spinning and keeps the same readback spacing.
+    if _SYSTEM == "Darwin" and hasattr(select, "poll"):
+        try:
+            select.poll().poll(round(_SETTLE_INTERVAL * 1000))
+            return
+        except OSError:
+            pass
+    time.sleep(_SETTLE_INTERVAL)
 
 
 class AudioSilenceError(RuntimeError):
@@ -274,7 +287,7 @@ class _DuckingController:
                 self._diag("settle_timeout", uid, current=current, targets=targets)
                 return current if compatible else None
             previous = current
-            time.sleep(_SETTLE_INTERVAL)
+            _wait_for_readback()
 
     def _load(self):
         if self._loaded:
@@ -399,7 +412,7 @@ class _DuckingController:
                 return value
             if time.monotonic() >= deadline:
                 return value
-            time.sleep(_SETTLE_INTERVAL)
+            _wait_for_readback()
 
     def _apply(self, uid, saved, targets):
         previous_expected = saved["expected"].copy()

@@ -435,13 +435,18 @@ class VoiceOverlay(QWidget):
                 except Exception:              # the bar must appear whatever happens
                     s = None
             s = s or self.screen()
-            if s:
-                self.move(self.bar_origin(s.availableGeometry()))
+            origin = self.bar_origin(s.availableGeometry()) if s else None
+            if origin is not None:
+                self.move(origin)
             configure_overlay(self)
             self.show()
             # QWidget.showEvent runs before the platform maps the window.
             # Reapply after show() as well, once Qt has finished native setup.
             configure_overlay(self)
+            # Cocoa can shift a newly mapped panel by its old title-bar height.
+            # Reconcile with the requested position after the native flags settle.
+            if origin is not None and self.pos() != origin:
+                self.move(origin)
             self._followed = time.monotonic()
         self.update()
 

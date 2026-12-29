@@ -158,23 +158,39 @@ def test_leaving_a_real_qt_app_that_watched_for_freezes(tmp_path):
     assert not list((tmp_path / ".thundertalk/logs").glob("*running*"))
 
 
-def test_icon_visibility_reads_the_real_window(monkeypatch):
+@pytest.mark.parametrize("x, rtl, visible", [
+    (758, False, True), (118, False, False), (118, True, True),
+    (758, True, False), (-120, True, False), (1210, False, False),
+])
+def test_menubar_overflow_keeps_a_dock_fallback_on_offset_screens(x, rtl, visible):
+    def frame(left, width):
+        return types.SimpleNamespace(origin=types.SimpleNamespace(x=left), size=types.SimpleNamespace(width=width))
+    for left in (-1024, 0, 1440):
+        assert platform_utils._on_status_side(frame(left + x, 38), frame(left, 1024), rtl) is visible
+
+
+@pytest.mark.parametrize("major", [15, 26, 27])
+def test_icon_visibility_reads_the_real_window(monkeypatch, major):
     if sys.platform != "darwin":
         pytest.skip("macOS only")
     import AppKit
+    monkeypatch.setattr(platform_utils.platform, "mac_ver", lambda: (str(major), (), ""))
     from PySide6.QtGui import QGuiApplication
     monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: "cocoa"))
 
-    def bar(occlusion, width=38.0, name="NSStatusBarWindow", screen="main", shown=True):
+    main = types.SimpleNamespace(frame=lambda: AppKit.NSMakeRect(0, 0, 1024, 768))
+
+    def bar(occlusion, width=38.0, name="NSStatusBarWindow", screen=main, shown=True, x=758):
         return types.SimpleNamespace(className=lambda: name, isVisible=lambda: shown,
                                      occlusionState=lambda: occlusion, screen=lambda: screen,
-                                     frame=lambda: types.SimpleNamespace(size=types.SimpleNamespace(width=width)))
+                                     frame=lambda: AppKit.NSMakeRect(x, 738, width, 30))
     for windows, seen in (([bar(8194)], True), ([bar(8192)], False), ([bar(8194, 0.0)], False), ([], False),
-                          ([bar(8192), bar(8194)], True),
+                          ([bar(8192), bar(8194)], True), ([bar(8194, x=118)], major < 27),
                           # macOS 27: no room = "visible" but off every screen; switched off = not shown
                           ([bar(8194, screen=None)], False), ([bar(8194, shown=False)], False),
                           ([bar(8194, name="NSWindow")], False)):
-        monkeypatch.setattr(AppKit, "NSApp", types.SimpleNamespace(windows=lambda w=windows: w))
+        monkeypatch.setattr(AppKit, "NSApp", types.SimpleNamespace(windows=lambda w=windows: w,
+                                                                  userInterfaceLayoutDirection=lambda: 0))
         assert platform_utils.menu_bar_icon_visible() is seen
 
 

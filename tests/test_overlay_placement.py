@@ -139,3 +139,27 @@ def test_a_broken_saved_position_falls_back_to_something_usable():
     for bad in (None, [], ["x", 1], [5, -3]):
         bar.set_position("custom", bad)
     assert bar._custom == (1.0, 0.0)                                   # the last one, clamped
+
+
+def test_first_native_mapping_preserves_the_selected_origin(qapp, monkeypatch):
+    from PySide6.QtCore import QPoint
+    from thundertalk.ui import overlay as ov
+
+    bar = ov.VoiceOverlay()
+    screen = qapp.primaryScreen()
+    bar.set_screen_finder(lambda: screen)
+
+    def shift_on_map(widget):
+        if widget.isVisible():
+            widget.move(widget.pos() - QPoint(0, 20))
+
+    monkeypatch.setattr(ov, "configure_overlay", shift_on_map)
+    try:
+        for placement in ("top", "bottom"):
+            bar.set_position(placement)
+            bar.show_connecting()
+            assert bar.pos() == bar.bar_origin(screen.availableGeometry())
+            bar.hide_overlay()
+            bar.hide()
+    finally:
+        bar.close()

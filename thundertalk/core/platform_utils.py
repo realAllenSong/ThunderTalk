@@ -87,6 +87,13 @@ def show_dock_icon() -> None:
         _objc.objc_msgSend(_NSApp, _objc.sel_registerName(b"setActivationPolicy:"), 0)
 
 
+def _on_status_side(icon, display, rtl: bool) -> bool:
+    x = icon.origin.x + icon.size.width / 2 - display.origin.x
+    if not 0 <= x < display.size.width:
+        return False
+    return x <= display.size.width / 2 if rtl else x >= display.size.width / 2
+
+
 def menu_bar_icon_visible() -> bool:
     """Is our menu bar icon really on screen? macOS drops icons that do not fit beside the notch and,
     since macOS 26, lets the user switch an app's icon off; Qt reports the icon as shown either way.
@@ -99,10 +106,20 @@ def menu_bar_icon_visible() -> bool:
         if QGuiApplication.platformName() != "cocoa":
             return True
         bars = [w for w in AppKit.NSApp.windows() if "StatusBar" in str(w.className())]
-        # An icon without room: macOS 15 and 26 mark its window as covered, macOS 27 calls it visible
-        # and parks it above the screens (measured on 15.6, 26.7.3 and 27.0.1).
-        return any(w.isVisible() and w.frame().size.width > 0 and w.screen() is not None
-                   and w.occlusionState() & AppKit.NSWindowOcclusionStateVisible for w in bars)
+        for w in bars:
+            screen, frame = w.screen(), w.frame()
+            if (not w.isVisible() or frame.size.width <= 0 or screen is None
+                    or not w.occlusionState() & AppKit.NSWindowOcclusionStateVisible):
+                continue
+            if int(platform.mac_ver()[0].split(".")[0]) >= 27:
+                # Overflow can keep a "visible" window under the application
+                # menus. If the icon is on the menus' side, keep the Dock
+                # fallback too. This deliberately errs toward an extra icon.
+                rtl = AppKit.NSApp.userInterfaceLayoutDirection() == AppKit.NSUserInterfaceLayoutDirectionRightToLeft
+                if not _on_status_side(frame, screen.frame(), rtl):
+                    continue
+            return True
+        return False
     except Exception as exc:                  # noqa: BLE001 - when in doubt, behave as before
         print(f"[Tray] visibility unknown: {type(exc).__name__}")
         return True
