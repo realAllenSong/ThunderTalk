@@ -71,7 +71,8 @@ class FakeAudio:
 
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio, "_CALL_SETTLE_S", 0.)
     backend = FakeAudio()
     controller = audio._DuckingController(backend, tmp_path / "audio-ducking.json")
     yield backend, controller
@@ -1162,3 +1163,221 @@ def test_manual_change_while_the_hardware_is_settling_is_preserved(setup, monkey
         controller.begin(1, 20)
     assert backend.controls("speakers") == {"volm:1": 0.1875, "volm:2": 0.3125, "mute:0": False}
     assert not controller.path.exists()
+
+
+# The actual order on a Bose speaker: stereo passes its first readback,
+# then ~200 ms after mic open the same UID publishes a muted mono control.
+_STEREO = {"volm:1": .375, "volm:2": .375, "mute:0": False}
+_CALL = {"volm:0": .7333333492279053, "mute:0": True}
+
+
+def _profile(backend, controls):
+    backend.state["speakers"] = controls.copy()
+    backend.channel_counts["speakers"] = 1 if "volm:0" in controls else 2
+
+
+def _bose(setup, percent, *, muted=False):
+    backend, ctrl = setup
+    backend.is_bluetooth = lambda uid: uid == "speakers"
+    _profile(backend, {**_STEREO, "mute:0": muted})
+    ctrl.begin(1, percent)
+    ctrl.transition(1, "open")
+    ctrl.synchronize(1)
+    return backend, ctrl, backend.controls("speakers")
+
+
+@pytest.mark.parametrize("percent", [10, 50, 70, 90])
+def test_bluetooth_call_change_after_first_verification(setup, percent):
+    backend, ctrl, stereo = _bose(setup, percent)
+    _profile(backend, _CALL)
+    ctrl.poll()
+    assert backend.controls("speakers") == {"mute:0": False, "volm:0": pytest.approx(.375 * percent / 100)}
+    assert [k for _, k, _ in backend.calls[-2:]] == ["volm:0", "mute:0"]
+    writes = list(backend.calls)
+    ctrl.poll()
+    assert backend.calls == writes
+    ctrl.transition(1, "close")
+    ctrl.end(1)
+    assert backend.controls("speakers") == _CALL
+    assert [k for _, k, _ in backend.calls[-2:]] == ["mute:0", "volm:0"]
+    _profile(backend, stereo)
+    ctrl._restore()
+    assert backend.controls("speakers") == _STEREO
+    assert not ctrl.path.exists()
+
+
+@pytest.mark.parametrize("kind", ["muted", "readonly", "reject", "quiet", "not-bt", "manual", "closing", "rerouted"])
+def test_bluetooth_never_unmute_without_authority_and_reduced_gain(setup, kind):
+    backend, ctrl, stereo = _bose(setup, 70, muted=kind == "muted")
+    if kind == "readonly":
+        backend.readonly.add(("speakers", "volm:0"))
+    if kind == "reject":
+        backend.failed.add(("speakers", "volm:0"))
+    if kind == "not-bt":
+        backend.is_bluetooth = lambda uid: False
+    if kind == "manual":
+        backend.state["speakers"]["mute:0"] = True
+        ctrl.poll()
+    if kind == "closing":
+        ctrl.transition(1, "close")
+    if kind == "rerouted":
+        backend.selected = "other"
+        backend.state["other"] = {"mute:0": True, "volm:0": .55}
+    mono = {**_CALL, "volm:0": 0.0 if kind == "quiet" else _CALL["volm:0"]}
+    _profile(backend, mono)
+    ctrl.poll()
+    ctrl.poll()
+    assert backend.controls("speakers") == mono
+    assert ("speakers", "mute:0", False) not in backend.calls
+    _profile(backend, stereo)
+    ctrl.end(1)
+
+
+def test_bluetooth_manual_call_mute_and_volume_win(setup):
+    backend, ctrl, stereo = _bose(setup, 70)
+    _profile(backend, _CALL)
+    ctrl.poll()
+    assert not backend.controls("speakers")["mute:0"]
+    manual = {"volm:0": .15, "mute:0": True}
+    _profile(backend, manual)
+    ctrl.poll()
+    ctrl.end(1)
+    assert backend.controls("speakers") == manual
+    _profile(backend, stereo)
+    ctrl._restore()
+    assert backend.controls("speakers") == _STEREO
+    assert not ctrl.path.exists()
+
+
+def test_bluetooth_default_mute_keeps_call_silent_and_restores_it(setup):
+    backend, ctrl, stereo = _bose(setup, 0)
+    mono = {**_CALL, "mute:0": False}
+    _profile(backend, mono)
+    ctrl.poll()
+    assert backend.controls("speakers")["mute:0"]
+    ctrl.end(1)
+    assert backend.controls("speakers") == mono
+    _profile(backend, stereo)
+    ctrl._restore()
+    assert backend.controls("speakers") == _STEREO
+    assert not ctrl.path.exists()
+
+
+def test_bluetooth_already_in_call_only_uses_a_valid_pre_open_snapshot(setup, monkeypatch):
+    backend, ctrl = setup
+    backend.is_bluetooth = lambda uid: uid == "speakers"
+    executor = audio._SystemAudioExecutor(ctrl)
+    monkeypatch.setattr(audio, "_SYSTEM", "Darwin")
+    monkeypatch.setattr(audio, "_system_audio_executor", executor)
+    try:
+        _profile(backend, _STEREO)
+        prior = audio.playback_before_mic()
+        assert prior.result(timeout=1) == ("speakers", _STEREO)
+        assert not backend.calls
+        _profile(backend, _CALL)
+        session = audio.mute_system_audio(50, before_open=prior)
+        session.ready.result(timeout=1)
+        assert backend.controls("speakers") == {"volm:0": .1875, "mute:0": False}
+        session.microphone_transition("close")
+        session.restore().result(timeout=1)
+        assert backend.controls("speakers") == _CALL
+        assert not ctrl.path.exists()
+        session = audio.mute_system_audio(50)
+        session.ready.result(timeout=1)
+        assert backend.controls("speakers") == _CALL
+        session.restore().result(timeout=1)
+    finally:
+        executor.shutdown()
+
+
+def test_bluetooth_interrupted_call_recovery_does_not_raise_gain_before_remuting(setup):
+    backend, ctrl, stereo = _bose(setup, 50)
+    _profile(backend, _CALL)
+    ctrl.poll()
+    assert not backend.controls("speakers")["mute:0"]
+    ctrl._journal_lock.close()
+    replacement = audio._DuckingController(backend, ctrl.path)
+    try:
+        backend.failed.add(("speakers", "mute:0"))
+        replacement.recover()
+        assert backend.controls("speakers")["volm:0"] == .1875
+        assert ctrl.path.exists()
+        backend.failed.clear()
+        replacement.recover()
+        assert backend.controls("speakers") == _CALL
+        _profile(backend, stereo)
+        replacement.recover()
+        assert backend.controls("speakers") == _STEREO
+        assert not ctrl.path.exists()
+    finally:
+        ctrl._calls.clear()
+        ctrl.sessions.clear()
+        ctrl.saved.clear()
+        replacement.close()
+
+
+def test_bluetooth_manual_stereo_change_while_call_profile_is_missing_is_preserved(setup):
+    backend, ctrl, stereo = _bose(setup, 50)
+    _profile(backend, _CALL)
+    ctrl.poll()
+    ducked = backend.controls("speakers")
+    manual = {**stereo, "volm:1": .15}
+    _profile(backend, manual)
+    ctrl.end(1)
+    assert backend.controls("speakers") == {**_STEREO, "volm:1": .15}
+    assert ctrl.path.exists()
+    _profile(backend, ducked)
+    ctrl.recover()
+    assert backend.controls("speakers") == _CALL
+    assert not ctrl.path.exists()
+
+
+def test_bluetooth_rejected_unmute_rolls_back_and_does_not_keep_retrying(setup):
+    backend, ctrl, stereo = _bose(setup, 50)
+    _profile(backend, _CALL)
+    backend.failed.add(("speakers", "mute:0"))
+    ctrl.poll()
+    assert backend.controls("speakers") == _CALL
+    calls = backend.calls.copy()
+    ctrl.poll()
+    assert backend.calls == calls
+    _profile(backend, stereo)
+    ctrl.end(1)
+    assert backend.controls("speakers") == _STEREO
+    assert not ctrl.path.exists()
+
+
+def test_bluetooth_waits_out_late_system_gain_before_unmuting(setup, monkeypatch):
+    backend, ctrl, stereo = _bose(setup, 50)
+    _profile(backend, _CALL)
+    monkeypatch.setattr(audio, "_CALL_SETTLE_S", .55)
+    ctrl.poll()
+    assert backend.controls("speakers") == _CALL
+    assert not [w for w in backend.calls if w[1] in ("volm:0", "mute:0")]
+    # On the actual speaker, writes at this point were replaced by the
+    # saved 73% gain. Model the delayed notification without sleeping.
+    _profile(backend, _CALL)
+    ctrl._call_pending = (time.monotonic() - .1, _CALL)
+    ctrl.poll()
+    assert backend.controls("speakers") == {"volm:0": .1875, "mute:0": False}
+    ctrl.end(1)
+    assert backend.controls("speakers") == _CALL
+    _profile(backend, stereo)
+    ctrl._restore()
+    assert backend.controls("speakers") == _STEREO
+
+
+def test_bluetooth_second_recording_inside_profile_release_uses_original_gain(setup):
+    backend, ctrl, stereo = _bose(setup, 50)
+    _profile(backend, _CALL)
+    ctrl.poll()
+    ctrl.end(1)
+    assert backend.controls("speakers") == _CALL
+    ctrl.begin(2, 70)
+    assert backend.controls("speakers") == {"mute:0": False, "volm:0": pytest.approx(.2625)}
+    ctrl.end(2)
+    assert backend.controls("speakers") == _CALL
+    _profile(backend, stereo)
+    ctrl._restore()
+    assert backend.controls("speakers") == _STEREO
+    assert not ctrl.path.exists()

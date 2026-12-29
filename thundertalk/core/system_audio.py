@@ -33,6 +33,10 @@ _system_audio_executor = None
 _SETTLE_TIMEOUT = 0.5
 _LAYOUT_PATIENCE = 5      # idle restore attempts (1/s) before a changed control layout counts as lasting
 _SETTLE_INTERVAL = 0.02
+# A Bluetooth speaker can republish its saved call gain ~350 ms *after*
+# switching to mono. Let the existing route poll wait it out off the UI thread.
+_CALL_SETTLE_S = .55
+_CALL_WINDOW_S = 4.0
 RECORDING_VOLUMES = range(0, 101, 10)
 
 
@@ -155,6 +159,11 @@ class _DarwinAudio:
         device = self._read(1, "dOut", scope="glob")
         return self.uid(device) if device else None
 
+    def is_bluetooth(self, uid):
+        device = self.devices().get(uid)
+        return bool(device and self._read(device, "tran", scope="glob") in
+                    (_fourcc("blue"), _fourcc("blea")))
+
     def route(self):
         devices = self.devices()
         uid = self.default()
@@ -259,6 +268,14 @@ class _DuckingController:
         self._volume_percent = 0
         self._failed_outputs = set()
         self.saved = {}
+        # One Bluetooth UID may own independent media and call controls.
+        # They are never visible together, even during crash recovery.
+        self._calls = {}
+        self._media = None
+        self._call_checked = False
+        self._call_pending = None
+        self._media_until = 0.
+        self._released_at = 0.
         self._journal_lock = None
         self._loaded = False
         self._next_retry = 0.0
@@ -327,6 +344,7 @@ class _DuckingController:
                 if data["version"] != 1 or not isinstance(data["devices"], dict):
                     raise ValueError("invalid audio recovery journal")
                 self.saved = data["devices"]
+                self._calls = data.get("calls", {})
         except BaseException as exc:
             self._diag("journal_load_failed", error=type(exc).__name__)
             handle.close()
@@ -336,13 +354,13 @@ class _DuckingController:
         self._diag("journal_loaded", pending_devices=len(self.saved))
 
     def _persist(self):
-        if not self.saved:
+        if not self.saved and not self._calls:
             self.path.unlink(missing_ok=True)
             return
         temp = self.path.with_suffix(".tmp")
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as stream:
-            json.dump({"version": 1, "devices": self.saved}, stream)
+            json.dump({"version": 1, "devices": self.saved, "calls": self._calls}, stream)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp, self.path)
@@ -565,7 +583,138 @@ class _DuckingController:
         if targets and not self._apply(uid, saved, targets):
             raise AudioSilenceError("Output volume change was not confirmed")
 
+    def media_snapshot(self):
+        """Read-only. Remember the level before opening a headset can replace its controls."""
+        if not hasattr(self.backend, "is_bluetooth"):
+            return None
+        uid = self.backend.default()
+        if uid and self.backend.is_bluetooth(uid) and self.backend.route() == [uid]:
+            values = self.backend.controls(uid)
+            if values and set(values) == {"volm:1", "volm:2", "mute:0"}:
+                return uid, values
+        return None
+
+    def _call_controls(self, uid):
+        current = self.backend.controls(uid)
+        if (current and set(current) == {"volm:0", "mute:0"} and self.backend.channels(uid) == 1
+                and self.backend.is_bluetooth(uid)):
+            return current
+        return None
+
+    def _closing(self):
+        with self._transition_lock:
+            return all(self._transitions.get(g) == "close" for g in self.sessions)
+
+    def _call_write(self, uid, key, value, before):
+        # Recheck after fsync. No writes to a returning stereo profile or a
+        # different route. Verify the gain *before* we consider unmuting.
+        if (self._closing() or self.backend.route() != [uid] or self._call_controls(uid) != before
+                or not self.backend.writable(uid, key)):
+            return None
+        state = self._calls[uid]
+        state["intent"][key] = value
+        self._persist()
+        if (self._closing() or self.backend.route() != [uid] or self._call_controls(uid) != before
+                or not self.backend.write(uid, key, value)):
+            del state["intent"][key]
+            return None
+        current = self._settled(uid, {key: value}, before, timeout=.18,
+                                original_gains=before if key == "volm:0" else None)
+        self._diag("call_write", uid, element=key, target=value, current=current)
+        if current is None:
+            return None
+        if key == "volm:0":
+            actual = current[key]
+            if 0 <= actual < before[key]:
+                state["intent"][key] = actual
+                self._persist()
+            if not (0 < actual <= before[key] and abs(actual - value) <= .01):
+                return None
+        elif current[key] != value or current["volm:0"] != before["volm:0"]:
+            return None
+        return current
+
+    def _follow_call(self, uid):
+        """Handle a delayed stereo → mono handover once, including after synchronize()."""
+        if not self._media or self._media[0] != uid:
+            return False
+        if self._call_controls(uid) is None:
+            self._call_pending = None
+            return False
+        if self._call_checked or self._closing() or self.backend.route() != [uid]:
+            return True
+        if self._call_pending and time.monotonic() < self._call_pending[0]:
+            return True
+        if self._volume_percent and time.monotonic() > self._media_until:
+            return True  # a later call in another app isn't our mic transition
+        self._call_checked = True
+        media = self._media[1]
+        if uid in self._calls:
+            self._restore_call(uid)
+        if uid in self._calls or self.saved.get(uid, {}).get("user_changed"):
+            return True
+        # The call profile can report the previous mute flag for its first
+        # few milliseconds. Wait for the new profile to settle on the worker.
+        call = self._settled(uid, required=("volm:0", "mute:0"), timeout=.2)
+        if not call or call != self._call_controls(uid) or self._closing():
+            return True
+        self._diag("call_profile", uid, current=call, media=media, percent=self._volume_percent)
+        if self._volume_percent:
+            if media["mute:0"] or min(media["volm:1"], media["volm:2"], call["volm:0"]) <= 0:
+                return True
+            if _CALL_SETTLE_S and not self._call_pending:
+                self._call_pending = (time.monotonic() + _CALL_SETTLE_S, call)
+                self._call_checked = False
+                return True
+            if self._call_pending and call != self._call_pending[1]:
+                self._diag("call_adjustment_skipped", uid, reason="changed_during_handover")
+                return True
+            target = min(call["volm:0"], max(media["volm:1"], media["volm:2"]) * self._volume_percent / 100)
+            target = ctypes.c_float(target).value
+        elif call["mute:0"]:
+            return True
+        self._calls[uid] = {"original": call, "intent": {}}
+        ok = False
+        try:
+            if self._volume_percent:
+                current = call if target == call["volm:0"] else self._call_write(uid, "volm:0", target, call)
+                if current and current["mute:0"] and call["mute:0"]:
+                    current = self._call_write(uid, "mute:0", False, current)
+                ok = bool(current and not current["mute:0"])
+            else:
+                ok = bool(self._call_write(uid, "mute:0", True, call))
+        finally:
+            if not ok:
+                self._restore_call(uid)
+        return True
+
+    def _restore_call(self, uid):
+        state = self._calls[uid]
+        original, intent = state["original"], state["intent"]
+        # Re-mute a previously muted call before raising its level. Leave
+        # manual edits alone and retain the journal if the profile vanished.
+        for key in ("mute:0", "volm:0"):
+            if key not in intent:
+                continue
+            current = self._call_controls(uid)
+            if current is None:
+                return
+            if current[key] == intent[key] and current[key] != original[key]:
+                if key == "volm:0" and original["mute:0"] and not current["mute:0"]:
+                    return
+                if not self._restore_write(uid, key, original[key]):
+                    return
+                readback = self._settled(uid, {key: original[key]}, original, timeout=.2)
+                if not readback or readback[key] != original[key]:
+                    return
+            del intent[key]
+        del self._calls[uid]
+        self._diag("call_restored", uid)
+        self._try_persist()
+
     def _duck(self, uid):
+        if self._follow_call(uid):
+            return
         if uid in self._failed_outputs:
             return
         if uid in self.saved:
@@ -590,7 +739,11 @@ class _DuckingController:
         if self._volume_percent:
             try:
                 self._lower_volume(uid, saved, writable)
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, AudioSilenceError) and self._follow_call(uid):
+                    # The media controls disappeared between the two writes.
+                    # Keep their journal until the headset switches back.
+                    return
                 # This may be a route change halfway through a long recording.
                 # Roll back a partial stereo write now and avoid retrying every poll.
                 self._failed_outputs.add(uid)
@@ -677,7 +830,7 @@ class _DuckingController:
         self._persist()
         return accepted and actual is not None and actual[1]
 
-    def begin(self, generation, volume_percent=0):
+    def begin(self, generation, volume_percent=0, before_open=None):
         started = time.perf_counter()
         with self.lock:
             self._diag("session_start", generation=generation)
@@ -689,10 +842,24 @@ class _DuckingController:
                 # including any output added before the final release.
                 self._volume_percent = volume_percent
                 self._failed_outputs.clear()
+                self._call_checked = False
+                self._call_pending = None
+                self._media_until = time.monotonic() + _CALL_WINDOW_S
+                # A second press can arrive before the stereo controls have
+                # reappeared. Reuse only that same pending media snapshot.
+                prior = self._media
+                self._media = None
                 self._restore()  # recover a previous crash before a fresh snapshot
                 if any(uid in self.saved for uid in self.backend.route()):
-                    self._diag("session_start_skipped", reason="pending_route_recovery")
-                    raise AudioSilenceError("Output restoration is still pending")
+                    if (prior and self.backend.route() == [prior[0]] and prior[0] not in self._calls
+                            and time.monotonic() - self._released_at < _CALL_WINDOW_S
+                            and self._call_controls(prior[0]) and not self.saved[prior[0]]["user_changed"]):
+                        self._media = prior
+                    else:
+                        self._diag("session_start_skipped", reason="pending_route_recovery")
+                        raise AudioSilenceError("Output restoration is still pending")
+                else:
+                    self._media = self.media_snapshot() or before_open
             self.sessions.add(generation)
             try:
                 self.poll()
@@ -708,13 +875,16 @@ class _DuckingController:
     def poll(self):
         with self.lock:
             if not self.sessions:
-                if self.saved and time.monotonic() >= self._next_retry:
+                if (self.saved or self._calls) and time.monotonic() >= self._next_retry:
                     self._next_retry = time.monotonic() + 1
                     self._restore()  # recover a disconnected device when it returns
                 return
             for uid, saved in list(self.saved.items()):
                 self._observe(uid, saved)
-            for uid in self.backend.route():
+            route = self.backend.route()
+            if self._media and route != [self._media[0]]:
+                self._media = None
+            for uid in route:
                 self._duck(uid)
 
     def synchronize(self, generation):
@@ -728,7 +898,7 @@ class _DuckingController:
                 self.poll()
                 for uid in self.backend.route():
                     saved = self.saved.get(uid)
-                    if saved is None:
+                    if saved is None or self._follow_call(uid):
                         continue
                     if saved.get("volume_percent"):
                         if not saved.get("graph_reset") or saved["user_changed"] or not saved.get("intent"):
@@ -796,6 +966,7 @@ class _DuckingController:
             self._restoring_transition = closing
             try:
                 if not self.sessions:
+                    self._released_at = time.monotonic()
                     self._restore()
             finally:
                 self._restoring_transition = False
@@ -803,6 +974,11 @@ class _DuckingController:
                     self._transitions.pop(generation, None)
 
     def _restore(self):
+        for uid in list(self._calls):
+            try:
+                self._restore_call(uid)
+            except Exception as exc:
+                self._diag("call_restore_failed", uid, error=type(exc).__name__)
         for uid, saved in list(self.saved.items()):
             try:
                 self._restore_device(uid, saved)
@@ -1042,8 +1218,13 @@ class _SystemAudioExecutor:
                 if deliver_result:
                     future.set_result(result)
 
-    def begin(self, generation, volume_percent):
+    def begin(self, generation, volume_percent, before_open=None):
         if self.controller:
+            # The pre-open read was queued on this same worker. It is
+            # advisory, and never delays a microphone or a Qt callback.
+            if before_open is not None and before_open.done() and not before_open.cancelled():
+                if before_open.exception() is None:
+                    return self.controller.begin(generation, volume_percent, before_open.result())
             return self.controller.begin(generation, volume_percent)
         if volume_percent:
             # A mute-only utility must never turn a partial reduction into silence.
@@ -1110,12 +1291,12 @@ def _portable_mute(muted):
 
 class AudioDuckingSession:
     """A recording owns one token; stale/duplicate releases cannot unmute another."""
-    def __init__(self, executor, generation, volume_percent=0):
+    def __init__(self, executor, generation, volume_percent=0, before_open=None):
         self._executor = executor
         self.generation = generation
         self.requested_at = time.perf_counter()
         audio_diagnostic("session_requested", generation=generation)
-        self.ready = executor.submit(lambda: executor.begin(generation, volume_percent))
+        self.ready = executor.submit(lambda: executor.begin(generation, volume_percent, before_open))
         self.ready.add_done_callback(self._ready_logged)
 
     def _ready_logged(self, future):
@@ -1146,13 +1327,24 @@ class AudioDuckingSession:
         return self._executor.submit(lambda: self._executor.end(self.generation))
 
 
-def mute_system_audio(volume_percent: int = 0) -> AudioDuckingSession:
+def playback_before_mic() -> Future | None:
+    """Queue a read while dictation starts. Cancelling startup has nothing to restore."""
+    if _SYSTEM == "Darwin":
+        try:
+            executor = _get_system_audio_executor()
+            return executor.submit(executor.controller.media_snapshot)
+        except Exception as exc:
+            audio_diagnostic("media_snapshot_unavailable", error=type(exc).__name__)
+    return None
+
+
+def mute_system_audio(volume_percent: int = 0, *, before_open=None) -> AudioDuckingSession:
     """Request mute (default) or keep a fraction of the current playback level."""
     if type(volume_percent) is not int or not 0 <= volume_percent < 100:
         raise ValueError("Expected a playback percentage below 100")
     with _lock:
         generation = next(_generation)
-    return AudioDuckingSession(_get_system_audio_executor(), generation, volume_percent)
+    return AudioDuckingSession(_get_system_audio_executor(), generation, volume_percent, before_open)
 
 
 def unmute_system_audio(session: AudioDuckingSession) -> Future:

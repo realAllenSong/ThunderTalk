@@ -4,6 +4,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 ## v1.32.3 (2026-12-29)
 
+- **Bluetooth playback during dictation.** Some speakers switch to a muted call profile when the microphone opens. A percentage now uses the original playback level even after this switch. ThunderTalk restores the two profiles separately. A short gap can occur as the speaker switches modes.
 - **Playback during recording** stays muted by default and respects the previous mute switch. Settings → Voice lets you keep 10% to 90% of the current volume or leave it unchanged. Dictation, voice samples and Studio reference recordings use the same choice. Thanks to [einfachBlu](https://github.com/realAllenSong/ThunderTalk/pull/25).
 - **Restoring volume** now handles devices that round to coarse steps and manual adjustments after a headset changes its audio controls. The audio worker also spends less time waiting between checks on busy Macs.
 - **The dictation bar** corrects its position after macOS displays it. If a crowded menu bar on macOS 27 may have hidden the icon, ThunderTalk keeps its Dock icon available.

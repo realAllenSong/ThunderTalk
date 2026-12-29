@@ -37,7 +37,7 @@ from thundertalk.core.platform_utils import (
 )
 from thundertalk.core.system_audio import (
     mute_system_audio, recording_volume, recover_system_audio, shutdown_system_audio, stop_recording_and_restore,
-    audio_diagnostic,
+    audio_diagnostic, playback_before_mic,
 )
 from thundertalk.core.text_output import paste_text, save_frontmost_app
 from thundertalk.ui.main_window import MainWindow
@@ -461,6 +461,7 @@ class Pipeline(QObject):
         self._stopping = False
         self._ducking_session = None
         self._playback_percent = 0
+        self._before_mic = None
         self._stopping_session = None
         self._take_id = 0               # one per dictation; Esc cancels by id (#13)
         self._cancelled_take = -1
@@ -1412,6 +1413,7 @@ def main() -> None:
             overlay.show_connecting()
             voice_sample.interrupt()
             mic = settings.microphone
+            pipe._before_mic = playback_before_mic() if volume < 100 else None
             mic_startup.begin(None if mic == "auto" else mic)
 
     def _recording_of(samples, take: int) -> dict:
@@ -1505,7 +1507,7 @@ def main() -> None:
         # Use the preference from this keypress only after the microphone opened.
         if pipe._playback_percent < 100:
             try:
-                session = mute_system_audio(pipe._playback_percent)
+                session = mute_system_audio(pipe._playback_percent, before_open=pipe._before_mic)
             except Exception as exc:
                 # Muting is a courtesy; it must never block dictation.
                 print(f"[Toggle] speaker mute startup failed: {exc}")

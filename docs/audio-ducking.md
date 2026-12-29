@@ -18,6 +18,17 @@ The original scalars are journaled before any write. A manual volume change
 during recording wins. If you mute playback yourself, the original volume
 is restored under your mute. After a crash, recovery runs on the next launch.
 
+On macOS a Bluetooth speaker can expose separate media and call controls
+under the same device identifier. On a Bose Mini II SE SoundLink the stereo
+gain was 37.5%. About 200 ms after the microphone opened, a mono call
+control appeared with its own 73.3% gain and mute enabled. A write during
+that switch appeared to succeed and then reverted. The controller waits for
+the call controls to settle. It uses the pre-recording media level to
+calculate the requested fraction and checks the call gain before releasing
+the call mute. A previously muted media output stays muted. The two sets
+of controls have separate recovery records. Bluetooth mode changes can still
+interrupt playback briefly and affect sound quality.
+
 The same controller handles macOS Core Audio, Windows Core Audio render
 endpoints (pycaw) and Linux sinks (pulsectl, including PipeWire's PulseAudio
 server). Windows uses the endpoint master scalar. Linux keeps the individual

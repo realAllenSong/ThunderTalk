@@ -28,6 +28,8 @@ GROWTH = {"threads": 3, "files": 8, "memory_mb": 200}
 def verdict(r: dict) -> list[str]:
     """What is wrong with a finished run; empty when it is fine."""
     bad = []
+    if r.get("interrupted"):
+        bad.append("stopped for a live dictation")
     if r["stuck"]:
         bad.append("an audio call never returned")
     if r["takes"] < 10:
@@ -66,6 +68,7 @@ def run(seconds: float = 60.0, device: str = "", recognise=None) -> dict:
     from thundertalk.core.audio import AudioRecorder
     from thundertalk.core.audio_executor import stuck_for
     from thundertalk.core.playback import Player
+    from thundertalk.core.priority import DICTATION
     rng, rec, player = random.Random(7), AudioRecorder(), Player()
     device = device or quiet_microphone()
     player.load(np.zeros(4800, np.float32), 24000)
@@ -73,7 +76,13 @@ def run(seconds: float = 60.0, device: str = "", recognise=None) -> dict:
     slow_open = slow_stop = 0.0
     texts: set[str] = set()
     before, start = None, time.monotonic()
+    interrupted = False
     while time.monotonic() - start < seconds and not stuck_for():
+        # The installed app and this test can be different processes. Give
+        # live dictation priority even if it starts halfway through the run.
+        if DICTATION.active or DICTATION.since_end() <= time.monotonic() - start:
+            interrupted = True
+            break
         with contextlib.redirect_stdout(io.StringIO()):
             t = time.monotonic()
             rec.start(device or None)
@@ -83,6 +92,9 @@ def run(seconds: float = 60.0, device: str = "", recognise=None) -> dict:
             t = time.monotonic()
             rec.stop()
             slow_stop = max(slow_stop, time.monotonic() - t)
+            if DICTATION.active:
+                interrupted = True
+                break
             not_played += not player.play(0.0)
             time.sleep(rng.choice(HOLDS[:4]))
             t = time.monotonic()
@@ -99,6 +111,8 @@ def run(seconds: float = 60.0, device: str = "", recognise=None) -> dict:
     out = {"takes": takes, "stuck": bool(stuck_for()), "not_opened": not_opened, "not_played": not_played,
            "slowest_open_s": round(slow_open, 2), "slowest_stop_s": round(slow_stop, 2),
            "growth": {k: after[k] - before[k] for k in after}}
+    if interrupted:
+        out["interrupted"] = True
     if recognise is not None:
         out["texts"] = len(texts)
     return out
