@@ -1074,8 +1074,7 @@ def main() -> None:
                 # Final text is already durable. Do not queue an undo/rewrite
                 # or a translation popup after an explicit send.
                 target = recording["return_target"]
-                if target and (source != "final" or recording.get("truncated")
-                               or settings.get("translation_target") not in (None, "", "off")):
+                if target and (source != "final" or recording.get("truncated")):
                     from dataclasses import replace
                     target = replace(target, can_send=False)
                 _shortcut_paste(text, target, recording["take"], send=True)
@@ -1423,7 +1422,6 @@ def main() -> None:
             pipe._starting = True
             pipe._take_id += 1
             pipe._start_pid = text_output._frontmost_pid()
-            pipe._start_generation = text_output.activity.generation
             _sync_escape()
             pipe._playback_percent = volume = recording_volume(settings)
             audio_diagnostic("recording_requested", ducking=volume < 100, volume_percent=volume)
@@ -1706,6 +1704,7 @@ def main() -> None:
 
     def _shortcut_done(info):
         serial, take, send, result = info
+        audio_diagnostic("shortcut_output", requested_return=send, outcome=result)
         if serial != pipe._shortcut_serial or take != pipe._take_id or pipe.dictation_active:
             return
         if result == "skipped":
@@ -1720,10 +1719,10 @@ def main() -> None:
         if send:
             if not pipe._recording or settings.get("return_to_send") is not True:
                 return
-            # Switching apps, selecting another field or typing while dictating
-            # invalidates the original destination. Still stop and save History.
+            # Pin the destination when Return is pressed, including edits
+            # made during dictation. Later user input cancels the dispatch.
             target = None
-            if pid == pipe._start_pid and generation == pipe._start_generation:
+            if pid == pipe._start_pid:
                 target = text_output.capture_target(pid, generation, send=True)
             on_toggle(send=True, target=target)
         elif not pipe.dictation_active and state.recording == st.REC_IDLE:

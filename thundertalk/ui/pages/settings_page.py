@@ -141,7 +141,7 @@ class HotkeyCapture(QWidget):
         ly.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self._caps = KeyCaps(current, height=26 if compact else 40, accent=False)
         ly.addWidget(self._caps, alignment=Qt.AlignmentFlag.AlignHCenter)
-        self._hint = QLabel(t("settings.hotkey.click_to_change"))
+        self._hint = QLabel(t("settings.hotkey.click_to_change" if current else "shortcut.set"))
         self._hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self._hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
         ly.addWidget(self._hint)
@@ -164,7 +164,7 @@ class HotkeyCapture(QWidget):
             self._hint.setText(t("settings.hotkey.press_keys") + "   ·   Esc")
             self._hint.setStyleSheet(f"color: {theme.ACCENT_ORANGE}; font-size: 12px; font-weight: 600; background: transparent;")
         else:
-            self._hint.setText(t("settings.hotkey.click_to_change"))
+            self._hint.setText(t("settings.hotkey.click_to_change" if self._combo_str else "shortcut.set"))
             self._hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;")
 
     def _clear_error(self) -> None:
@@ -452,15 +452,17 @@ class SettingsPage(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self._paste_capture)
         row.addWidget(self._clear_paste)
-        card.add_row("shortcut.paste", "shortcut.paste.desc", ctl, sep=True)
+        card.add_row("shortcut.paste", "shortcut.paste.desc", ctl, sep=True, help_key="shortcut.paste.help")
 
         self._return_toggle = theme.ToggleSwitch(self._settings.get("return_to_send") is True)
         self._return_toggle.toggled_signal.connect(self._set_return)
-        card.add_row("shortcut.return", "shortcut.return.desc", self._return_toggle, sep=True)
+        card.add_row("shortcut.return", "shortcut.return.desc", self._return_toggle, sep=True,
+                     help_key="shortcut.return.help")
 
     def _set_paste_key(self, key: str) -> None:
         self._paste_capture._combo_str = key
         self._paste_capture._show_caps()
+        self._paste_capture._clear_error()
         self._clear_paste.setVisible(bool(key))
         self._settings.set("paste_last_hotkey", key)
         self.paste_key_changed.emit(key)

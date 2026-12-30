@@ -557,36 +557,19 @@ def _focused_field(pid):
     field = read(app, "AXFocusedUIElement")
     window = read(app, "AXFocusedWindow")
     if field is None:
-        return None, window, False, None
+        return None, window
     AXUIElementSetMessagingTimeout(field, 0.12)
-    role = read(field, "AXRole")
-    subrole = read(field, "AXSubrole")
-    if subrole == "AXSecureTextField":
+    if read(field, "AXSubrole") == "AXSecureTextField":
         raise ValueError("Secure field")
-    # A terminal, a search/address field or a generic web container is not
-    # a message composer. A non-empty draft also requires manual confirmation.
-    editable = role in ("AXTextArea", "AXTextField") and subrole in (None, "", "AXStandardTextField")
-    return field, window, editable, read(field, "AXValue") if editable else None
+    return field, window
 
 
 def capture_target(pid, generation, *, send=False):
-    if not pid or pid == os.getpid() or pid != _frontmost_pid() or generation != activity.generation:
+    if not pid or pid != _frontmost_pid() or generation != activity.generation:
         return None
     try:
-        field, window, editable, value = _focused_field(pid)
-        eligible = False
-        if send and field is not None and window is not None and editable and value == "":
-            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-            bundle = str(app.bundleIdentifier() or "").lower()
-            # No command prompts, IDEs or unknown applications. Only vetted
-            # chat clients and browsers, with the AX evidence checked again below.
-            eligible = bundle in {
-                "com.tinyspeck.slackmacgap", "com.openai.chat", "com.anthropic.claudefordesktop",
-                "com.apple.mobilesms", "com.apple.safari", "com.google.chrome", "org.mozilla.firefox",
-                "com.microsoft.edgemac", "company.thebrowser.browser", "com.brave.browser",
-                "com.hnc.discord", "com.tencent.xinwechat", "org.telegram.telegram",
-            }
-        return PasteTarget(pid, generation, field, window, eligible)
+        field, window = _focused_field(pid)
+        return PasteTarget(pid, generation, field, window, send)
     except Exception:
         return None
 
@@ -612,8 +595,12 @@ def _board_version():
 
 
 def _guarded_paste(text, target, keep, current):
-    """Return 'sent', 'pasted' or 'skipped'. A successful Cmd+V dispatch
-    alone is never evidence that a Return is safe."""
+    """Explicit Return means paste, then one Return in the same destination.
+
+    The receiving app defines what Return does. Some apps never expose a
+    text field or its contents to AX. Use focus identity where available,
+    without reading the draft or inferring behavior from the app name.
+    """
     if not target or not text.strip():
         return "skipped"
 
@@ -621,9 +608,12 @@ def _guarded_paste(text, target, keep, current):
         return (current() and target.generation == activity.generation
                 and target.pid == _frontmost_pid())
 
-    def inspect():
-        field, window, editable, value = _focused_field(target.pid)
-        return (active() and field == target.element and window == target.window), editable, value
+    def same_destination():
+        if not active():
+            return False
+        field, window = _focused_field(target.pid)
+        return (active() and (target.window is None or window == target.window)
+                and (target.element is None or field == target.element))
 
     with _paste_lock:
         deadline = time.monotonic() + 1.5
@@ -631,14 +621,11 @@ def _guarded_paste(text, target, keep, current):
             if not active() or time.monotonic() >= deadline:
                 return "skipped"
             time.sleep(.015)
-        if not active():
+        if not same_destination():
             return "skipped"
-        same, editable, before = inspect()
-        if not same:
-            return "skipped"
-        send = target.can_send and activity.available and editable and before == ""
+        initial = _board_version()
         original = _save_clipboard() if keep else None
-        if keep and original is None:
+        if (keep and original is None) or initial != _board_version():
             return "skipped"
         version = None
         posted = False
@@ -646,31 +633,24 @@ def _guarded_paste(text, target, keep, current):
             _write_clipboard(text, transient=keep)
             version = _board_version()
             time.sleep(_POST_CLIPBOARD_SETTLE)
-            if pyperclip.paste() != text or version != _board_version() or not active() or _mods_held():
-                return "skipped"
-            unchanged, _, value = inspect()
-            if not unchanged or value != before or version != _board_version():
+            if (pyperclip.paste() != text or not same_destination()
+                    or version != _board_version() or _mods_held()):
                 return "skipped"
             _post_to(target.pid, 9, kCGEventFlagMaskCommand)
             posted = True
-            if send:
-                deadline = time.monotonic() + .65
-                while active() and time.monotonic() < deadline:
-                    time.sleep(.025)
-                    same, editable, value = inspect()
-                    if not same or not editable or _mods_held() or version != _board_version():
-                        break
-                    if value == text and active():
-                        _post_to(target.pid, 36)
-                        return "sent"
-                    if value not in ("", None):
-                        break
+            if target.can_send:
+                # Allow the receiver to consume Cmd+V before dispatching a
+                # separate key pair. Do not retry Return if delivery is slow.
+                time.sleep(.15)
+                if same_destination() and version == _board_version() and not _mods_held() and active():
+                    _post_to(target.pid, 36)
+                    return "sent"
             return "pasted"
         finally:
             if keep and version is not None:
-                if posted:
+                if posted and not target.can_send:
                     time.sleep(.15)
-                if version == _board_version():       # don't undo a subsequent user copy
+                if version == _board_version():
                     _restore_clipboard(original)
 
 

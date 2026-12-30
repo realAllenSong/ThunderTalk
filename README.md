@@ -44,7 +44,7 @@ The interface is deliberately quiet: warm paper background, near-black ink, one 
 ## What's new in v1.32.4
 
 - **Paste last dictation** at the cursor with an optional shortcut. The original clipboard comes back afterward.
-- **Return to send** is off by default. In a supported empty chat field, Return stops dictation and sends once the paste is confirmed. The usual shortcut only pastes.
+- **Return to send** is off by default. Press Return during dictation to paste the result and press Return in the active app. This can send a message, insert a line break or run a terminal command. The usual shortcut only pastes.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 

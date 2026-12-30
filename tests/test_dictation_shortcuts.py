@@ -64,7 +64,8 @@ def rig(monkeypatch):
     return listener, calls, key
 
 
-def test_return_is_scoped_and_swallows_release_even_after_stop(monkeypatch):
+@pytest.mark.parametrize("enter", [36, 76])
+def test_return_is_scoped_and_swallows_release_even_after_stop(monkeypatch, enter):
     listener, calls, key = rig(monkeypatch)
     send = lambda: calls.append("send")
     listener.arm_return(False, send)
@@ -72,13 +73,13 @@ def test_return_is_scoped_and_swallows_release_even_after_stop(monkeypatch):
     listener.arm_return(True, send)
     tap = listener._return_tap
     for flags in (hk._SHIFT, hk._ALT, hk._CMD, hk._CTRL):
-        assert key(tap, 36, flags=flags) is not None
-    assert key(tap, 36, repeat=True) is not None
-    assert key(tap, 36) is None
+        assert key(tap, enter, flags=flags) is not None
+    assert key(tap, enter, repeat=True) is not None
+    assert key(tap, enter) is None
     listener.arm_return(False, send)
-    assert key(tap, 36, repeat=True) is None
-    assert key(tap, 36, down=False) is None
-    assert key(tap, 36) is not None
+    assert key(tap, enter, repeat=True) is None
+    assert key(tap, enter, down=False) is None
+    assert key(tap, enter) is not None
     assert calls == ["send"]
 
 
@@ -109,7 +110,7 @@ def target(monkeypatch):
         runningApplicationWithProcessIdentifier_=lambda pid: SimpleNamespace(bundleIdentifier=lambda: ctx.bundle)))
     monkeypatch.setattr(out.activity, "generation", 2)
     monkeypatch.setattr(out.activity, "available", True)
-    monkeypatch.setattr(out, "_focused_field", lambda pid: (ctx.field, ctx.window, ctx.editable, ctx.value))
+    monkeypatch.setattr(out, "_focused_field", lambda pid: (ctx.field, ctx.window))
     monkeypatch.setattr(out, "_board_version", lambda: ctx.seq)
     monkeypatch.setattr(out, "_mods_held", lambda: 0)
     monkeypatch.setattr(out, "_save_clipboard", lambda: ctx.board)
@@ -137,17 +138,13 @@ def test_replay_and_send_are_distinct_and_restore_clipboard(target):
     assert target.keys == [9, 9, 36]
 
 
-@pytest.mark.parametrize("change", ["window", "field", "pid", "seq", "input", "stale", "wrong", "missing"])
-def test_no_send_after_unverified_paste_or_user_input(target, change):
+@pytest.mark.parametrize("change", ["window", "field", "pid", "seq", "input", "stale"])
+def test_no_send_after_target_change_or_user_input(target, change):
     def change_target():
         if change == "input":
             out.activity.generation += 1
         elif change == "stale":
             target.live = False
-        elif change == "wrong":
-            target.value = "other"
-        elif change == "missing":
-            target.value = None
         else:
             setattr(target, change, 999)
     target.on_paste = change_target
@@ -156,17 +153,61 @@ def test_no_send_after_unverified_paste_or_user_input(target, change):
     assert bool(target.restored) == (change != "seq")
 
 
-@pytest.mark.parametrize("app", ["com.apple.Terminal", "com.googlecode.iterm2", "com.microsoft.VSCode", "unknown"])
-def test_no_return_in_terminal_or_unknown_app(target, app):
+@pytest.mark.parametrize("app", ["com.openai.codex", "com.tencent.xinWeChat", "com.apple.Terminal",
+                                 "com.googlecode.iterm2", "com.microsoft.VSCode", "unknown"])
+def test_explicit_return_is_app_independent(target, app):
     target.bundle = app
-    assert target.paste(target.capture()) == "pasted"
-    assert target.keys == [9]
+    target.value = "draft"
+    if app == "com.tencent.xinWeChat":
+        target.field = None
+    if app == "com.openai.codex":
+        target.value = "\n"
+    assert target.paste(target.capture()) == "sent"
+    assert target.keys == [9, 36]
+
+
+def test_no_ax_fields_and_no_readback_still_press_return(target, monkeypatch):
+    target.field = target.window = None
+    target.result = None
+    monkeypatch.setattr(out.activity, "available", False)
+    assert target.paste(target.capture()) == "sent"
+    assert target.keys == [9, 36]
+
+
+def test_clipboard_verification_failure_has_no_keystrokes(target, monkeypatch):
+    monkeypatch.setattr(out.pyperclip, "paste", lambda: "other")
+    assert target.paste(target.capture()) == "skipped"
+    assert target.restored == ["old"]
+    assert target.keys == []
+
+
+def test_ui_help_expands_and_changes_language(qapp, isolated_home, monkeypatch):
+    from thundertalk.core import i18n
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages.settings_page import SettingsPage
+    page = SettingsPage(Settings())
+    assert page._paste_capture._hint.text() == "Set shortcut"
+    rows = page._cards[0]._help_rows
+    assert len(rows) == 2
+    for button, hint, _, _ in rows:
+        assert hint.isHidden()
+        button.click()
+        assert not hint.isHidden() and button.accessibleName()
+    monkeypatch.setattr(i18n, "LANG", "zh")
+    page.retranslate()
+    assert "组合键" in rows[0][1].text()
+    assert "终端" in rows[1][1].text()
+    assert page._paste_capture._hint.text() == "点击设置快捷键"
+    for button, hint, _, _ in rows:
+        button.click()
+        assert hint.isHidden()
+    page.close()
 
 
 def test_draft_empty_result_changed_target_and_missing_clipboard(target, monkeypatch):
     target.value = "draft"
     dest = target.capture()
-    assert not dest.can_send
+    assert dest.can_send
     assert out._guarded_paste("  ", dest, True, lambda: True) == "skipped"
     monkeypatch.setattr(out, "_save_clipboard", lambda: None)
     assert target.paste(dest) == "skipped"

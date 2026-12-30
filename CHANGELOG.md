@@ -6,8 +6,8 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 
 - Fixed the first modifier tap being ignored after a system shortcut such as Option-Tab.
 - **Paste last dictation** at the cursor with an optional shortcut. The original clipboard comes back afterward.
-- **Return to send** is off by default. In a supported empty chat field, Return stops dictation and sends once the paste is confirmed. The usual shortcut only pastes.
-- Replay skips blank, failed and cancelled takes. Sending requires unchanged focus and an exact match. In terminals, existing drafts and unverifiable fields, send manually.
+- **Return to send** is off by default. Press Return during dictation to paste the result and press Return in the active app. This can send a message, insert a line break or run a terminal command. The usual shortcut only pastes.
+- Replay skips blank, failed and cancelled takes. Return works across apps. Changing the destination while text is being prepared cancels the pending shortcut.
 
 ## v1.32.3 (2026-12-29)
 

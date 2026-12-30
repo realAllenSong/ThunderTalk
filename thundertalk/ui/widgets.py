@@ -681,6 +681,7 @@ class FormCard(theme.Card):
         self._title_key = title_key
         self._title: Optional[QLabel] = None
         self._rows: list[tuple[QLabel, Optional[QLabel], str, str]] = []
+        self._help_rows = []
         if title_key:
             head = QHBoxLayout()
             head.setSpacing(10)
@@ -694,7 +695,7 @@ class FormCard(theme.Card):
             self._ly.addLayout(head)
 
     def add_row(self, key_name: str, key_desc: str = "", control: Optional[QWidget] = None,
-                sep: bool = False) -> QHBoxLayout:
+                sep: bool = False, *, help_key: str = "") -> QHBoxLayout:
         if sep:
             self._ly.addWidget(theme.separator())
         row = QHBoxLayout()
@@ -706,7 +707,25 @@ class FormCard(theme.Card):
         name = QLabel(self._t(key_name))
         name.setFont(theme.font(13, bold=True))
         name.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; background: transparent;")
-        left.addWidget(name)
+        if help_key:
+            heading = QHBoxLayout()
+            heading.setSpacing(6)
+            heading.addWidget(name)
+            button = QPushButton("?")
+            button.setCheckable(True)
+            button.setFixedSize(20, 20)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setObjectName(help_key)
+            button.setStyleSheet(
+                f"QPushButton {{ border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 10px;"
+                f"color: {theme.TEXT_SECONDARY}; font-size: 13px; font-weight: 600; padding: 0; }}"
+                f"QPushButton:hover, QPushButton:checked, QPushButton:focus {{color: {theme.ACCENT_ORANGE};"
+                f"border-color: {theme.ACCENT_ORANGE}; background: {theme.ACCENT_ORANGE_DIM}; }}")
+            heading.addWidget(button)
+            heading.addStretch()
+            left.addLayout(heading)
+        else:
+            left.addWidget(name)
         desc: Optional[QLabel] = None
         if key_desc:
             desc = QLabel()
@@ -720,7 +739,24 @@ class FormCard(theme.Card):
             row.addWidget(control, alignment=Qt.AlignmentFlag.AlignVCenter)
         self._ly.addLayout(row)
         self._rows.append((name, desc, key_name, key_desc))
+        if help_key:
+            hint = QLabel()
+            hint.setWordWrap(True)
+            hint.setTextFormat(Qt.TextFormat.PlainText)
+            hint.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 13px; padding: 12px;"
+                               "background: rgba(31,30,27,0.045); border-radius: 8px;")
+            hint.hide()
+            button.toggled.connect(hint.setVisible)
+            self._ly.addWidget(hint)
+            self._help_rows.append((button, hint, key_name, help_key))
+            self._describe_help(button, hint, key_name, help_key)
         return row
+
+    def _describe_help(self, button, hint, name, key):
+        hint.setText(self._t(key))
+        button.setAccessibleName(self._t(name) + " · " + self._t("shortcut.help"))
+        button.setAccessibleDescription(hint.text())
+        button.setToolTip(self._t("shortcut.help"))
 
     def _describe(self, name: QLabel, desc: QLabel, key: str) -> None:
         """One short line; where there is more to say, all of it is on hover."""
@@ -739,6 +775,8 @@ class FormCard(theme.Card):
     def retranslate(self) -> None:
         if self._title is not None and self._title_key:
             self._title.setText(self._t(self._title_key))
+        for row in self._help_rows:
+            self._describe_help(*row)
         for name, desc, kn, kd in self._rows:
             name.setText(self._t(kn))
             if desc is not None and kd:

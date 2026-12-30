@@ -153,7 +153,8 @@ if _SYSTEM == "Darwin":
         back to observation if the tap is unavailable."""
 
         def __init__(self, action, accepts, key=ESC_VK) -> None:
-            self._action, self._accepts, self.key = action, accepts, key
+            self._action, self._accepts = action, accepts
+            self.keys = (key,) if isinstance(key, int) else key
             self._tap = None
             self._thread: Optional[threading.Thread] = None
             self._armed = False
@@ -213,7 +214,7 @@ if _SYSTEM == "Darwin":
                         if not self._armed:
                             Quartz.CGEventTapEnable(self._tap, False)
                     return None
-                if (vk != self.key or not self._armed or etype != Quartz.kCGEventKeyDown
+                if (vk not in self.keys or not self._armed or etype != Quartz.kCGEventKeyDown
                         or Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat)
                         or not self._accepts(int(Quartz.CGEventGetFlags(event)))):
                     return event
@@ -252,7 +253,7 @@ if _SYSTEM == "Darwin":
             if enabled and self._return_tap is None:
                 def plain(flags):
                     return self._enabled and not flags & (_CMD | _CTRL | _SHIFT | _ALT)
-                self._return_tap = _KeyTap(callback, plain, 36)
+                self._return_tap = _KeyTap(callback, plain, (36, 76))
             if self._return_tap:
                 self._return_tap.arm(enabled)
             return not enabled or self._return_tap.active
@@ -284,7 +285,7 @@ if _SYSTEM == "Darwin":
             if self._paste_tap is None:
                 self._paste_tap = _KeyTap(replay, matches, key)
             else:
-                self._paste_tap.key = key
+                self._paste_tap.keys = (key,)
                 self._paste_tap._action, self._paste_tap._accepts = replay, matches
             self._paste_tap.arm(True)
             return self._paste_tap.active
