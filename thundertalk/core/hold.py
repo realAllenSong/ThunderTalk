@@ -59,6 +59,10 @@ class HoldGate(QObject):
         return keys != keys0 or flags - flags0 > own_flag_changes
 
     def press(self) -> None:
+        if self._take and self._busy():
+            # A missed modifier release can deliver a second press (#27).
+            # This hold already owns the take. End it only on release.
+            return
         self._activity_at_press = self._activity() if self._modifier_only() else (0, 0)
         if not self._hold_mode():
             if self._modifier_only():

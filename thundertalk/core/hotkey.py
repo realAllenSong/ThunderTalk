@@ -103,10 +103,22 @@ def escape_cancels(combo: list[str], flags: int) -> bool:
 if _SYSTEM == "Darwin":
     from AppKit import NSEvent, NSKeyDownMask, NSKeyUpMask, NSFlagsChangedMask
 
+    from thundertalk.core.audio_diagnostics import audio_diagnostic
+
     # Mouse buttons and the scroll wheel used together with a held hotkey
     # (⌥-click, ⌘-scroll) make it a shortcut, like another key would (#12).
     _MOUSE_EVENT_TYPES = {1, 3, 25, 22}       # left/right/other mouse down, scroll wheel
     _MOUSE_MASK = (1 << 1) | (1 << 3) | (1 << 25) | (1 << 22)
+
+    # IOLLEvent.h NX_DEVICE*KEYMASK: the high-level flag stays set when
+    # one of a pair is released while the other side is still down.
+    # keycode -> (family flag, this side, opposite side, opposite keycode)
+    _MODIFIER_SIDES = {
+        55: (_CMD, 0x08, 0x10, 54), 54: (_CMD, 0x10, 0x08, 55),
+        56: (_SHIFT, 0x02, 0x04, 60), 60: (_SHIFT, 0x04, 0x02, 56),
+        58: (_ALT, 0x20, 0x40, 61), 61: (_ALT, 0x40, 0x20, 58),
+        59: (_CTRL, 0x01, 0x2000, 62), 62: (_CTRL, 0x2000, 0x01, 59),
+    }
 
     class _EscapeTap:
         """Swallows Esc system-wide, but only while armed (a dictation is in
@@ -206,7 +218,7 @@ if _SYSTEM == "Darwin":
             self._on_escape_cb = on_escape
             self._combo = _parse_combo(key_name)
             self._pressed_vks: set[int] = set()
-            self._modifier_state: int = 0
+            self._last_modifier_down: float | None = None
             self._fired = False
             self._monitors: list = []
             self._enabled: bool = True
@@ -258,7 +270,7 @@ if _SYSTEM == "Darwin":
         def set_hotkey(self, key_name: str) -> None:
             self._combo = _parse_combo(key_name)
             self._pressed_vks.clear()
-            self._modifier_state = 0
+            self._last_modifier_down = None
             self._fired = False
 
         def _handle_local_event(self, event) -> object:
@@ -290,12 +302,14 @@ if _SYSTEM == "Darwin":
                     self._check_release()
                 elif etype == 12:  # flags changed (modifiers)
                     flags = event.modifierFlags()
-                    if vk not in self._combo_vks() and self._fired and self._on_chord_cb is not None:
+                    combo = self._combo_vks()
+                    if vk not in combo and self._fired and self._on_chord_cb is not None:
                         # Caps Lock, Fn or another modifier with the hotkey held
                         # (either edge: Caps Lock may report only one).
                         self._on_chord_cb()
-                    is_pressed = self._is_modifier_pressed(vk, flags)
-                    if is_pressed:
+                    if self._is_modifier_pressed(vk, flags):
+                        if combo == {vk} and not self._accept_modifier_down(vk, flags, event.timestamp()):
+                            return
                         self._pressed_vks.add(vk)
                         self._check_chord(vk)
                         self._check_and_fire()
@@ -305,18 +319,37 @@ if _SYSTEM == "Darwin":
             except Exception:
                 traceback.print_exc()
 
+        def _accept_modifier_down(self, vk: int, flags: int, stamp: float) -> bool:
+            """Only for a single modifier hotkey. Never rearm on a chord."""
+            family, _, opposite, _ = _MODIFIER_SIDES[vk]
+            other_modifiers = (_CMD | _SHIFT | _ALT | _CTRL) & ~family
+            if flags & (other_modifiers | opposite):
+                if self._fired and self._on_chord_cb is not None:
+                    self._on_chord_cb()
+                return False
+            if self._fired and vk in self._pressed_vks:
+                if stamp and stamp == self._last_modifier_down:
+                    return False
+                # FlagsChanged does not auto-repeat. A distinct down means
+                # macOS hid the release (#27). Start a new gesture without
+                # synthesizing a release that could commit the old tap.
+                audio_diagnostic("hotkey_missed_release")
+                self._fired = False
+            self._last_modifier_down = stamp
+            return True
+
         def _is_modifier_pressed(self, vk: int, flags: int) -> bool:
             """Check if modifier with given vk is currently held."""
-            vk_to_flag = {
-                55: 1 << 20, 54: 1 << 20,  # cmd_l, cmd_r
-                56: 1 << 17, 60: 1 << 17,  # shift_l, shift_r
-                58: 1 << 19, 61: 1 << 19,  # alt_l, alt_r
-                59: 1 << 18, 62: 1 << 18,  # ctrl_l, ctrl_r
-            }
-            flag_bit = vk_to_flag.get(vk)
-            if flag_bit is None:
+            if vk not in _MODIFIER_SIDES:
                 return False
-            return bool(flags & flag_bit)
+            family, side, opposite, other_vk = _MODIFIER_SIDES[vk]
+            if not flags & family:
+                return False
+            if flags & (side | opposite):
+                return bool(flags & side)
+            # Some remappers provide only the family flag. If both
+            # sides were held, this edge releases the named side.
+            return not (vk in self._pressed_vks and other_vk in self._pressed_vks)
 
         def _combo_vks(self) -> set[int]:
             return {(_MAC_MODIFIER_VK.get(p) if _is_modifier_name(p) else _MAC_VK_MAP.get(p))

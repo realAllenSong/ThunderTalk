@@ -18,6 +18,9 @@ class Ev:
     def modifierFlags(self):
         return self._f
 
+    def timestamp(self):
+        return 0.0
+
 
 CTRL, SHIFT = 59, 56
 F_CTRL, F_SHIFT = 1 << 18, 1 << 17
@@ -338,3 +341,125 @@ def test_input_activity_reads_the_system_counters():
     from thundertalk.core.hotkey import input_activity
     keys, flags = input_activity()
     assert keys > 0 and flags > 0
+
+
+# #27: Mission Control consumes Tab and sometimes the modifier release as well.
+@pytest.mark.parametrize("between", ["click", "escape", "nothing"])
+@pytest.mark.parametrize("combo,vk,flag", [
+    ("alt_l", ALT, F_ALT), ("alt_r", 61, F_ALT | 0x40),
+    ("cmd_l", 55, (1 << 20) | 0x08), ("cmd_r", 54, (1 << 20) | 0x10),
+    ("ctrl_l", CTRL, F_CTRL | 0x01), ("ctrl_r", 62, F_CTRL | 0x2000),
+    ("shift_l", SHIFT, F_SHIFT | 0x02), ("shift_r", 60, F_SHIFT | 0x04),
+])
+def test_first_tap_after_missing_modifier_release(qapp, between, combo, vk, flag):
+    f = Fake(mode="toggle", modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, combo, on_release=g.release, on_chord=g.chord)
+    for expected in (["start"], ["start", "stop"]):
+        before = list(f.calls)
+        hk._handle_event(Ev(12, vk, flag))
+        f.counter += 1                                # system took Tab
+        f.flags += 1                                  # and the release
+        if between == "click":
+            hk._handle_event(Ev(1, 0))
+        elif between == "escape":
+            hk._handle_event(Ev(10, 53))
+            hk._handle_event(Ev(11, 53))
+        f.flags += 1
+        hk._handle_local_event(Ev(12, vk, flag))     # next real press, after focus changed
+        assert f.calls == before
+        f.flags += 1
+        hk._handle_local_event(Ev(12, vk))
+        assert f.calls == expected
+
+
+def test_another_shortcut_after_missing_release_is_still_a_chord(qapp):
+    f = Fake(mode="toggle", modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, "alt_l", g.release, g.chord)
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    f.counter += 1
+    f.flags += 2
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    f.counter += 1                                    # second Tab also invisible
+    f.flags += 1
+    hk._handle_event(Ev(12, ALT))
+    assert f.calls == []
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    hk._handle_event(Ev(12, ALT))
+    assert f.calls == ["start"]
+
+
+@pytest.mark.parametrize("sides", [True, False])
+def test_releasing_left_option_with_right_held_does_not_rearm(qapp, sides):
+    f = Fake(mode="toggle", modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, "alt_l", g.release, g.chord)
+    left, right = (0x20, 0x40) if sides else (0, 0)
+    hk._handle_event(Ev(12, ALT, F_ALT | left))
+    hk._handle_event(Ev(12, 61, F_ALT | left | right))
+    hk._handle_event(Ev(12, ALT, F_ALT | right))
+    assert not hk._fired
+    hk._handle_event(Ev(12, 61, 0))
+    assert f.calls == []
+    hk._handle_event(Ev(12, ALT, F_ALT | left))
+    hk._handle_event(Ev(12, ALT))
+    assert f.calls == ["start"]
+
+
+def test_hold_recovers_after_missed_release_without_stopping_twice(qapp):
+    f = Fake(mode="hold", delay=50, modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, "alt_l", g.release, g.chord)
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    hk._handle_event(Ev(1, 0))
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    wait(qapp, 120)
+    assert f.calls == ["start"]
+    hk._handle_event(Ev(12, ALT, F_ALT))              # no release observed during the take
+    assert f.calls == ["start"]
+    hk._handle_event(Ev(12, ALT))
+    assert f.calls == ["start", "stop"]
+
+
+def test_native_duplicate_flags_event_cannot_revive_cancelled_tap(qapp, _isolated_audio_log):
+    from AppKit import NSEvent, NSFlagsChanged
+
+    def option(stamp, down):
+        # Real AppKit event objects, never posted to the user's keyboard.
+        make = NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_
+        return make(NSFlagsChanged, (0, 0), F_ALT | 0x20 if down else 0,
+                    stamp, 0, None, "", "", False, ALT)
+
+    f = Fake(mode="toggle", modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, "alt_l", g.release, g.chord)
+    down = option(1.0, True)
+    hk._handle_event(down)
+    hk._handle_event(Ev(1, 0))
+    hk._handle_local_event(down)
+    hk._handle_event(option(1.3, False))
+    assert f.calls == []
+    assert "hotkey_missed_release" not in _isolated_audio_log.getvalue()
+
+    hk._handle_event(option(2.0, True))
+    hk._handle_event(Ev(1, 0))
+    hk._handle_event(option(3.0, True))
+    hk._handle_event(option(3.1, False))
+    assert f.calls == ["start"]
+    assert _isolated_audio_log.getvalue().count("hotkey_missed_release") == 1
+
+
+def test_recovery_does_not_turn_shift_option_into_a_tap(qapp):
+    f = Fake(mode="toggle", modifier_only=True)
+    g = f.gate()
+    hk = HotkeyListener(g.press, "alt_l", g.release, g.chord)
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    hk._handle_event(Ev(12, SHIFT, F_SHIFT))
+    hk._handle_event(Ev(12, ALT, F_ALT | F_SHIFT))
+    hk._handle_event(Ev(12, ALT, F_SHIFT))
+    hk._handle_event(Ev(12, SHIFT))
+    assert f.calls == []
+    hk._handle_event(Ev(12, ALT, F_ALT))
+    hk._handle_event(Ev(12, ALT))
+    assert f.calls == ["start"]
