@@ -572,6 +572,7 @@ class PasteTarget:
     element: object
     window: object
     can_send: bool
+    replay_modifiers: int = 0
 
 
 def _focused_field(pid):
@@ -594,12 +595,12 @@ def _focused_field(pid):
     return field, window
 
 
-def capture_target(pid, generation, *, send=False):
+def capture_target(pid, generation, *, send=False, replay_modifiers=0):
     if not pid or pid != _frontmost_pid() or generation != activity.generation:
         return None
     try:
         field, window = _focused_field(pid)
-        return PasteTarget(pid, generation, field, window, send)
+        return PasteTarget(pid, generation, field, window, send, 0 if send else replay_modifiers)
     except Exception:
         return None
 
@@ -694,9 +695,15 @@ def _guarded_paste(text, target, keep, current):
         return (active() and (target.window is None or window == target.window)
                 and (target.element is None or field == target.element))
 
+    # A replay posts a PID-targeted event with exactly the Command flag.
+    # Waiting for the triggering shortcut to be released adds the user's
+    # key hold time. Other modifiers and Return still require a clean state.
+    def conflicting_modifiers():
+        return _mods_held() & ~target.replay_modifiers
+
     with _paste_lock:
         deadline = time.monotonic() + 1.5
-        while _mods_held():
+        while conflicting_modifiers():
             if not active() or time.monotonic() >= deadline:
                 return "skipped"
             time.sleep(.015)
@@ -716,9 +723,16 @@ def _guarded_paste(text, target, keep, current):
             else:
                 _write_clipboard(text, transient=keep)
             version = _board_version()
-            time.sleep(_POST_CLIPBOARD_SETTLE)
-            if (not same_destination() or _mods_held() or version != _board_version()
-                    or (provider is None and pyperclip.paste() != text)):
+            if provider is not None or target.can_send:
+                time.sleep(_POST_CLIPBOARD_SETTLE)
+            if provider is None and pyperclip.paste() != text:
+                # Retry a lagging pasteboard once without writing over a new copy.
+                if version != _board_version():
+                    return "skipped"
+                time.sleep(_POST_CLIPBOARD_SETTLE)
+                if pyperclip.paste() != text:
+                    return "skipped"
+            if not same_destination() or conflicting_modifiers() or version != _board_version():
                 return "skipped"
             if before is not None and _editor_state(target.element) != before:
                 return "skipped"

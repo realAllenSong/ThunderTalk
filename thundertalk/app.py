@@ -1730,7 +1730,11 @@ def main() -> None:
             if not text:
                 overlay.show_error(t("shortcut.empty"))
                 return
-            _shortcut_paste(text, text_output.capture_target(pid, generation), take, send=False)
+            from thundertalk.core.hotkey import paste_shortcut
+            binding = paste_shortcut(settings.get("paste_last_hotkey") or "", settings.hotkey)
+            if binding:
+                target = text_output.capture_target(pid, generation, replay_modifiers=binding[1])
+                _shortcut_paste(text, target, take, send=False)
 
     pipe.shortcut_signal.connect(_shortcut_request, Qt.QueuedConnection)
     pipe.shortcut_done.connect(_shortcut_done, Qt.QueuedConnection)
@@ -1753,12 +1757,12 @@ def main() -> None:
     window.settings_page.hotkey_changed.connect(_on_hotkey_setting_changed)
     if sys.platform == "darwin":
         def _bind_paste(key):
-            if not hotkey.configure_paste(key, lambda: _request_shortcut(False)):
-                overlay.show_error(t("shortcut.permission"))
+            return hotkey.configure_paste(key, lambda: _request_shortcut(False))
 
-        window.settings_page.paste_key_changed.connect(_bind_paste)
+        window.settings_page.register_paste_key = _bind_paste
         window.settings_page.return_changed.connect(lambda _: _sync_escape())
-        _bind_paste(settings.get("paste_last_hotkey") or "")
+        if not _bind_paste(settings.get("paste_last_hotkey") or ""):
+            overlay.show_error(t("shortcut.permission"))
 
     # While the user is capturing a new hotkey, gate the global listener so
     # pressing the current hotkey doesn't trigger recording.

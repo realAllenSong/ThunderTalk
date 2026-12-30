@@ -12,6 +12,7 @@ from typing import Any
 DEFAULTS: dict[str, Any] = {
     "hotkey": "cmd_r",
     "paste_last_hotkey": "",
+    "paste_last_configured": False,
     "return_to_send": False,
     "press_mode": "toggle",
     "hold_delay_ms": 300,     # Hold to Record: how long the hotkey must be held to start
@@ -139,6 +140,9 @@ class Settings:
                 for k, v in stored.items():
                     if k in DEFAULTS:
                         self._data[k] = v
+                # A prior build already let users combine replay and saving.
+                if stored.get("paste_last_hotkey"):
+                    self._data["paste_last_configured"] = True
                 # An old local-MLX opt-in is not consent to send text to a CLI.
                 if "llm_rewrite_enabled" in stored and "cleanup_provider" not in stored:
                     self._data["llm_rewrite_enabled"] = False
@@ -195,6 +199,10 @@ class Settings:
             with _PATH.with_suffix(".lock").open("a+") as lock:
                 lock_exclusive(lock)
                 self.load()
+                if key == "paste_last_hotkey" and value and not self.get("paste_last_configured"):
+                    # One atomic first binding. Later edits, including clearing
+                    # and rebinding, respect an explicit clipboard preference.
+                    self._data.update(save_to_clipboard=False, paste_last_configured=True)
                 self._data[key] = value
                 self.save()
 

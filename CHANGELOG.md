@@ -5,7 +5,7 @@ What each ThunderTalk release added and fixed. The full notes, with measurements
 ## v1.32.4 (2026-12-30)
 
 - Fixed the first modifier tap being ignored after a system shortcut such as Option-Tab.
-- **Paste last dictation** at the cursor with an optional shortcut. The original clipboard comes back afterward.
+- **Paste last dictation** with a shortcut in Settings → Dictation. Setting it for the first time turns off Save to Clipboard so ⌘V still pastes what you copied. You can turn saving back on anytime.
 - **Return to send** is off by default. Press Return during dictation to paste the result and press Return in the active app. This can send a message, insert a line break or run a terminal command. The usual shortcut only pastes.
 - Replay skips blank, failed and cancelled takes. Return works across apps. ThunderTalk checks the inserted text where possible. When the field is unreadable, it waits for a pasteboard request. A change of focus cancels the pending keystroke.
 

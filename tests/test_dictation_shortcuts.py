@@ -276,3 +276,79 @@ def test_real_lazy_clipboard_provider_on_private_board(monkeypatch):
         assert offer.requested.is_set()
     finally:
         board.releaseGlobally()
+
+
+def test_replay_posts_command_v_before_releasing_its_own_modifiers(target, monkeypatch):
+    flags = hk._CMD | hk._SHIFT
+    dest = out.capture_target(413, 2, replay_modifiers=flags)
+    monkeypatch.setattr(out, "_mods_held", lambda: flags)
+    sleeps = []
+    monkeypatch.setattr(out.time, "sleep", lambda seconds: sleeps.append((seconds, list(target.keys))))
+    assert target.paste(dest) == "pasted"
+    assert target.keys == [9] and target.restored == ["old"]
+    assert all(keys == [9] for _, keys in sleeps)
+
+
+def test_replay_never_ignores_a_new_modifier(target, monkeypatch):
+    dest = out.capture_target(413, 2, replay_modifiers=hk._CMD | hk._SHIFT)
+    monkeypatch.setattr(out, "_mods_held", lambda: hk._CTRL)
+    monkeypatch.setattr(out.time, "monotonic", iter([0., 2.]).__next__)
+    assert target.paste(dest) == "skipped"
+    assert not target.keys
+
+
+def test_replay_retries_readback_without_overwriting_user_copy(target, monkeypatch):
+    dest = out.capture_target(413, 2, replay_modifiers=hk._ALT)
+    def read():
+        target.seq += 1
+        return "new user copy"
+    monkeypatch.setattr(out.pyperclip, "paste", read)
+    assert target.paste(dest) == "skipped"
+    assert not target.keys and not target.restored
+
+
+def test_first_replay_binding_separates_clipboards_only_once(qapp, isolated_home):
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages.settings_page import SettingsPage
+    page = SettingsPage(Settings())
+    assert page._clipboard_toggle.isChecked()
+    page._paste_capture._finalize("cmd_l+v")
+    assert Settings().get("save_to_clipboard")
+    page._paste_capture._finalize("cmd_l+shift_l+v")
+    assert not page._clipboard_toggle.isChecked()
+    assert not Settings().get("save_to_clipboard")
+    assert "⌘" in page._clipboard_hint.text() and "⇧" in page._clipboard_hint.text()
+    page._clipboard_toggle._flip()
+    assert Settings().get("save_to_clipboard")
+    page._paste_capture._finalize("alt_l+insert")
+    assert page._clipboard_toggle.isChecked()
+    page._clear_paste.click()
+    page.close()
+    page = SettingsPage(Settings())
+    page._paste_capture._finalize("f8")
+    assert Settings().get("save_to_clipboard")
+    page.close()
+
+
+def test_failed_replay_registration_preserves_clipboard_choice(qapp, isolated_home):
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages.settings_page import SettingsPage
+    page = SettingsPage(Settings())
+    page.register_paste_key = lambda key: not key
+    page._paste_capture._finalize("alt_l+insert")
+    assert not Settings().get("paste_last_hotkey")
+    assert page._paste_capture.combo() == ""
+    assert Settings().get("save_to_clipboard")
+    page.close()
+
+
+def test_existing_binding_keeps_its_preference_on_upgrade(qapp, isolated_home):
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages.settings_page import SettingsPage
+    previous = Settings()
+    previous._data.update(paste_last_hotkey="alt_l+insert", save_to_clipboard=True)
+    previous.save()
+    page = SettingsPage(Settings())
+    page._paste_capture._finalize("f9")
+    assert Settings().get("save_to_clipboard")
+    page.close()

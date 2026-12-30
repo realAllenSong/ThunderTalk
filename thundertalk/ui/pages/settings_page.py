@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from thundertalk.core.i18n import bus as i18n_bus, set_language, t
 from thundertalk.ui import theme
-from thundertalk.ui.keys import split_combo
+from thundertalk.ui.keys import display_combo, split_combo
 from thundertalk.ui.widgets import FormCard, IconButton, KeyCaps, PageHeader, SegmentedControl, column_scroll
 
 if TYPE_CHECKING:
@@ -289,7 +289,6 @@ HOLD_DELAY_MIN_MS, HOLD_DELAY_MAX_MS = 50, 3000
 
 class SettingsPage(QWidget):
     hotkey_changed = Signal(str)
-    paste_key_changed = Signal(str)
     return_changed = Signal(bool)
     settings_changed = Signal()
     capture_started = Signal()
@@ -433,6 +432,7 @@ class SettingsPage(QWidget):
         if platform.system() != "Darwin":
             return
         from thundertalk.core.hotkey import paste_shortcut
+        self.register_paste_key = None
         alternate = self._settings.get("paste_last_hotkey") or ""
         self._paste_capture = HotkeyCapture(alternate, compact=True)
         self._paste_capture.setMinimumWidth(162)
@@ -454,18 +454,48 @@ class SettingsPage(QWidget):
         row.addWidget(self._clear_paste)
         card.add_row("shortcut.paste", "shortcut.paste.desc", ctl, sep=True, help_key="shortcut.paste.help")
 
+        self._clipboard_toggle = theme.ToggleSwitch(self._settings.get("save_to_clipboard"))
+        self._clipboard_toggle.toggled_signal.connect(self._set_clipboard)
+        card.add_row("settings.clipboard.label", "settings.clipboard.desc", self._clipboard_toggle, sep=True)
+        self._clipboard_hint = card._rows[-1][1]
+        self._describe_clipboard()
+
         self._return_toggle = theme.ToggleSwitch(self._settings.get("return_to_send") is True)
         self._return_toggle.toggled_signal.connect(self._set_return)
         card.add_row("shortcut.return", "shortcut.return.desc", self._return_toggle, sep=True,
                      help_key="shortcut.return.help")
 
     def _set_paste_key(self, key: str) -> None:
+        previous = self._settings.get("paste_last_hotkey") or ""
+        if self.register_paste_key and not self.register_paste_key(key):
+            self.register_paste_key(previous)
+            self._paste_capture._combo_str = previous
+            self._paste_capture._show_caps()
+            self._paste_capture._error = t("shortcut.unavailable")
+            self._paste_capture._sync_labels()
+            self._paste_capture._error_timer.start(4000)
+            return
         self._paste_capture._combo_str = key
         self._paste_capture._show_caps()
         self._paste_capture._clear_error()
         self._clear_paste.setVisible(bool(key))
         self._settings.set("paste_last_hotkey", key)
-        self.paste_key_changed.emit(key)
+        self._clipboard_toggle.setChecked(self._settings.get("save_to_clipboard"))
+        self._describe_clipboard()
+
+    def _set_clipboard(self, enabled: bool) -> None:
+        self._settings.set("save_to_clipboard", bool(enabled))
+        self._describe_clipboard()
+
+    def _describe_clipboard(self) -> None:
+        combo = self._paste_capture.combo()
+        if self._clipboard_toggle.isChecked():
+            key = "shortcut.clipboard.both" if combo else "shortcut.clipboard.saved"
+        else:
+            key = "shortcut.clipboard.separate" if combo else "shortcut.clipboard.original"
+        desc = t(key).format(key=display_combo(combo))
+        self._clipboard_hint.setText(desc)
+        self._clipboard_hint.setToolTip(desc)
 
     def _set_return(self, enabled: bool) -> None:
         self._settings.set("return_to_send", bool(enabled))
@@ -619,9 +649,6 @@ class SettingsPage(QWidget):
         card.add_row("settings.recog.label", "settings.recog.desc", self._lang_combo)
 
         card2 = self._card("settings.section.bar")
-        ct = theme.ToggleSwitch(self._settings.get("save_to_clipboard"))
-        ct.toggled_signal.connect(lambda v: self._settings.set("save_to_clipboard", v))
-        clipboard = ct
         self._live_toggle = theme.ToggleSwitch(self._settings.get("live_preview"))
         self._live_toggle.toggled_signal.connect(lambda v: self._settings.set("live_preview", v))
         card2.add_row("settings.live_preview.label", "settings.live_preview.desc", self._live_toggle)
@@ -645,7 +672,10 @@ class SettingsPage(QWidget):
         self._tidy_toggle = theme.ToggleSwitch(self._settings.get("tidy_dictation") is not False)
         self._tidy_toggle.toggled_signal.connect(lambda v: self._settings.set("tidy_dictation", v))
         card.add_row("settings.tidy.label", "settings.tidy.desc", self._tidy_toggle, sep=True)
-        card.add_row("settings.clipboard.label", "settings.clipboard.desc", clipboard, sep=True)
+        if platform.system() != "Darwin":
+            clipboard = theme.ToggleSwitch(self._settings.get("save_to_clipboard"))
+            clipboard.toggled_signal.connect(lambda v: self._settings.set("save_to_clipboard", v))
+            card.add_row("settings.clipboard.label", "settings.clipboard.desc", clipboard, sep=True)
 
     def _on_lang_changed(self, idx: int) -> None:
         code = self._lang_combo.itemData(idx)
@@ -835,6 +865,7 @@ class SettingsPage(QWidget):
         if hasattr(self, "_paste_capture"):
             self._paste_capture.retranslate()
             self._clear_paste.setToolTip(t("shortcut.clear"))
+            self._describe_clipboard()
         # Dropdown entries that carry translated text
         self._mode_combo.setItemText(0, t("settings.mode.toggle_click"))
         for i, code in enumerate(self._lang_codes):
