@@ -111,6 +111,12 @@ def target(monkeypatch):
     monkeypatch.setattr(out.activity, "generation", 2)
     monkeypatch.setattr(out.activity, "available", True)
     monkeypatch.setattr(out, "_focused_field", lambda pid: (ctx.field, ctx.window))
+    import threading
+    ctx.requested = threading.Event()
+    ctx.read_clipboard = True
+    monkeypatch.setattr(out, "_offer_text", lambda text, keep: ctx)
+    monkeypatch.setattr(out, "_editor_state", lambda field: (
+        (ctx.value, None, None) if field is not None and ctx.value is not None else None))
     monkeypatch.setattr(out, "_board_version", lambda: ctx.seq)
     monkeypatch.setattr(out, "_mods_held", lambda: 0)
     monkeypatch.setattr(out, "_save_clipboard", lambda: ctx.board)
@@ -123,6 +129,8 @@ def target(monkeypatch):
         ctx.keys.append(key)
         if key == 9:
             ctx.value = ctx.result
+            if ctx.read_clipboard:
+                ctx.requested.set()
             ctx.on_paste()
     monkeypatch.setattr(out, "_post_to", post)
     ctx.capture = lambda send=True: out.capture_target(413, 2, send=send)
@@ -158,10 +166,12 @@ def test_no_send_after_target_change_or_user_input(target, change):
 def test_explicit_return_is_app_independent(target, app):
     target.bundle = app
     target.value = "draft"
+    target.result = "drafttest"
     if app == "com.tencent.xinWeChat":
         target.field = None
     if app == "com.openai.codex":
         target.value = "\n"
+        target.result = "test\n"
     assert target.paste(target.capture()) == "sent"
     assert target.keys == [9, 36]
 
@@ -214,3 +224,55 @@ def test_draft_empty_result_changed_target_and_missing_clipboard(target, monkeyp
     target.window = object()
     assert target.paste(dest) == "skipped"
     assert not target.keys
+
+@pytest.mark.parametrize("old, start, length, text, new, expected", [
+    ("\n", 0, 0, "听写", "听写", True),
+    ("", 0, 0, "test", "test\n", True),
+    ("a🎤cd", 3, 1, "新", "a🎤新d", True),
+    ("abcd", 1, 0, "x", "ax bcd", False),
+    ("abcd", 1, 0, "x", "abcdx", False),
+    ("abcd", None, None, "x", "abxcd", True),
+    ("abcd", None, None, "x", "xxxcd", False),
+    ("test", 0, 4, "test", "test", False),
+    ("draft", 5, 0, "test", "other", False),
+])
+def test_insertion_evidence(old, start, length, text, new, expected):
+    assert out._inserted((old, start, length), (new, None, None), text) is expected
+
+
+@pytest.mark.parametrize("after", ["", "different", None])
+def test_unchanged_or_ambiguous_field_cannot_send(target, after):
+    target.result = after
+    assert target.paste(target.capture()) == "pasted"
+    assert target.keys == [9]
+
+
+@pytest.mark.parametrize("early", [True, False])
+def test_opaque_editor_needs_a_read_after_paste(target, early):
+    target.field = None
+    target.read_clipboard = False
+    if early:
+        target.requested.set()   # unrelated manager before Cmd+V
+    assert target.paste(target.capture()) == "pasted"
+    assert target.keys == [9]
+
+
+def test_slow_paste_waits_for_evidence(target, monkeypatch):
+    readings = iter(["", "", "", "", "", "test"])
+    monkeypatch.setattr(out, "_editor_state", lambda field: (next(readings), 0, 0))
+    assert target.paste(target.capture()) == "sent"
+    assert target.keys == [9, 36]
+
+
+def test_real_lazy_clipboard_provider_on_private_board(monkeypatch):
+    import AppKit
+    board = AppKit.NSPasteboard.pasteboardWithUniqueName()
+    monkeypatch.setattr(AppKit, "NSPasteboard", SimpleNamespace(generalPasteboard=lambda: board))
+    try:
+        offer = out._offer_text("Example 🎤", True)
+        assert not offer.requested.is_set()
+        assert "org.nspasteboard.TransientType" in board.types()
+        assert board.stringForType_(AppKit.NSPasteboardTypeString) == "Example 🎤"
+        assert offer.requested.is_set()
+    finally:
+        board.releaseGlobally()

@@ -356,8 +356,8 @@ _STRINGS: dict[str, dict[str, str]] = {
     "shortcut.return.desc": {"en": "During dictation, Return pastes the text and sends one Return keystroke. This can run commands in a terminal.",
                              "zh": "录音时按回车，粘贴后再自动按一次回车。终端里可能会执行命令。"},
     "shortcut.return.help": {
-        "en": "Start dictation, speak, then press Enter or Return. ThunderTalk pastes the text and presses Return once. Chat apps may send your draft, editors may add a line, and terminals may run a command. Use the usual dictation shortcut to paste only. Esc cancels.",
-        "zh": "按听写快捷键开始说话，说完按 Enter 或 Return。ThunderTalk 会粘贴文字，再模拟一次回车。聊天框里可能会发送整条草稿，编辑器里通常会换行，终端里可能会执行命令。只想粘贴就用原听写快捷键结束，取消按 Esc。"},
+        "en": "Start dictation, speak, then press Enter or Return. ThunderTalk pastes the text and presses Return once. Chat apps may send your draft, editors may add a line, and terminals may run a command. If the paste cannot be detected, check the text and send manually. Use the usual dictation shortcut to paste only. Esc cancels.",
+        "zh": "按听写快捷键开始说话，说完按 Enter 或 Return。ThunderTalk 会粘贴文字，再模拟一次回车。聊天框里可能会发送整条草稿，编辑器里通常会换行，终端里可能会执行命令。未检测到粘贴时，请核对文字后手动发送。只想粘贴就用原听写快捷键结束，取消按 Esc。"},
     "shortcut.empty": {"en": "No dictation to paste", "zh": "暂无可粘贴的听写"},
     "shortcut.skipped": {"en": "Not pasted. Find the text in History.", "zh": "未粘贴，可从历史记录找回"},
     "shortcut.manual": {"en": "Press Return yourself to send", "zh": "请自行按回车发送"},

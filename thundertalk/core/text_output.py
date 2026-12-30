@@ -168,20 +168,50 @@ def _write_clipboard(text: str, transient: bool = False) -> None:
     if _SYSTEM != "Darwin" or not transient:
         pyperclip.copy(text)
         return
-    from AppKit import (NSPasteboard, NSPasteboardItem, NSPasteboardTypeString,
-                        NSPasteboardContentsCurrentHostOnly)
+    from AppKit import NSPasteboardItem, NSPasteboardTypeString
     item = NSPasteboardItem.alloc().init()
     if not item.setString_forType_(text, NSPasteboardTypeString):
         raise RuntimeError("Could not prepare clipboard text")
-    for kind in ("org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"):
-        if not item.setString_forType_("", kind):
-            raise RuntimeError("Could not prepare clipboard history marker")
+    _publish_item(item, transient=True)
+
+
+def _publish_item(item, transient):
+    from AppKit import NSPasteboard, NSPasteboardContentsCurrentHostOnly
     board = NSPasteboard.generalPasteboard()
-    # Do not publish unmarked text, even briefly: historians poll asynchronously.
-    board.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
-    _prepare_private_pasteboard(board)
+    if transient:
+        for kind in ("org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType"):
+            if not item.setString_forType_("", kind):
+                raise RuntimeError("Could not prepare clipboard history marker")
+        board.prepareForNewContentsWithOptions_(NSPasteboardContentsCurrentHostOnly)
+        _prepare_private_pasteboard(board)
+    else:
+        board.clearContents()
     if not board.writeObjects_([item]):
-        raise RuntimeError("Could not write temporary clipboard text")
+        raise RuntimeError("Could not write clipboard item")
+
+
+if _SYSTEM == "Darwin":
+    import objc
+    from Foundation import NSObject
+
+    class TTDictationPasteProvider(NSObject, protocols=[objc.protocolNamed("NSPasteboardItemDataProvider")]):
+        """Lazy plain text for apps with no readable editor. A read is a
+        weaker signal than insertion: it doesn't identify the reader."""
+        def pasteboard_item_provideDataForType_(self, board, item, kind):
+            if item.setString_forType_(self.text, kind):
+                self.requested.set()
+
+
+def _offer_text(text, keep):
+    from AppKit import NSPasteboardItem, NSPasteboardTypeString
+    item = NSPasteboardItem.alloc().init()
+    provider = TTDictationPasteProvider.alloc().init()
+    provider.text = text
+    provider.requested = threading.Event()
+    if not item.setDataProvider_forTypes_(provider, [NSPasteboardTypeString]):
+        raise RuntimeError("Could not offer clipboard text")
+    _publish_item(item, keep)
+    return provider
 
 
 def _clipboard_write_verified(text: str, transient: bool = False) -> bool:
@@ -594,13 +624,62 @@ def _board_version():
     return NSPasteboard.generalPasteboard().changeCount()
 
 
-def _guarded_paste(text, target, keep, current):
-    """Explicit Return means paste, then one Return in the same destination.
+def _editor_state(field):
+    """A bounded, in-memory snapshot only for a readable text control."""
+    if field is None:
+        return None
+    from ApplicationServices import (AXUIElementCopyAttributeValue, AXValueGetValue,
+                                     kAXValueCFRangeType)
 
-    The receiving app defines what Return does. Some apps never expose a
-    text field or its contents to AX. Use focus identity where available,
-    without reading the draft or inferring behavior from the app name.
-    """
+    def read(key):
+        err, value = AXUIElementCopyAttributeValue(field, key, None)
+        return None if err else value
+
+    if read("AXRole") not in ("AXTextArea", "AXTextField") or read("AXSubrole") == "AXSecureTextField":
+        return None
+    count = read("AXNumberOfCharacters")
+    if count is not None and count > 65536:
+        return None
+    value = read("AXValue")
+    if not isinstance(value, str):
+        return None
+    selection = read("AXSelectedTextRange")
+    if selection is not None:
+        ok, rng = AXValueGetValue(selection, kAXValueCFRangeType, None)
+        if ok:
+            start, length = rng
+            return str(value), int(start), int(length)
+    return str(value), None, None
+
+
+def _inserted(before, after, text):
+    """AX ranges count UTF-16 units. A rich editor can expose a trailing
+    paragraph break even when the composer is empty."""
+    if after is None or before[0] == after[0]:
+        return False
+    old, start, length = before
+    new = after[0]
+    if old in ("", "\n", "\r\n"):
+        return new in (text, text + "\n", text + "\r\n")
+    if start is None:
+        # Without a caret, accept only an exact insertion preserving the draft.
+        delta = len(new) - len(old)
+        if delta != len(text):
+            return False
+        i = 0
+        while i < len(old) and old[i] == new[i]:
+            i += 1
+        pos = new.rfind(text, 0, i + delta)
+        return pos >= 0 and new[:pos] + new[pos + delta:] == old
+    raw = old.encode("utf-16-le")
+    if min(start, length) < 0 or 2 * (start + length) > len(raw):
+        return False
+    expected = raw[:2 * start] + text.encode("utf-16-le") + raw[2 * (start + length):]
+    return new.encode("utf-16-le") == expected
+
+
+def _guarded_paste(text, target, keep, current):
+    """One explicit Return, only in the same destination and after paste evidence."""
     if not target or not text.strip():
         return "skipped"
 
@@ -623,35 +702,64 @@ def _guarded_paste(text, target, keep, current):
             time.sleep(.015)
         if not same_destination():
             return "skipped"
+        before = _editor_state(target.element) if target.can_send else None
         initial = _board_version()
         original = _save_clipboard() if keep else None
         if (keep and original is None) or initial != _board_version():
             return "skipped"
         version = None
         posted = False
+        provider = None
         try:
-            _write_clipboard(text, transient=keep)
+            if target.can_send and before is None:
+                provider = _offer_text(text, keep)
+            else:
+                _write_clipboard(text, transient=keep)
             version = _board_version()
             time.sleep(_POST_CLIPBOARD_SETTLE)
-            if (pyperclip.paste() != text or not same_destination()
-                    or version != _board_version() or _mods_held()):
+            if (not same_destination() or _mods_held() or version != _board_version()
+                    or (provider is None and pyperclip.paste() != text)):
                 return "skipped"
+            if before is not None and _editor_state(target.element) != before:
+                return "skipped"
+            if not active() or version != _board_version():
+                return "skipped"
+            # A clipboard manager may have read the offer before Cmd+V. That
+            # is not evidence for this paste. Never read our own offer here.
+            early = provider is not None and provider.requested.is_set()
             _post_to(target.pid, 9, kCGEventFlagMaskCommand)
             posted = True
-            if target.can_send:
-                # Allow the receiver to consume Cmd+V before dispatching a
-                # separate key pair. Do not retry Return if delivery is slow.
-                time.sleep(.15)
-                if same_destination() and version == _board_version() and not _mods_held() and active():
-                    _post_to(target.pid, 36)
-                    return "sent"
+            if not target.can_send:
+                return "pasted"
+            deadline = time.monotonic() + .85
+            if provider is not None:
+                if early or not provider.requested.wait(.75):
+                    return "pasted"
+                time.sleep(.06)  # let the reader finish handling Cmd+V
+            else:
+                while True:
+                    time.sleep(.025)
+                    if not active() or time.monotonic() >= deadline:
+                        return "pasted"
+                    after = _editor_state(target.element)
+                    if _inserted(before, after, text):
+                        break
+                    if after is not None and after[0] != before[0]:
+                        return "pasted"
+            if (same_destination() and not _mods_held() and active()
+                    and version == _board_version() and time.monotonic() < deadline):
+                _post_to(target.pid, 36)
+                return "sent"
             return "pasted"
         finally:
-            if keep and version is not None:
-                if posted and not target.can_send:
+            if version is not None and keep:
+                if posted:
                     time.sleep(.15)
                 if version == _board_version():
                     _restore_clipboard(original)
+            elif provider is not None and version == _board_version() and not provider.requested.is_set():
+                # Save to Clipboard stays useful even if the target never pasted.
+                _write_clipboard(text)
 
 
 def paste_here(text, target, keep, current, done):
