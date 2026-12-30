@@ -5,7 +5,7 @@ from __future__ import annotations
 from thundertalk.core.i18n import t
 
 _DISPLAY_NAMES: dict[str, str] = {
-    "space": "Space", "esc": "Esc", "tab": "Tab",
+    "insert": "Insert", "space": "Space", "esc": "Esc", "tab": "Tab",
     "caps_lock": "Caps Lock", "backspace": "⌫", "delete": "⌦",
     "home": "Home", "end": "End",
     "page_up": "PgUp", "page_down": "PgDn",

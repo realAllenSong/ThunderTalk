@@ -147,6 +147,7 @@ WHATS_NEW: dict[str, tuple[str, ...]] = {
     "1.30.0": ("whatsnew.voice_sample", "whatsnew.tabs"),
     "1.31.0": ("whatsnew.phonon",),
     "1.32.0": ("whatsnew.fan", "whatsnew.context", "whatsnew.close"),
+    "1.32.4": ("whatsnew.replay", "whatsnew.return_key", "whatsnew.modifier"),
     "1.32.3": ("whatsnew.mic_start", "whatsnew.recording_volume"),
 }
 MAX_NOTES = 6           # several releases skipped: newest first, this many at most

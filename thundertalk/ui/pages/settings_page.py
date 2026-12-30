@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # ── Hotkey capture ──────────────────────────────────────────────────────
 
 _MAC_NATIVE_VK: dict[int, str] = {
-    0x37: "cmd_l", 0x36: "cmd_r",
+    114: "insert", 0x37: "cmd_l", 0x36: "cmd_r",
     0x3A: "alt_l", 0x3D: "alt_r",
     0x38: "shift_l", 0x3C: "shift_r",
     0x3B: "ctrl_l", 0x3E: "ctrl_r",
@@ -80,6 +80,7 @@ def _qt_key_to_name(ev: QKeyEvent) -> str:
         QtKey.Key.Key_F4: "f4", QtKey.Key.Key_F5: "f5", QtKey.Key.Key_F6: "f6",
         QtKey.Key.Key_F7: "f7", QtKey.Key.Key_F8: "f8", QtKey.Key.Key_F9: "f9",
         QtKey.Key.Key_F10: "f10", QtKey.Key.Key_F11: "f11", QtKey.Key.Key_F12: "f12",
+        QtKey.Key.Key_Insert: "insert", QtKey.Key.Key_Help: "insert",
         QtKey.Key.Key_Space: "space",
         QtKey.Key.Key_Escape: "esc",
         QtKey.Key.Key_CapsLock: "caps_lock",
@@ -102,6 +103,9 @@ def _qt_key_to_name(ev: QKeyEvent) -> str:
     k = ev.key()
     if k in special:
         return special[k]
+    # Option and Control can change event.text() into a symbol or control code.
+    if Qt.Key.Key_A <= k <= Qt.Key.Key_Z or Qt.Key.Key_0 <= k <= Qt.Key.Key_9:
+        return chr(k).lower()
     text = ev.text()
     if text and text.isprintable() and len(text) == 1:
         return text.lower()
@@ -117,24 +121,25 @@ class HotkeyCapture(QWidget):
     capture_started = Signal()
     capture_ended = Signal()
 
-    def __init__(self, current: str) -> None:
+    def __init__(self, current: str, *, compact=False) -> None:
         super().__init__()
         self._capturing = False
         self._combo_str = current
+        self.validate = lambda combo: ""
         self._held_modifiers: list[str] = []
         self._modifier_timer_id: int | None = None
         self._error = ""
         self._hover = False
-        self.setFixedHeight(112)
+        self.setFixedHeight(64 if compact else 112)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
         ly = QVBoxLayout(self)
-        ly.setContentsMargins(0, 16, 0, 12)
-        ly.setSpacing(8)
+        ly.setContentsMargins(*((10, 4, 10, 4) if compact else (0, 16, 0, 12)))
+        ly.setSpacing(3 if compact else 8)
         ly.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self._caps = KeyCaps(current, height=40, accent=False)
+        self._caps = KeyCaps(current, height=26 if compact else 40, accent=False)
         ly.addWidget(self._caps, alignment=Qt.AlignmentFlag.AlignHCenter)
         self._hint = QLabel(t("settings.hotkey.click_to_change"))
         self._hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -234,8 +239,8 @@ class HotkeyCapture(QWidget):
                 self._finalize("+".join(self._held_modifiers))
 
     def _finalize(self, combo: str) -> None:
-        if not combo_is_safe(combo):
-            self._error = t("settings.hotkey.needs_modifier")
+        self._error = self.validate(combo) if combo_is_safe(combo) else t("settings.hotkey.needs_modifier")
+        if self._error:
             self._error_timer.start(4000)
             self._held_modifiers.clear()
             self._stop_capture()
@@ -284,6 +289,8 @@ HOLD_DELAY_MIN_MS, HOLD_DELAY_MAX_MS = 50, 3000
 
 class SettingsPage(QWidget):
     hotkey_changed = Signal(str)
+    paste_key_changed = Signal(str)
+    return_changed = Signal(bool)
     settings_changed = Signal()
     capture_started = Signal()
     capture_ended = Signal()
@@ -422,6 +429,45 @@ class SettingsPage(QWidget):
         name, desc, _, _ = card._rows[-1]
         self._hold_delay_row = [w for w in (name, desc, ctl) if w is not None]
         self._show_hold_delay(self._settings.get("press_mode") == "hold")
+
+        if platform.system() != "Darwin":
+            return
+        from thundertalk.core.hotkey import paste_shortcut
+        alternate = self._settings.get("paste_last_hotkey") or ""
+        self._paste_capture = HotkeyCapture(alternate, compact=True)
+        self._paste_capture.setMinimumWidth(162)
+        self._paste_capture.capture_started.connect(self.capture_started.emit)
+        self._paste_capture.capture_ended.connect(self.capture_ended.emit)
+        self._paste_capture.key_captured.connect(self._set_paste_key)
+        self._paste_capture.validate = lambda key: (
+            "" if paste_shortcut(key, self._settings.hotkey) else t("shortcut.invalid"))
+        self._hotkey_capture.validate = lambda key: (
+            t("shortcut.conflict") if self._paste_capture.combo()
+            and not paste_shortcut(self._paste_capture.combo(), key) else "")
+        self._clear_paste = IconButton("x", 28, t("shortcut.clear"))
+        self._clear_paste.clicked.connect(lambda: self._set_paste_key(""))
+        self._clear_paste.setVisible(bool(alternate))
+        ctl = QWidget()
+        row = QHBoxLayout(ctl)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self._paste_capture)
+        row.addWidget(self._clear_paste)
+        card.add_row("shortcut.paste", "shortcut.paste.desc", ctl, sep=True)
+
+        self._return_toggle = theme.ToggleSwitch(self._settings.get("return_to_send") is True)
+        self._return_toggle.toggled_signal.connect(self._set_return)
+        card.add_row("shortcut.return", "shortcut.return.desc", self._return_toggle, sep=True)
+
+    def _set_paste_key(self, key: str) -> None:
+        self._paste_capture._combo_str = key
+        self._paste_capture._show_caps()
+        self._clear_paste.setVisible(bool(key))
+        self._settings.set("paste_last_hotkey", key)
+        self.paste_key_changed.emit(key)
+
+    def _set_return(self, enabled: bool) -> None:
+        self._settings.set("return_to_send", bool(enabled))
+        self.return_changed.emit(bool(enabled))
 
     def _on_hotkey_changed(self, key_name: str) -> None:
         self._settings.set("hotkey", key_name)
@@ -784,6 +830,9 @@ class SettingsPage(QWidget):
         for card in self._cards:
             card.retranslate()
         self._hotkey_capture.retranslate()
+        if hasattr(self, "_paste_capture"):
+            self._paste_capture.retranslate()
+            self._clear_paste.setToolTip(t("shortcut.clear"))
         # Dropdown entries that carry translated text
         self._mode_combo.setItemText(0, t("settings.mode.toggle_click"))
         for i, code in enumerate(self._lang_codes):

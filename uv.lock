@@ -2621,7 +2621,7 @@ wheels = [
 
 [[package]]
 name = "thundertalk"
-version = "1.32.3"
+version = "1.32.4"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },

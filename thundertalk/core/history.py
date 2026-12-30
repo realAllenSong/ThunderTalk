@@ -323,6 +323,11 @@ class HistoryStore:
                 print(f"[History] clear: archive rename failed: {exc!r}; "
                       "live file left untouched.")
 
+    def last_dictation(self) -> str:
+        """Read the live list so deleting a take immediately revokes replay."""
+        return next((e.text for e in reversed(self._entries)
+                     if e.recognition_source not in {"cancelled", "failed"} and e.text.strip()), "")
+
     @property
     def entries(self) -> list[HistoryEntry]:
         return list(reversed(self._entries))

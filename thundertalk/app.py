@@ -25,7 +25,6 @@ from thundertalk.core.settings import Settings
 from thundertalk.core.text_merge import merge_preview_terms
 from thundertalk.core.recordings import new_recording_id, save_recording
 from thundertalk.core.dictation import has_audio_energy, heard_voice, recover_final
-from thundertalk.core.speech_gate import has_speech
 from thundertalk.core.i18n import t
 from thundertalk.core import state as st
 from thundertalk.core.state import AppState
@@ -445,6 +444,8 @@ class Pipeline(QObject):
     release_signal = Signal()
     chord_signal = Signal()
     escape_signal = Signal()
+    shortcut_signal = Signal(object)
+    shortcut_done = Signal(object)
     audio_ready = Signal(object)
     capture_ready = Signal(object)
     review_ready = Signal(str, str, str)    # original, translated, tgt_lang
@@ -922,6 +923,7 @@ def main() -> None:
     text_output.activity.set_hotkey(settings.hotkey)
     text_output.activity.start()
     pipe._last_paste = None
+    pipe._shortcut_serial = 0
     pipe._cleanup_worker = None
 
     def _cancel_cleanup():
@@ -1067,6 +1069,17 @@ def main() -> None:
         if text:
             overlay.hide_overlay()
             if window.accept_onboarding_dictation(text):
+                return
+            if recording and "return_target" in recording:
+                # Final text is already durable. Do not queue an undo/rewrite
+                # or a translation popup after an explicit send.
+                target = recording["return_target"]
+                if target and (source != "final" or recording.get("truncated")
+                               or settings.get("translation_target") not in (None, "", "off")):
+                    from dataclasses import replace
+                    target = replace(target, can_send=False)
+                _shortcut_paste(text, target, recording["take"], send=True)
+                audio_diagnostic("dictation_done", shortcut=True)
                 return
             # Dispatch the recovered/final text after its history entry is durable.
             ticket = text_output.paste_dictation(text, not settings.get("save_to_clipboard"))
@@ -1227,7 +1240,7 @@ def main() -> None:
     mic_recovery = None                             # set once the window and the updater exist
 
     @Slot()
-    def on_toggle() -> None:
+    def on_toggle(*, send=False, target=None) -> None:
         audio_diagnostic("hotkey", recording=pipe._recording, starting=pipe._starting,
                          stopping=pipe._stopping)
         print(f"[Toggle] on_toggle called, _recording={pipe._recording}")
@@ -1258,6 +1271,7 @@ def main() -> None:
             state.set_recording(st.REC_TRANSCRIBING)
             pipe._recording = False
             pipe._stopping = True
+            _sync_escape()
             session, pipe._ducking_session = pipe._ducking_session, None
             pipe._stopping_session = session
             take = pipe._take_id
@@ -1304,6 +1318,8 @@ def main() -> None:
 
                 recording = _recording_of(samples, take)
                 recording["t_stop"], recording["mic_ms"] = t_stop, stop_ms
+                if send:
+                    recording["return_target"] = target
 
                 def _done(text, ms, dur, backend, rtf):
                     result = getattr(worker, "result", None)
@@ -1406,6 +1422,8 @@ def main() -> None:
             # Show overlay immediately so user gets instant visual feedback
             pipe._starting = True
             pipe._take_id += 1
+            pipe._start_pid = text_output._frontmost_pid()
+            pipe._start_generation = text_output.activity.generation
             _sync_escape()
             pipe._playback_percent = volume = recording_volume(settings)
             audio_diagnostic("recording_requested", ducking=volume < 100, volume_percent=volume)
@@ -1458,6 +1476,10 @@ def main() -> None:
         listener = getattr(pipe, "hotkey_listener", None)
         if listener is not None:
             listener.set_escape_armed(pipe.dictation_active or state.recording != st.REC_IDLE)
+            if sys.platform == "darwin":
+                if not listener.arm_return(pipe._recording and settings.get("return_to_send") is True,
+                                           _request_send):
+                    overlay.show_error(t("shortcut.permission"))
 
     def _start_capture(error: str) -> None:
         if not pipe._starting:
@@ -1655,6 +1677,65 @@ def main() -> None:
     # rediscovered if it appears after launch (login-launch race).
     get_watcher().start(recorder=pipe.recorder)
 
+    # The tap thread records only identifiers. AX and clipboard work never
+    # runs inside the system event callback.
+    def _request_shortcut(send):
+        pipe.shortcut_signal.emit((send, pipe._take_id, text_output._frontmost_pid(),
+                                   text_output.activity.generation))
+
+    def _request_send():
+        _request_shortcut(True)
+
+    def _shortcut_paste(text, target, take, *, send):
+        if take != pipe._take_id or (send and take == pipe._cancelled_take):
+            return
+        _cancel_cleanup()
+        if pipe._last_paste:
+            pipe._last_paste.invalidate()
+        pipe._shortcut_serial += 1
+        serial = pipe._shortcut_serial
+
+        def current():
+            return (pipe._shortcut_serial == serial and pipe._take_id == take
+                    and (not send or (pipe._cancelled_take != take and settings.get("return_to_send") is True)))
+
+        def done(result):
+            pipe.shortcut_done.emit((serial, take, send, result))
+
+        text_output.paste_here(text, target, not send or not settings.get("save_to_clipboard"), current, done)
+
+    def _shortcut_done(info):
+        serial, take, send, result = info
+        if serial != pipe._shortcut_serial or take != pipe._take_id or pipe.dictation_active:
+            return
+        if result == "skipped":
+            overlay.show_error(t("shortcut.skipped"))
+        elif send and result == "pasted":
+            overlay.show_result(t("shortcut.manual"))
+
+    def _shortcut_request(info):
+        send, take, pid, generation = info
+        if take != pipe._take_id:
+            return
+        if send:
+            if not pipe._recording or settings.get("return_to_send") is not True:
+                return
+            # Switching apps, selecting another field or typing while dictating
+            # invalidates the original destination. Still stop and save History.
+            target = None
+            if pid == pipe._start_pid and generation == pipe._start_generation:
+                target = text_output.capture_target(pid, generation, send=True)
+            on_toggle(send=True, target=target)
+        elif not pipe.dictation_active and state.recording == st.REC_IDLE:
+            text = history.last_dictation()
+            if not text:
+                overlay.show_error(t("shortcut.empty"))
+                return
+            _shortcut_paste(text, text_output.capture_target(pid, generation), take, send=False)
+
+    pipe.shortcut_signal.connect(_shortcut_request, Qt.QueuedConnection)
+    pipe.shortcut_done.connect(_shortcut_done, Qt.QueuedConnection)
+
     # --- Hotkey --------------------------------------------------------
     hotkey = HotkeyListener(on_toggle=pipe.press, key_name=settings.hotkey,
                             on_release=pipe.release, on_chord=pipe.chord,
@@ -1671,6 +1752,14 @@ def main() -> None:
         overlay.set_hotkey(key_name)
 
     window.settings_page.hotkey_changed.connect(_on_hotkey_setting_changed)
+    if sys.platform == "darwin":
+        def _bind_paste(key):
+            if not hotkey.configure_paste(key, lambda: _request_shortcut(False)):
+                overlay.show_error(t("shortcut.permission"))
+
+        window.settings_page.paste_key_changed.connect(_bind_paste)
+        window.settings_page.return_changed.connect(lambda _: _sync_escape())
+        _bind_paste(settings.get("paste_last_hotkey") or "")
 
     # While the user is capturing a new hotkey, gate the global listener so
     # pressing the current hotkey doesn't trigger recording.

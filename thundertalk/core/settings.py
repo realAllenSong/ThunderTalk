@@ -11,6 +11,8 @@ from typing import Any
 
 DEFAULTS: dict[str, Any] = {
     "hotkey": "cmd_r",
+    "paste_last_hotkey": "",
+    "return_to_send": False,
     "press_mode": "toggle",
     "hold_delay_ms": 300,     # Hold to Record: how long the hotkey must be held to start
     "microphone": "auto",

@@ -722,6 +722,15 @@ EXTRA: dict[str, dict[str, str]] = {
     "whatsnew.recording_volume.detail": {
         "en": "Playback stays muted by default. In Settings → Voice, choose how much to keep. At 20%, a volume of 50% drops to 10% while you record.",
         "zh": "默认仍是完全静音。在「设置 → 声音」里可以选择保留多少播放音量。比如原来是 50%，选择保留 20%，录音时就是 10%。"},
+    "whatsnew.replay": {"en": "Paste last dictation", "zh": "粘贴上次听写"},
+    "whatsnew.replay.detail": {"en": "Set a shortcut in Settings → Dictation to paste again without replacing your clipboard.",
+                               "zh": "在「设置 → 听写」里设一个快捷键，重新粘贴后会恢复原剪贴板。"},
+    "whatsnew.return_key": {"en": "Return to send", "zh": "回车结束并发送"},
+    "whatsnew.return_key.detail": {"en": "Opt in to send from a supported empty chat field. Your usual shortcut still only pastes.",
+                                   "zh": "开启后，在支持的空白聊天框里按回车结束并发送。原快捷键仍然只粘贴。"},
+    "whatsnew.modifier": {"en": "The first tap after switching windows", "zh": "切换窗口后的第一次按键"},
+    "whatsnew.modifier.detail": {"en": "A system shortcut no longer leaves the dictation modifier stuck.",
+                                 "zh": "修复了使用系统组合键后，第一次轻按听写修饰键可能失效的问题。"},
     "whatsnew.mic_start": {"en": "When the microphone is slow to start", "zh": "麦克风迟迟打不开时"},
     "whatsnew.mic_start.detail": {
         "en": "ThunderTalk can now wake a microphone stalled by the Codex audio visualizer. Press Esc to cancel while it connects.",

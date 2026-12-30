@@ -2,6 +2,13 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.32.4 (2026-12-30)
+
+- Fixed the first modifier tap being ignored after a system shortcut such as Option-Tab.
+- **Paste last dictation** at the cursor with an optional shortcut. The original clipboard comes back afterward.
+- **Return to send** is off by default. In a supported empty chat field, Return stops dictation and sends once the paste is confirmed. The usual shortcut only pastes.
+- Replay skips blank, failed and cancelled takes. Sending requires unchanged focus and an exact match. In terminals, existing drafts and unverifiable fields, send manually.
+
 ## v1.32.3 (2026-12-29)
 
 - **Bluetooth playback during dictation.** Some speakers switch to a muted call profile when the microphone opens. A percentage now uses the original playback level even after this switch. ThunderTalk restores the two profiles separately. A short gap can occur as the speaker switches modes.

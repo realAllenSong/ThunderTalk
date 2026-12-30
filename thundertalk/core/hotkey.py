@@ -28,7 +28,7 @@ _MAC_VK_MAP: dict[str, int] = {
     "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22,
     "7": 26, "8": 28, "9": 25,
     "space": 49, "esc": 53, "tab": 48, "backspace": 51, "delete": 117,
-    "home": 115, "end": 119, "page_up": 116, "page_down": 121,
+    "insert": 114, "home": 115, "end": 119, "page_up": 116, "page_down": 121,
     "right": 124, "left": 123, "up": 126, "down": 125,
     "caps_lock": 57,
     "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
@@ -83,6 +83,29 @@ ESC_VK = 53
 _CMD, _SHIFT, _ALT, _CTRL = 1 << 20, 1 << 17, 1 << 19, 1 << 18
 
 
+def paste_shortcut(combo: str, primary: str) -> tuple[int, int] | None:
+    """A secondary shortcut needs a real key, not another modifier gesture."""
+    parts = _parse_combo(combo)
+    keys = [p for p in parts if p not in _MAC_MODIFIER_FLAGS]
+    if len(keys) != 1 or keys[0] not in _MAC_VK_MAP or keys[0] in {"esc", "caps_lock"}:
+        return None
+    key = keys[0]
+    flags = 0
+    for p in parts:
+        flags |= _MAC_MODIFIER_FLAGS.get(p, 0)
+    if not flags and not (key.startswith("f") and key[1:].isdigit()):
+        return None
+    # Never intercept our own paste, or common destructive/system shortcuts.
+    if flags == _CMD and key in {"v", "x", "c", "a", "z", "q", "w", "tab", "space"}:
+        return None
+    # The primary listener matches subsets (F4 also fires on Option+F4).
+    primary_parts = _parse_combo(primary)
+    if key in primary_parts and all(p == key or flags & _MAC_MODIFIER_FLAGS.get(p, 0)
+                                    for p in primary_parts):
+        return None
+    return _MAC_VK_MAP[key], flags
+
+
 def escape_cancels(combo: list[str], flags: int) -> bool:
     """Esc with these modifier ``flags`` cancels a dictation (#13): plain Esc,
     or Esc while the hotkey's own modifiers are held (Hold to Record). Other
@@ -120,25 +143,21 @@ if _SYSTEM == "Darwin":
         59: (_CTRL, 0x01, 0x2000, 62), 62: (_CTRL, 0x2000, 0x01, 59),
     }
 
-    class _EscapeTap:
-        """Swallows Esc system-wide, but only while armed (a dictation is in
-        progress), so the Esc that cancels it doesn't also reach the focused
-        app (#13): Claude Code would stop, Vim would leave insert mode.
+    class _KeyTap:
+        """Consume one configured key, including repeats and its matching up.
 
         An active Quartz event tap needs the Accessibility permission, which
         ThunderTalk already has for pasting. It runs on its own thread with
         its own run loop, so a busy UI thread never delays anyone's typing,
-        and it is switched off between dictations: then no key passes
-        through it at all. Without the permission it can't be created and
-        the listener falls back to observing Esc (which then also reaches
-        the focused app)."""
+        and swallows key-up even after disarming. Only Esc can fall
+        back to observation if the tap is unavailable."""
 
-        def __init__(self, on_escape: Callable[[], None], accepts: Callable[[int], bool]) -> None:
-            self._on_escape, self._accepts = on_escape, accepts
+        def __init__(self, action, accepts, key=ESC_VK) -> None:
+            self._action, self._accepts, self.key = action, accepts, key
             self._tap = None
             self._thread: Optional[threading.Thread] = None
             self._armed = False
-            self._held = False            # we swallowed an Esc down; swallow its up too
+            self._held = None
 
         @property
         def active(self) -> bool:
@@ -150,11 +169,11 @@ if _SYSTEM == "Darwin":
                 if self._thread is None or not self._thread.is_alive():
                     ready = threading.Event()
                     self._thread = threading.Thread(target=self._run, args=(ready,),
-                                                    name="escape-tap", daemon=True)
+                                                    name="shortcut-tap", daemon=True)
                     self._thread.start()
                     ready.wait(1.0)
                 return
-            if self._tap is not None and (armed or not self._held):
+            if self._tap is not None and (armed or self._held is None):
                 import Quartz
                 Quartz.CGEventTapEnable(self._tap, armed)
             # (disarmed with Esc still down: the key-up turns the tap off)
@@ -167,7 +186,7 @@ if _SYSTEM == "Darwin":
                 tap = Quartz.CGEventTapCreate(Quartz.kCGSessionEventTap, Quartz.kCGHeadInsertEventTap,
                                               Quartz.kCGEventTapOptionDefault, mask, self._callback, None)
                 if tap is None:
-                    print("[Hotkey] Esc tap unavailable (no Accessibility permission); Esc is observed only")
+                    audio_diagnostic("shortcut_tap_unavailable")
                     return
                 source = Quartz.CFMachPortCreateRunLoopSource(None, tap, 0)
                 Quartz.CFRunLoopAddSource(Quartz.CFRunLoopGetCurrent(), source, Quartz.kCFRunLoopCommonModes)
@@ -184,28 +203,29 @@ if _SYSTEM == "Darwin":
             try:
                 import Quartz
                 if etype in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
-                    if self._tap is not None and (self._armed or self._held):
+                    if self._tap is not None and (self._armed or self._held is not None):
                         Quartz.CGEventTapEnable(self._tap, True)
                     return event
-                if Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode) != ESC_VK:
-                    return event
-                if etype == Quartz.kCGEventKeyUp:
-                    if not self._held:
-                        return event
-                    self._held = False
-                    if not self._armed:
-                        Quartz.CGEventTapEnable(self._tap, False)
+                vk = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
+                if self._held == vk:
+                    if etype == Quartz.kCGEventKeyUp:
+                        self._held = None
+                        if not self._armed:
+                            Quartz.CGEventTapEnable(self._tap, False)
                     return None
-                if not self._armed or not self._accepts(int(Quartz.CGEventGetFlags(event))):
+                if (vk != self.key or not self._armed or etype != Quartz.kCGEventKeyDown
+                        or Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat)
+                        or not self._accepts(int(Quartz.CGEventGetFlags(event)))):
                     return event
-                if not self._held and not Quartz.CGEventGetIntegerValueField(
-                        event, Quartz.kCGKeyboardEventAutorepeat):
-                    self._on_escape()
-                self._held = True
+                self._held = vk
+                self._action()
                 return None
             except Exception:                      # noqa: BLE001 — never break the user's keyboard
                 traceback.print_exc()
                 return event
+
+    class _EscapeTap(_KeyTap):
+        """Cancel dictation without also sending Escape to the focused app."""
 
     class HotkeyListener:
         def __init__(self, on_toggle: Callable[[], None], key_name: str = "f4",
@@ -222,9 +242,52 @@ if _SYSTEM == "Darwin":
             self._fired = False
             self._monitors: list = []
             self._enabled: bool = True
+            self._paste_tap = None
+            self._return_tap = None
             self._escape_armed = False
             self._escape_tap = (_EscapeTap(on_escape, lambda flags: escape_cancels(self._combo, flags))
                                 if on_escape is not None else None)
+
+        def arm_return(self, enabled: bool, callback) -> bool:
+            if enabled and self._return_tap is None:
+                def plain(flags):
+                    return self._enabled and not flags & (_CMD | _CTRL | _SHIFT | _ALT)
+                self._return_tap = _KeyTap(callback, plain, 36)
+            if self._return_tap:
+                self._return_tap.arm(enabled)
+            return not enabled or self._return_tap.active
+
+        def configure_paste(self, combo: str, callback) -> bool:
+            binding = paste_shortcut(combo, "+".join(self._combo))
+            if self._paste_tap is not None:
+                self._paste_tap.arm(False)
+            if not binding:
+                return not combo
+            key, mask = binding
+
+            def replay():
+                # The NSEvent monitor cannot see a swallowed chord.
+                if self._on_chord_cb:
+                    self._on_chord_cb()
+                callback()
+
+            def matches(flags):
+                if not self._enabled or flags & (_CMD | _CTRL | _SHIFT | _ALT) != mask:
+                    return False
+                for part in _parse_combo(combo):
+                    if part in _MAC_MODIFIER_VK:
+                        _, side, opposite, _ = _MODIFIER_SIDES[_MAC_MODIFIER_VK[part]]
+                        if flags & opposite and not flags & side:
+                            return False
+                return True
+
+            if self._paste_tap is None:
+                self._paste_tap = _KeyTap(replay, matches, key)
+            else:
+                self._paste_tap.key = key
+                self._paste_tap._action, self._paste_tap._accepts = replay, matches
+            self._paste_tap.arm(True)
+            return self._paste_tap.active
 
         def set_escape_armed(self, armed: bool) -> None:
             """While a dictation is in progress, Esc cancels it (#13)."""
@@ -266,6 +329,10 @@ if _SYSTEM == "Darwin":
             for m in self._monitors:
                 NSEvent.removeMonitor_(m)
             self._monitors.clear()
+            if self._paste_tap:
+                self._paste_tap.arm(False)
+            self.arm_return(False, None)
+            self.set_escape_armed(False)
 
         def set_hotkey(self, key_name: str) -> None:
             self._combo = _parse_combo(key_name)

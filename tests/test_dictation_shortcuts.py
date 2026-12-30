@@ -1,0 +1,175 @@
+"""Explicit paste and send. Never post real keys or read the user's clipboard."""
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from thundertalk.core import hotkey as hk, text_output as out
+
+pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="macOS shortcuts")
+
+
+def test_replay_skips_unsent_takes_and_respects_delete_and_restart(isolated_home):
+    from thundertalk.core.history import HistoryStore
+    store = HistoryStore()
+    for source, text in [("final", "first"), ("final", "second"), ("cancelled", "discard"),
+                         ("final", " "), ("failed", "bad")]:
+        store.add(text, 2, 3, "fake", recognition_source=source)
+    store = HistoryStore()
+    assert store.last_dictation() == "second"
+    store.remove(store.entries[3].id)
+    assert store.last_dictation() == "first"
+    store.clear()
+    assert not store.last_dictation()
+
+
+@pytest.mark.parametrize("combo", ["v", "alt_l", "cmd_l+v", "cmd_r+q", "alt_l+esc",
+                                   "bad", "alt_l+tab+z", "shift_l+alt_l+z"])
+def test_unsafe_or_shadowing_bindings(combo):
+    assert hk.paste_shortcut(combo, "shift_r+z") is None
+
+
+def test_settings_opt_in_clear_and_conflicts(qapp, isolated_home):
+    from thundertalk.core.settings import Settings
+    from thundertalk.ui.pages.settings_page import SettingsPage
+    s = Settings()
+    assert s.get("paste_last_hotkey") == "" and s.get("return_to_send") is False
+    s.set("hotkey", "alt_l")
+    page = SettingsPage(s)
+    page._paste_capture._finalize("alt_l+insert")
+    assert Settings().get("paste_last_hotkey") == "alt_l+insert"
+    page._hotkey_capture._finalize("alt_l+insert")
+    assert s.hotkey == "alt_l"
+    page._set_return(True)
+    assert Settings().get("return_to_send") is True
+    page._clear_paste.click()
+    assert not Settings().get("paste_last_hotkey")
+    page.close()
+
+
+def rig(monkeypatch):
+    import Quartz as q
+    listener = hk.HotkeyListener(lambda: None, "alt_l", on_chord=lambda: calls.append("chord"))
+    calls = []
+    monkeypatch.setattr(q, "CGEventTapEnable", lambda *args: None)
+    monkeypatch.setattr(hk._KeyTap, "arm", lambda self, flag: (
+        setattr(self, "_tap", object()), setattr(self, "_armed", flag)))
+
+    def key(tap, vk, down=True, flags=0, repeat=False):
+        e = q.CGEventCreateKeyboardEvent(None, vk, down)
+        q.CGEventSetFlags(e, flags)
+        if repeat:
+            q.CGEventSetIntegerValueField(e, q.kCGKeyboardEventAutorepeat, 1)
+        return tap._callback(None, q.kCGEventKeyDown if down else q.kCGEventKeyUp, e, None)
+    return listener, calls, key
+
+
+def test_return_is_scoped_and_swallows_release_even_after_stop(monkeypatch):
+    listener, calls, key = rig(monkeypatch)
+    send = lambda: calls.append("send")
+    listener.arm_return(False, send)
+    assert listener._return_tap is None
+    listener.arm_return(True, send)
+    tap = listener._return_tap
+    for flags in (hk._SHIFT, hk._ALT, hk._CMD, hk._CTRL):
+        assert key(tap, 36, flags=flags) is not None
+    assert key(tap, 36, repeat=True) is not None
+    assert key(tap, 36) is None
+    listener.arm_return(False, send)
+    assert key(tap, 36, repeat=True) is None
+    assert key(tap, 36, down=False) is None
+    assert key(tap, 36) is not None
+    assert calls == ["send"]
+
+
+def test_insert_cancels_modifier_tap_and_never_leaks_or_repeats(monkeypatch):
+    listener, calls, key = rig(monkeypatch)
+    replay = lambda: calls.append("paste")
+    assert listener.configure_paste("alt_l+insert", replay)
+    tap = listener._paste_tap
+    listener.set_enabled(False)
+    assert key(tap, 114, flags=hk._ALT) is not None
+    listener.set_enabled(True)
+    assert key(tap, 114, flags=hk._ALT | hk._SHIFT) is not None
+    assert key(tap, 114, flags=hk._ALT) is None
+    assert key(tap, 114, flags=hk._ALT, repeat=True) is None
+    assert key(tap, 114, down=False) is None
+    assert listener.configure_paste("", replay)
+    assert key(tap, 114, flags=hk._ALT) is not None
+    assert calls == ["chord", "paste"]
+
+
+@pytest.fixture
+def target(monkeypatch):
+    ctx = SimpleNamespace(pid=413, field=object(), window=object(), value="", editable=True,
+                          bundle="com.apple.Safari", keys=[], board="old", seq=1,
+                          live=True, result="test", restored=[], on_paste=lambda: None)
+    monkeypatch.setattr(out, "_frontmost_pid", lambda: ctx.pid)
+    monkeypatch.setattr(out, "NSRunningApplication", SimpleNamespace(
+        runningApplicationWithProcessIdentifier_=lambda pid: SimpleNamespace(bundleIdentifier=lambda: ctx.bundle)))
+    monkeypatch.setattr(out.activity, "generation", 2)
+    monkeypatch.setattr(out.activity, "available", True)
+    monkeypatch.setattr(out, "_focused_field", lambda pid: (ctx.field, ctx.window, ctx.editable, ctx.value))
+    monkeypatch.setattr(out, "_board_version", lambda: ctx.seq)
+    monkeypatch.setattr(out, "_mods_held", lambda: 0)
+    monkeypatch.setattr(out, "_save_clipboard", lambda: ctx.board)
+    monkeypatch.setattr(out, "_restore_clipboard", ctx.restored.append)
+    monkeypatch.setattr(out.pyperclip, "paste", lambda: ctx.board)
+    monkeypatch.setattr(out, "_write_clipboard", lambda text, transient: setattr(ctx, "board", text))
+
+    def post(pid, key, flags=0):
+        assert pid == 413
+        ctx.keys.append(key)
+        if key == 9:
+            ctx.value = ctx.result
+            ctx.on_paste()
+    monkeypatch.setattr(out, "_post_to", post)
+    ctx.capture = lambda send=True: out.capture_target(413, 2, send=send)
+    ctx.paste = lambda dest: out._guarded_paste("test", dest, True, lambda: ctx.live)
+    return ctx
+
+
+def test_replay_and_send_are_distinct_and_restore_clipboard(target):
+    assert target.paste(target.capture(False)) == "pasted"
+    assert target.keys == [9] and target.restored == ["old"]
+    target.value = ""
+    assert target.paste(target.capture()) == "sent"
+    assert target.keys == [9, 9, 36]
+
+
+@pytest.mark.parametrize("change", ["window", "field", "pid", "seq", "input", "stale", "wrong", "missing"])
+def test_no_send_after_unverified_paste_or_user_input(target, change):
+    def change_target():
+        if change == "input":
+            out.activity.generation += 1
+        elif change == "stale":
+            target.live = False
+        elif change == "wrong":
+            target.value = "other"
+        elif change == "missing":
+            target.value = None
+        else:
+            setattr(target, change, 999)
+    target.on_paste = change_target
+    assert target.paste(target.capture()) == "pasted"
+    assert target.keys == [9]
+    assert bool(target.restored) == (change != "seq")
+
+
+@pytest.mark.parametrize("app", ["com.apple.Terminal", "com.googlecode.iterm2", "com.microsoft.VSCode", "unknown"])
+def test_no_return_in_terminal_or_unknown_app(target, app):
+    target.bundle = app
+    assert target.paste(target.capture()) == "pasted"
+    assert target.keys == [9]
+
+
+def test_draft_empty_result_changed_target_and_missing_clipboard(target, monkeypatch):
+    target.value = "draft"
+    dest = target.capture()
+    assert not dest.can_send
+    assert out._guarded_paste("  ", dest, True, lambda: True) == "skipped"
+    monkeypatch.setattr(out, "_save_clipboard", lambda: None)
+    assert target.paste(dest) == "skipped"
+    target.window = object()
+    assert target.paste(dest) == "skipped"
+    assert not target.keys

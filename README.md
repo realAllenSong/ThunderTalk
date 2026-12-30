@@ -41,10 +41,10 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.32.3
+## What's new in v1.32.4
 
-- **Playback stays muted by default while recording.** In Settings → Voice, you can keep 10% to 90% of the current volume or leave it unchanged.
-- **Microphone startup.** When the Codex audio visualizer stalls the microphone on macOS, ThunderTalk tries to wake it. Press Esc to cancel while it connects.
+- **Paste last dictation** at the cursor with an optional shortcut. The original clipboard comes back afterward.
+- **Return to send** is off by default. In a supported empty chat field, Return stops dictation and sends once the paste is confirmed. The usual shortcut only pastes.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
