@@ -1284,6 +1284,10 @@
       var ms = { json: "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/resolve/master/latest.json",
                  host: "https://modelscope.cn/models/oulasong/ThunderTalk-Releases/" };
       var order = inChina ? [ms, r2] : [r2];
+      // A mirror can still serve the previous release for a while after publishing.
+      var button = document.querySelector("a[data-dl]");
+      if (!button) return;
+      var installer = button.href.split("/").pop();
       function get(src) {
         var ctl = window.AbortController ? new AbortController() : null;
         var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
@@ -1291,11 +1295,11 @@
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (j) {
             clearTimeout(timer);
-            var url = null;
-            if (j && j.assets) Object.keys(j.assets).forEach(function (k) {
-              if (!url && /-macOS\.dmg$/.test(k) && j.assets[k].sha256) url = j.assets[k].url;
-            });
-            return url && url.indexOf(src.host) === 0 ? url : null;
+            var asset = j && j.assets && j.assets[installer];
+            if (!asset || !/^[0-9a-f]{64}$/i.test(asset.sha256)) return null;
+            var url = asset.url;
+            return typeof url === "string" && url.indexOf(src.host) === 0 &&
+              url.split("/").pop() === installer ? url : null;
           })
           .catch(function () { clearTimeout(timer); return null; });
       }
