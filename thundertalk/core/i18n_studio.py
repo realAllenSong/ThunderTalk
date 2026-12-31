@@ -34,6 +34,10 @@ STUDIO: dict[str, dict[str, str]] = {
         "en": "No dictation model is loaded yet. Pick one on the Models page.",
         "zh": "还没有加载听写模型，请先到「模型」页选择一个。",
     },
+    "studio.err.zh_en_only": {
+        "en": "This voice speaks Chinese and English only. Pick another voice for this text.",
+        "zh": "这个声音只会说中文和英文，请给这段文字换一个声音。",
+    },
     "studio.err.english_only": {
         "en": "This voice speaks English only. Pick another voice for this text.",
         "zh": "这个声音只会说英文，请给这段文字换一个声音。",
@@ -317,6 +321,8 @@ STUDIO: dict[str, dict[str, str]] = {
                                    "zh": "克隆并可控制情感 · Apple GPU"},
     "studio.engine.tag.longcat": {"en": "cloning in Chinese and English, long sentences as fast as short ones · Apple GPU",
                                   "zh": "中英文克隆，长句和短句一样快 · Apple GPU"},
+    "studio.engine.tag.llada": {"en": "one voice for Chinese and English, starts at once, takes a delivery direction · Apple GPU",
+                                "zh": "一个中英文女声，几乎立刻开口，可指定语气 · Apple GPU"},
     "studio.engine.download": {"en": "Download voice engine", "zh": "下载语音引擎"},
     "studio.engine.connecting": {"en": "Connecting…", "zh": "正在连接…"},
     "studio.engine.ready": {"en": "Voice engine is ready", "zh": "语音引擎已就绪"},

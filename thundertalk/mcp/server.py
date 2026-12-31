@@ -208,14 +208,14 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
                speed: float = 1.0, language: str = "auto", polish: bool = False, scene: str = "auto",
                effect: str = "none", subtitles_path: str | None = None, style: str = "", model: str = "") -> str:
     """Text-to-speech / 配音 / 朗读 (zh, en, mixed) to .m4a .wav .mp3.
-    engine: auto | best | apple | kokoro | phonon (English) | voxcpm2 | indextts | longcat, or cloud openai | gemini |
+    engine: auto | best | apple | kokoro | phonon (English) | voxcpm2 | indextts | longcat | llada (zh, en), or cloud openai | gemini |
     elevenlabs | custom only if the user asked. voice: id from
     list_local_voices, or my:<id> for a cloned voice (voxcpm2/indextts/longcat). speed 0.5–2.
     polish=True for voice-overs: 4 takes per sentence, best kept, ~4x slower. [pause 0.8] in text sets a pause.
     scene (my: voices): explain | chat | story | mixed | opener | auto.
     effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs).
     subtitles_path .srt/.vtt/.json: also write subtitles timed word by word to the voice (needs the aligner).
-    style: delivery in plain words ("warm, upbeat, a bit fast"); used by gemini (e.g. voice gemini:Callirrhoe)
+    style: delivery in plain words ("warm, upbeat, a bit fast"); used by llada, gemini (e.g. voice gemini:Callirrhoe)
     and openai gpt-4o-mini-tts, ignored with a warning elsewhere. The key stays in ThunderTalk.
     model: a cloud engine's TTS model for this call (default: the one set in ThunderTalk)."""
     args = ["speak", "--text", text, "--out", str(Path(output_path).expanduser()),

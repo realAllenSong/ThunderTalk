@@ -9,6 +9,7 @@ backend owns the chosen voice:
   * ``voxcpm2`` — VoxCPM2 through mlx-audio (Apple GPU, designed voices and cloning)
   * ``indextts`` — IndexTTS-2.5 through the vendored MLX port (Apple GPU, cloning)
   * ``longcat`` — LongCat-AudioDiT 1B through mlx-audio (Apple GPU, cloning, zh/en)
+  * ``llada``   — the voice of LLaDA3.0-Live through the vendored MLX port (Apple GPU, one voice, zh/en)
   * ``apple``   — the voices built into macOS (AVSpeechSynthesizer, no download)
 
 The old Qwen3-TTS engine (``tts.TtsEngine``) is no longer offered in the app.
@@ -102,6 +103,9 @@ def _make(bid: str) -> TtsBackend:
     if bid == "longcat":
         from thundertalk.core.tts_backends.longcat import LongCatBackend
         return LongCatBackend()
+    if bid == "llada":
+        from thundertalk.core.tts_backends.llada import LladaBackend
+        return LladaBackend()
     if bid == "apple":
         from thundertalk.core.tts_backends.apple import AppleBackend
         return AppleBackend()
@@ -112,7 +116,7 @@ def _make(bid: str) -> TtsBackend:
     raise KeyError(bid)
 
 
-BACKEND_ORDER = ("voxcpm2", "indextts", "longcat", "kokoro", "phonon", "apple")
+BACKEND_ORDER = ("voxcpm2", "indextts", "longcat", "llada", "kokoro", "phonon", "apple")
 
 
 def backend(bid: str) -> TtsBackend:
@@ -414,7 +418,8 @@ class SpeechEngine:
             self._swap.release()
 
     @contextmanager
-    def _running(self):
+    def running(self):
+        """Hold the loaded models: none is let go as idle while this is open."""
         from thundertalk.core.memory_policy import using, trim_caches
         with using(self, release="release_idle"):
             with self._mu:
@@ -468,7 +473,7 @@ class SpeechEngine:
         Returns False when cancelled; whatever finished loading stays loaded."""
         cancelled = lambda: cancel is not None and cancel.is_set()      # noqa: E731
         try:
-            with self._running(), self._holding(backend(bid), cancel):
+            with self.running(), self._holding(backend(bid), cancel):
                 b = self.load_backend(bid, cancel)
                 if not warm or voice is None or cancelled():
                     return not cancelled()
@@ -498,6 +503,7 @@ class SpeechEngine:
               seed: int, speed: float, ctx: dict, verifier: Optional[Verifier], state: dict) -> "_Take":
         """Generate one take of a piece and judge it: length, read-back, ending."""
         sr = b.sample_rate
+        seg = b.words(seg)
         stochastic = getattr(b, "stochastic", True)
         raw = self._gen(b, said, voice, lang, seed, speed, ctx)
         cut = stochastic and ends_cut(raw, sr)
@@ -667,7 +673,7 @@ class SpeechEngine:
         if not text:
             raise ValueError("Nothing to say — the text is empty.")
         bid = backend_id_for(voice, clone_backend)
-        with self._running(), self._holding(backend(bid), cancel):
+        with self.running(), self._holding(backend(bid), cancel):
             b = self.load_backend(bid, cancel)
             res = self._synthesize(b, text, voice, language, speed, params, seed, progress, cancel, verifier,
                                    style=style, model=model)

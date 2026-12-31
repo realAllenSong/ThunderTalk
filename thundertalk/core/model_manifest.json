@@ -953,6 +953,68 @@
 },
 "revision": "ff71c52f427ea04c84941688e365718bdb6c3fc3"
 },
+"mlx-community/LLaDA3.0-Live-8bit": {
+"commit": "8688472fb96410694ea09a6700433eba2302a849",
+"files": {
+".gitattributes": {
+"git": "b538070b3d6daa1b26437248cb1e435be1384f59",
+"size": 1636
+},
+"LEGAL.md": {
+"git": "77cbc604b864f35b62fb97a0c837cff84e546112",
+"size": 570
+},
+"README.md": {
+"git": "9a1fe000516d0df9cfcbcdc715d2b9c894320fb0",
+"size": 2726
+},
+"config.json": {
+"git": "1067af799ae022efc5d50c09c36e5f45b42a751c",
+"size": 469
+},
+"router/mapping.json": {
+"git": "40ba323b42cc797e8e054ee7f3290acc1ad7d781",
+"size": 1622392
+},
+"router/stream_config.json": {
+"git": "20d698e7c463cb617653c14c2a06e709729b19de",
+"size": 244
+},
+"talker/config.json": {
+"git": "9c4c83a4e075ce06e236b0fa8aebe367181fe7de",
+"size": 3294
+},
+"talker/model.safetensors": {
+"sha256": "4d335dd54db20aa4b617e93586ddcddd9e43a9c78e03ecfc091a73549f818a79",
+"size": 2857448668
+},
+"talker/tokenizer.json": {
+"sha256": "43a86d2f145e0dc888fc6d07fc8eca6734286e07e37f22bc000d4615113465e2",
+"size": 11426530
+},
+"talker/tokenizer_config.json": {
+"git": "44a6e9acc45a4dcfcb28977d613448032c9a75de",
+"size": 9862
+},
+"thinker/config.json": {
+"git": "d95d61417f07603b73d091f23dd582f67d504ab6",
+"size": 7088
+},
+"thinker/model.safetensors": {
+"sha256": "8dbd71edba94980986ded36093e4c5ec5b3c3f1e4a51ec9ab1c053160fd38e3c",
+"size": 9086067712
+},
+"thinker/tokenizer.json": {
+"sha256": "2f2f3861f200979d6b857e2b1d98014e4905ac7fc0b320443ed3fe76a1cfb052",
+"size": 12217437
+},
+"thinker/tokenizer_config.json": {
+"git": "208da6e6b2909f233fc518fddfc6507af6c65215",
+"size": 2223
+}
+},
+"revision": "8688472fb96410694ea09a6700433eba2302a849"
+},
 "mlx-community/LongCat-AudioDiT-1B-8bit": {
 "commit": "a4cd982856e5ba3acc265bd644b88546a958756b",
 "files": {

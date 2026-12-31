@@ -140,6 +140,11 @@ MODELS = {
         "en": "~19× real time · M3 Max",
         "zh": "约 19 倍实时速度 · M3 Max",
     },
+    # Measured 2026-12-31: 30 Chinese, English and mixed lines, 3 to 9 s each; first sound about 0.1 s, model loaded
+    "models.speed.llada": {
+        "en": "~3× real time · M3 Max",
+        "zh": "约 3 倍实时速度 · M3 Max",
+    },
     "models.speed.realtime": {
         "en": "~Real time · Apple silicon",
         "zh": "约实时速度 · Apple 芯片",

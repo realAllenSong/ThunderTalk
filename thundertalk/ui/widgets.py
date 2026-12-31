@@ -420,8 +420,9 @@ class SegmentedControl(QWidget):
         fm = QFontMetrics(self._text_font())
         return QSize(sum(fm.horizontalAdvance(lbl) + 36 for _, lbl in self._options) + 6, 34)
 
-    def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+    def minimumSizeHint(self) -> QSize:             # in a narrow window the padding gives way, never the words
+        fm = QFontMetrics(self._text_font())
+        return QSize(sum(fm.horizontalAdvance(lbl) + 14 for _, lbl in self._options) + 6, 34)
 
     def set_options(self, options: list[tuple[str, str]]) -> None:
         self._options = list(options)
@@ -438,7 +439,9 @@ class SegmentedControl(QWidget):
 
     def _seg_rects(self) -> list[QRectF]:
         fm = QFontMetrics(self._text_font())
-        widths = [fm.horizontalAdvance(lbl) + 36 for _, lbl in self._options]
+        words = [fm.horizontalAdvance(lbl) for _, lbl in self._options]
+        pad = min(36.0, max(0.0, (self.width() - 6 - sum(words)) / max(1, len(words))))
+        widths = [w + pad for w in words]
         total = sum(widths) or 1
         scale = (self.width() - 6) / total
         rects, x = [], 3.0

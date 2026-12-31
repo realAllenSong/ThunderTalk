@@ -41,7 +41,7 @@ class BackendVoice:
 
 @dataclass(frozen=True)
 class BackendInfo:
-    id: str                     # "kokoro" | "phonon" | "voxcpm2" | "indextts" | "longcat"
+    id: str                     # "kokoro" | "phonon" | "voxcpm2" | "indextts" | "longcat" | "llada"
     name: str                   # display name, e.g. "VoxCPM2"
     blurb_en: str
     blurb_zh: str
@@ -99,6 +99,11 @@ class TtsBackend:
         from ``speak --style``) changes how this engine speaks. Engines that
         return False ignore it; the caller warns."""
         return False
+
+    def words(self, text: str) -> str:
+        """The words a listener should hear in ``text``: what a take is timed and read back against. An engine that
+        takes marks which are acted out, not read (``[laugh]``), leaves them out here."""
+        return text
 
     def warm_up(self, voice, language: str) -> None:
         """Pay the first-call costs (lazy sub-models, kernel set-up, preparing

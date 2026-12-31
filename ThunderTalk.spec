@@ -37,6 +37,7 @@ hidden_imports += collect_submodules("sentencepiece")
 import sys as _sys
 _sys.path.insert(0, 'third_party')
 hidden_imports += collect_submodules("mlx_indextts")
+hidden_imports += collect_submodules("llada_talker")       # LLaDA3.0-Live's voice (third_party/llada_talker)
 hidden_imports += collect_submodules("omegaconf")
 hidden_imports += collect_submodules("wetext")
 hidden_imports += collect_submodules("einops")
@@ -87,6 +88,8 @@ custom_datas += [('thundertalk/core/runtime_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/model_manifest.json', 'thundertalk/core'),     # mirror hash checks
                  ('thundertalk/core/runtime_music_manifest.json', 'thundertalk/core'),
                  ('thundertalk/core/runtime_foley_manifest.json', 'thundertalk/core')]
+custom_datas += [(f'third_party/llada_talker/{_f}', 'third_party/llada_talker')
+                 for _f in ('LICENSE', 'LICENSE-APACHE-2.0', 'NOTICE')]
 from build_macos import acestep_data
 custom_datas += acestep_data()
 # Sound for video runs the open-source MLX port (foley_mlx), downloaded as the "foley" runtime component.

@@ -406,7 +406,7 @@ def run(argv: list[str]) -> int:
     ap.add_argument("--model", default="", help="ASR model id, or turbo | xl for music")
     ap.add_argument("--dit", choices=["mlx", "mps"], default="mlx", help="Music diffusion backend")
     ap.add_argument("--model-dir", default="", help="ASR directory, or ACE-Step project root (read-only)")
-    ap.add_argument("--engine", default="", help="kokoro | phonon | voxcpm2 | indextts | longcat (default: all downloaded / the clone default)")
+    ap.add_argument("--engine", default="", help="kokoro | phonon | voxcpm2 | indextts | longcat | llada (default: all downloaded / the clone default)")
     ap.add_argument("--seconds", type=float, default=60.0, help="how long soak runs")
     ap.add_argument("--device", default="", help="microphone for soak (default: a virtual or the built-in one)")
     a = ap.parse_args(argv)

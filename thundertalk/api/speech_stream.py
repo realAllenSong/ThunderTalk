@@ -14,7 +14,8 @@ matching (those belong to Studio and multiply the time to first audio).
 Engines: English text goes to Phonon when it is downloaded, everything else to
 Kokoro (both CPU, 24 kHz). Phonon hands over audio while it is still speaking the
 sentence, so its first bytes leave after about 30 ms (M3 Max); its silences are
-trimmed on the way through (``tighten``). The other local
+trimmed on the way through (``tighten``). LLaDA does the same on the GPU, one 80 ms
+frame at a time, for Chinese and English. The other local
 engines (VoxCPM2, IndexTTS, LongCat) work through the same backend interface
 when downloaded, but take seconds per sentence on the GPU.
 """
@@ -24,11 +25,12 @@ from __future__ import annotations
 import re
 import struct
 import threading
+from contextlib import nullcontext
 from typing import Callable, Iterator, Optional
 
 import numpy as np
 
-LOCAL_ENGINES = ("kokoro", "phonon", "voxcpm2", "indextts", "longcat")
+LOCAL_ENGINES = ("kokoro", "phonon", "llada", "voxcpm2", "indextts", "longcat")
 AUTO = "auto"                 # Phonon for English when it is downloaded, else Kokoro
 DEFAULT_ENGINE = AUTO
 KOKORO_THREADS = 8            # measured: 4 → 8 threads cut a 13-word sentence 0.77 → 0.50 s
@@ -226,6 +228,10 @@ class TtsHost:
             if not speakable(text):           # it would say nonsense, not fail
                 raise SpeechError(400, "Phonon speaks English only. Leave model and voice out and other "
                                        "languages go to Kokoro.")
+        if bid == "llada":
+            from thundertalk.core.tts_backends.llada import speakable as zh_or_en
+            if not zh_or_en(text):
+                raise SpeechError(400, "LLaDA speaks Chinese and English only.")
         ids = [v.id for v in b.voices()]
         if not voice or voice.lower() in OPENAI_VOICES:
             voice = self.default_voice(b, lang)
@@ -259,6 +265,15 @@ class TtsHost:
             speech.get_engine().load_backend(bid)
         else:
             b.load()
+
+    @staticmethod
+    def _in_use(b):
+        """A GPU model that is speaking is not idle: without this, a text longer than the idle grace could lose its
+        model half-way when memory is short, and stop for as long as it takes to load again."""
+        if not b.info.needs_gpu:
+            return nullcontext()
+        from thundertalk.core import speech
+        return speech.get_engine().running()
 
     def warm_up(self, bid: str) -> None:
         if bid == AUTO:
@@ -297,7 +312,7 @@ class TtsHost:
             yield from self._stream_live(b, bid, voice, lang, text, cancel)
             return
         pieces = plan_pieces(text, lang)
-        with self._run:
+        with self._run, self._in_use(b):
             self.load(bid)
             after_join = False
             for k, (piece, pause) in enumerate(pieces):
@@ -316,7 +331,7 @@ class TtsHost:
         """For engines that speak while they synthesize: chunks go out as they are made, sentence by sentence."""
         from thundertalk.core import tts
         sr = b.sample_rate
-        with self._run:
+        with self._run, self._in_use(b):
             self.load(bid)
             pieces = tts.plan_sentences(text, lang)
             for k, (piece, pause) in enumerate(pieces):

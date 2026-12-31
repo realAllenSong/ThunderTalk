@@ -16,6 +16,7 @@ PREVIEW_SR = 24000
 PREVIEW_TEXT = {
     "chinese": "你好，很高兴认识你。这是我的声音，希望你会喜欢。",
     "english": "Hi there, nice to meet you. This is what my voice sounds like.",
+    "multi": "你好，很高兴认识你。中文 and English, 我都可以说。",
 }
 
 

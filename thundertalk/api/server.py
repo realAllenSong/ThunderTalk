@@ -493,7 +493,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--asr", "--model", dest="asr", default="",
                         help="Recognition model id (e.g. qwen3-asr-06b-mlx) or its folder; default: best downloaded")
     parser.add_argument("--tts", default="auto", help="Default speech engine: auto (Phonon for English if downloaded, "
-                        "else Kokoro), kokoro, phonon, voxcpm2, indextts, longcat")
+                        "else Kokoro), kokoro, phonon, llada, voxcpm2, indextts, longcat")
     parser.add_argument("--no-warm-up", action="store_true", help="Load models on first use instead of at start")
     args = parser.parse_args(argv)
     serve(args.host, args.port, asr=args.asr or None, tts=args.tts or None, warm=not args.no_warm_up)

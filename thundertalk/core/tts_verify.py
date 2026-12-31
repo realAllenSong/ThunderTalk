@@ -20,15 +20,23 @@ _EN_NUM = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight
            "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
            "hundred", "thousand", "million", "billion", "and", "a"}
 
+# Signs a text writes and a recogniser spells out, or the other way round: "-3℃" and "负三摄氏度", "40%" and "forty
+# percent". They follow the digits, which are not compared either.
+_ZH_SIGNS = re.compile(r"百分之|负|[¥￥]|(?<=[\d零〇一二三四五六七八九十百千万亿两])元")
+_EN_SIGNS = {"minus", "negative", "percent", "point", "dollar", "dollars"}
+
 
 def tokens(text: str, lang: str) -> list[str]:
     """Comparable units: characters for CJK, words otherwise. Numbers are
     dropped from both sides (a recogniser may write "60" for "sixty")."""
     s = unicodedata.normalize("NFKC", text).lower()
+    s = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", s)                 # p.m. = PM
+    if lang in _CJK_LANGS:
+        s = _ZH_SIGNS.sub("", re.sub(r"°\s?c\b", "摄氏度", s))
     s = re.sub(r"[^\w\s]|_", " ", s)
     if lang in _CJK_LANGS:
         return [c for c in re.sub(r"\s+", "", s) if not c.isdigit() and c not in _ZH_NUM]
-    return [w for w in s.split() if not w.isdigit() and w not in _EN_NUM]
+    return [w for w in s.split() if not w.isdigit() and w not in _EN_NUM and w not in _EN_SIGNS]
 
 
 def edit_distance(a: list[str], b: list[str]) -> int:

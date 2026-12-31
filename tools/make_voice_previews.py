@@ -50,12 +50,13 @@ def main() -> int:
             if out.is_file() and not args.force:
                 continue
             text = PREVIEW_TEXT[v.language]
+            lang = "chinese" if v.language == "multi" else v.language      # the mixed line is mostly Chinese
             best = None
             for seed in (7, 8, 9, 10):
                 t0 = time.time()
-                res = eng.synthesize(text, v.id, language=v.language, seed=seed, verifier=verify)
+                res = eng.synthesize(text, v.id, language=lang, seed=seed, verifier=verify)
                 x = audio_io.resample(res.audio.astype(np.float32), res.sample_rate, PREVIEW_SR)
-                err = verify(audio_io.resample(x, PREVIEW_SR, 24000), text, v.language)
+                err = verify(audio_io.resample(x, PREVIEW_SR, 24000), text, lang)
                 print(f"[{bid}] {v.id:28s} seed={seed} {len(x) / PREVIEW_SR:4.1f}s "
                       f"err={err if err is None else round(err, 3)} ({time.time() - t0:.1f}s)", flush=True)
                 if best is None or (err or 0) < best[1]:

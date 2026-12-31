@@ -31,7 +31,7 @@ from typing import Optional
 
 FORMATS = ("txt", "md", "srt", "vtt", "json")
 # Cloud engines (openai, gemini, elevenlabs, custom) are used only when named.
-TTS_ENGINES = ("auto", "best", "apple", "kokoro", "phonon", "voxcpm2", "indextts", "longcat", "openai", "gemini", "elevenlabs", "custom")
+TTS_ENGINES = ("auto", "best", "apple", "kokoro", "phonon", "voxcpm2", "indextts", "longcat", "llada", "openai", "gemini", "elevenlabs", "custom")
 CLONE_ENGINES = ("voxcpm2", "indextts", "longcat")
 CLOUD_TTS = ("openai", "gemini", "elevenlabs", "custom")
 # `--engine best` for files, most accurate first. Dictation (`auto`) favours
@@ -46,7 +46,7 @@ DIARIZE_MODEL = "moss-transcribe-diarize-mlx"
 # Among the two that measure alike the user's ear decides: VoxCPM2 sounds best
 # to them (2026-11-21). LongCat read back as cleanly in a first comparison but
 # has far fewer hours behind it.
-TTS_QUALITY = ("voxcpm2", "indextts", "longcat", "phonon", "kokoro")
+TTS_QUALITY = ("voxcpm2", "indextts", "longcat", "llada", "phonon", "kokoro")
 _LANG = {"zh": "chinese", "en": "english", "ja": "japanese", "ko": "korean"}
 
 
@@ -123,8 +123,8 @@ def _parser() -> argparse.ArgumentParser:
                          "way of speaking; auto = the mixed one for Chinese-English text, else the main one")
     sp.add_argument("--style", default="",
                     help="how to say it, in plain words (\"warm, upbeat, a little fast\"). Sent as the delivery "
-                         "direction to gemini (3.8 TTS models) and openai (gpt-*-tts); other engines ignore it "
-                         "with a warning")
+                         "direction to llada, gemini (3.8 TTS models) and openai (gpt-*-tts); other engines "
+                         "ignore it with a warning")
     sp.add_argument("--model", default="",
                     help="cloud engines only: the TTS model for this request (e.g. gemini-3.8-flash-tts); "
                          "default: the one set in ThunderTalk")
@@ -167,7 +167,7 @@ def _parser() -> argparse.ArgumentParser:
     se.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default); there is no authentication")
     se.add_argument("--port", type=int, default=8765)
     se.add_argument("--asr", default="", help="recognition model id; default: the most accurate downloaded")
-    se.add_argument("--tts", default="auto", choices=("auto", "kokoro", "phonon", "voxcpm2", "indextts", "longcat"),
+    se.add_argument("--tts", default="auto", choices=("auto", "kokoro", "phonon", "llada", "voxcpm2", "indextts", "longcat"),
                     help="default speech engine, warmed up at start; auto: Phonon for English if downloaded, else Kokoro")
     se.add_argument("--no-warm-up", action="store_true", help="load models on first use")
     return ap
@@ -448,6 +448,13 @@ def _mixed(text: str) -> bool:
     return han >= 4 and latin >= 2
 
 
+def _speaks(b, v, language: str) -> bool:
+    """Whether voice ``v`` of engine ``b`` can read ``language``. A "multi" voice reads its engine's languages: all of
+    them for a cloud engine, Chinese and English for LLaDA."""
+    return v.language == language or (v.language == "multi" and
+                                      bool({language, "multi"} & set(b.info.languages)))
+
+
 def _best_voice(language: str, mixed: bool, settings) -> str | None:
     """The best ready engine's voice for ``language``; the Speak page's voice
     first when it belongs to that engine and speaks the language."""
@@ -459,7 +466,7 @@ def _best_voice(language: str, mixed: bool, settings) -> str | None:
         b = speech.backend(bid)
         if not b.is_ready():
             continue
-        voices = [v for v in b.voices() if v.language in (language, "multi")]
+        voices = [v for v in b.voices() if _speaks(b, v, language)]
         if not voices:
             continue
         chosen = next((v for v in voices if v.id == saved), voices[0])
@@ -501,7 +508,7 @@ def resolve_voice(engine: str, voice: str, language: str, settings, mixed: bool 
         except ValueError:
             b = None
         v = next((v for v in b.voices() if v.id == saved), None) if b is not None else None
-        if v is not None and b.is_ready() and v.language in (language, "multi"):
+        if v is not None and b.is_ready() and _speaks(b, v, language):
             return saved
         engine = "apple"
     b = speech.backend(engine)
@@ -512,7 +519,7 @@ def resolve_voice(engine: str, voice: str, language: str, settings, mixed: bool 
     if engine == "apple":
         vid = apple.best_voice(language)
     else:
-        vid = next((v.id for v in b.voices() if v.language in (language, "multi")), None)
+        vid = next((v.id for v in b.voices() if _speaks(b, v, language)), None)
     if vid is None:
         raise CliError("bad_args", f"{engine} has no {language} voice")
     return vid

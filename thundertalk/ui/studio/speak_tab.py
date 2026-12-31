@@ -46,7 +46,7 @@ MY_PREFIX = "my:"
 def _voice_tag(v, zh: bool) -> str:
     """Short second line for a voice chip: "中文 · 女声" / "Chinese · female"."""
     lang = {"chinese": ("中文", "Chinese"), "english": ("英文", "English")}.get(v.language, ("多语言", "Multilingual"))
-    if v.id.startswith("phonon:"):                # all English: the accent is what tells them apart
+    if v.id.startswith(("phonon:", "llada:")):    # Phonon is all English (the accent tells them apart); LLaDA is zh + en
         return v.blurb_zh if zh else v.blurb_en
     sex = {"f": ("女声", "female"), "m": ("男声", "male")}.get(v.gender, ("", ""))
     parts = [lang[0] if zh else lang[1], sex[0] if zh else sex[1]]
@@ -87,6 +87,11 @@ def _caption(text: str) -> QLabel:
     lb = QLabel(text)
     lb.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 13px; font-weight: 600; background: transparent;")
     return lb
+
+
+def _pick_name(info) -> str:
+    """The engine's name on the picker, where all of them share one row; the full names are on the Models page."""
+    return {"longcat": "LongCat", "llada": "LLaDA"}.get(info.id, info.name)
 
 
 class SpeakTab(QWidget):
@@ -185,7 +190,7 @@ class SpeakTab(QWidget):
         erow2.setSpacing(12)
         self._cap_engine = _caption(t("studio.engine.pick"))
         erow2.addWidget(self._cap_engine)
-        self._engine_pick = SegmentedControl([(b.info.id, b.info.name) for b in self._backends()],
+        self._engine_pick = SegmentedControl([(b.info.id, _pick_name(b.info)) for b in self._backends()],
                                              self._initial_engine())
         self._engine_pick.changed.connect(self._on_engine)
         erow2.addWidget(self._engine_pick)
@@ -891,7 +896,7 @@ class SpeakTab(QWidget):
 
     def reload_engines(self) -> None:
         """Cloud engines come and go with their API keys and the Studio switch (Models ▸ Cloud APIs)."""
-        options = [(b.info.id, b.info.name) for b in self._backends()]
+        options = [(b.info.id, _pick_name(b.info)) for b in self._backends()]
         self._engine_pick.set_options(options)
         if self._engine_id not in {k for k, _ in options}:
             self._on_engine(speech.BACKEND_ORDER[0])

@@ -83,3 +83,16 @@ Weights: [Oulasong/IndexTTS-2.5-MLX](https://huggingface.co/Oulasong/IndexTTS-2.
 and W2V-BERT 2.0 layers 0-16 in float16. No PyTorch at run time. Measured: features equal to the PyTorch front
 end within 4.2e-5 relative; trimmed float16 W2V-BERT cosine 0.99997+ to the full model with 0 read-back errors.
 The weights are IndexTTS-2.5 by bilibili under the bilibili Model Use License Agreement.
+
+## llada_talker
+
+The voice of LLaDA3.0-Live (Studio ▸ Speak, engine `llada`), vendored from
+[flyfishxu/llada3-live-mlx](https://github.com/flyfishxu/llada3-live-mlx) `18f9890` (MIT, `llada_talker/LICENSE`), an
+MLX port of [inclusionAI/LLaDA3.0-Live](https://github.com/inclusionAI/LLaDA3.0-Live) (Apache-2.0,
+`llada_talker/LICENSE-APACHE-2.0`, `llada_talker/NOTICE`). Only the voice: `talker.py`, `decoder.py` and the reading
+half of `weights.py`. Not vendored: the converter, the thinker, the server and the microphone.
+
+Change: `quiet`, the frames of silence after which a line is over, is a parameter (upstream: 38).
+
+Weights: [mlx-community/LLaDA3.0-Live-8bit](https://huggingface.co/mlx-community/LLaDA3.0-Live-8bit), pinned in
+`core/tts_backends/llada.py`; only the `talker` folder (2.9 GB) is fetched. The original model is Apache-2.0.
