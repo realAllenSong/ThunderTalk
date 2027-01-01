@@ -13,6 +13,7 @@ included, runs on MLX from one 2.4 GB folder: no PyTorch.
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 import tempfile
 import threading
@@ -36,6 +37,27 @@ _NEEDED = ("config.yaml", "gpt.safetensors", "s2mel.safetensors", "bigvgan.safet
            "campplus.safetensors", "reference-stats.safetensors",
            "w2v-bert/config.json", "w2v-bert/model.safetensors")
 _EXTRA_FILES = ("*.yaml", "*.tiktoken", "w2v-bert/*", "LICENSE", "licenses/*")
+
+
+# The model mixes eight emotions; a direction is the ones it names.
+_STRENGTH = 0.8
+_CLONE_STRENGTH = 0.6      # a real recording: at 0.8 a man's voice rises by most of an octave; at 0.45 no sadness is heard
+_EMOTIONS = tuple((name, re.compile(words, re.I)) for name, words in (
+    ("happy", r"\b(?:happy|happily|cheerful|joyful|excited|upbeat|delighted|playful)|高兴|开心|快乐|愉快|喜悦|兴奋|激动"),
+    ("angry", r"\b(?:angry|angrily|furious|annoyed)|生气|愤怒|恼火"),
+    ("sad", r"\b(?:sad|sorrowful|heartbroken|tearful)|难过|悲伤|伤心|哀伤"),
+    ("afraid", r"\b(?:afraid|scared|fearful|frightened|terrified)|害怕|恐惧|惊恐"),
+    ("disgusted", r"\b(?:disgust)|厌恶|反感|嫌弃"),
+    ("melancholic", r"\b(?:melanchol|gloomy|wistful|down\b)|低落|忧郁|忧伤|惆怅"),
+    ("surprised", r"\b(?:surprise|astonish|amazed|shocked)|惊讶|吃惊|震惊|意外"),
+    ("calm", r"\b(?:calm|serene|soothing|relaxed|composed)|平静|冷静|沉稳|舒缓"),
+))
+
+
+def emotion(style: str, strength: float = _STRENGTH) -> dict[str, float]:
+    """The emotions a delivery direction names, sharing the strength; {} when it names none."""
+    found = [name for name, words in _EMOTIONS if words.search(style or "")]
+    return {name: round(strength / len(found), 3) for name in found}
 
 
 def _third_party() -> Path:
@@ -112,10 +134,23 @@ class IndexTTSBackend(TtsBackend):
         except Exception:
             pass
 
+    tones = ("happy", "sad", "angry", "afraid", "surprised")   # calm and melancholic change little
+
+    def supports_style(self, model: str = "") -> bool:
+        return True
+
+    def follows(self, style: str, model: str = "") -> bool:
+        return bool(emotion(style))
+
+    def free_style(self) -> bool:
+        return False
+
     @serialized_mlx
     def generate(self, text: str, voice, language: str, *, seed: int = 0,
                  speed: float = 1.0, context: Optional[dict] = None) -> np.ndarray:
         ref = self._reference_path(voice)
+        feeling = emotion(str((context or {}).get("style") or ""),
+                          _STRENGTH if isinstance(voice, str) else _CLONE_STRENGTH)
         self.load()
         if context is not None:
             context["native_speed"] = True
@@ -133,7 +168,8 @@ class IndexTTSBackend(TtsBackend):
                 replaced(m if voc is not None else None, "bigvgan_mlx", vocoder):
             audio = self._model.generate(
                 text, str(ref), language=_LANG.get(language, "auto"), seed=int(seed) & 0x7FFFFFFF,
-                speed=float(speed), max_text_tokens_per_segment=120, interval_silence=200)
+                speed=float(speed), max_text_tokens_per_segment=120, interval_silence=200,
+                **({"emotion": feeling} if feeling else {}))
         return np.asarray(audio, dtype=np.float32).reshape(-1)
 
     @serialized_mlx

@@ -202,6 +202,68 @@ def test_engine_picker_shows_that_engines_voices(speak):
     assert speak._voice_id == "kokoro:58" and speak._chips["kokoro:58"].isChecked()
 
 
+def _tones(tab):
+    return {b.property("tone"): b for b in tab._tone_group.buttons()}
+
+
+def test_tones_follow_the_engine_and_reach_the_request(speak, qtbot):
+    from thundertalk.core import speech
+    for bid in ("voxcpm2", "llada", "indextts"):
+        pick_engine(speak, bid)
+        b = speech.backend(bid)
+        assert list(_tones(speak)) == ["", *b.tones, *(["custom"] if b.free_style() else [])]
+        assert speak._tone_host.isVisibleTo(speak) and _tones(speak)[speak._tone].isChecked()
+    pick_engine(speak, "voxcpm2")
+    speak._text.setPlainText("你好，我们走吧。")
+    _tones(speak)["sad"].click()
+    speak._generate()
+    qtbot.waitUntil(lambda: not speak.busy())
+    assert speak._fake.kw[-1]["style"] == "sad"
+
+
+def test_own_words_for_the_tone(speak, qtbot):
+    pick_engine(speak, "voxcpm2")
+    assert not speak._tone_text.isVisibleTo(speak)
+    _tones(speak)["custom"].click()
+    assert speak._tone_text.isVisibleTo(speak)
+    speak._tone_text.setText(" 有点累，但很温和 ")
+    speak._text.setPlainText("你好，我们走吧。")
+    speak._generate()
+    qtbot.waitUntil(lambda: not speak.busy())
+    assert speak._fake.kw[-1]["style"] == "有点累，但很温和"
+
+
+def test_an_engine_without_tones_shows_none_and_gets_none(speak, qtbot):
+    pick_engine(speak, "voxcpm2")
+    _tones(speak)["happy"].click()
+    pick_engine(speak, "kokoro")
+    assert not speak._tone_host.isVisibleTo(speak) and not speak._tone_text.isVisibleTo(speak)
+    speak._text.setPlainText("你好，我们走吧。")
+    speak._generate()
+    qtbot.waitUntil(lambda: not speak.busy())
+    assert not speak._fake.kw[-1]["style"]
+
+
+def test_a_short_recording_is_named_when_a_tone_is_on(speak):
+    lib = voices.VoiceLibrary()
+    lib.add("Short", voices.prepare_reference(_talk(6.0, 1), SR).audio, "hi")
+    lib.add("Long", voices.prepare_reference(_talk(13.0, 2), SR).audio, "hi")
+    pick_engine(speak, "voxcpm2")
+    speak._refresh()
+
+    def shown() -> bool:
+        return speak._tone_short.isVisibleTo(speak)
+    speak._select("my:short")
+    assert not shown()
+    _tones(speak)["happy"].click()
+    assert shown()
+    speak._select("my:long")
+    assert not shown()
+    speak._select("my:short")
+    _tones(speak)[""].click()
+    assert not shown()
+
+
 def test_kokoro_hides_my_voices(speak):
     voices.VoiceLibrary().add("Me", voices.prepare_reference(_talk(6.0, 1), SR).audio, "hi")
     pick_engine(speak, "kokoro")

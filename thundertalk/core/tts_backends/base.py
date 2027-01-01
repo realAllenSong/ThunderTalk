@@ -100,6 +100,19 @@ class TtsBackend:
         return False ignore it; the caller warns."""
         return False
 
+    tone_drifts: bool = False             # a tone can turn a take into another person: check it, take again
+    tones: tuple[str, ...] = ()
+    """The deliveries Studio offers for this engine, by name (``studio.tone.*``): only ones it was heard to follow.
+    ``context["style"]`` carries the name, and the engine turns it into its own words."""
+
+    def follows(self, style: str, model: str = "") -> bool:
+        """Whether this engine can do what ``style`` asks for; the caller says so when it cannot."""
+        return self.supports_style(model)
+
+    def free_style(self) -> bool:
+        """Whether the user may also describe the delivery in their own words."""
+        return self.supports_style()
+
     def words(self, text: str) -> str:
         """The words a listener should hear in ``text``: what a take is timed and read back against. An engine that
         takes marks which are acted out, not read (``[laugh]``), leaves them out here."""

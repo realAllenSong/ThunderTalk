@@ -319,6 +319,16 @@ def restyle_button(btn: QPushButton, kind: str, height: int | None = None,
     btn.setStyleSheet(button_qss(kind, height or btn.height() or 36, font_px))
 
 
+def chip_qss() -> str:
+    return (
+        f"QPushButton {{ background: transparent; color: {TEXT_SECONDARY};"
+        f" border: 1px solid {BORDER_DEFAULT}; border-radius: 5px;"
+        " padding: 0 12px; font-size: 12px; }"
+        f"QPushButton:hover {{ color: {TEXT_PRIMARY}; border: 1px solid {BORDER_STRONG}; }}"
+        f"QPushButton:checked {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
+        f" border: 1.5px solid {INK}; font-weight: 600; }}")
+
+
 def pill_button(
     text: str,
     bg: str = "transparent",

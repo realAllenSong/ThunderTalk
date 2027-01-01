@@ -100,6 +100,21 @@ def _expected_s(text: str) -> float:
     return max(1.0, len(_HAN.findall(text)) / 4.3 + len(_WORD.findall(text)) / 2.6)
 
 
+# Studio's tones in the words this model follows best (measured, see tests/test_tts_tones.py).
+_TONES = {
+    "happy": "开心愉快，面带笑意", "excited": "兴奋激动，语速较快", "gentle": "温柔体贴，轻声细语", "sad": "悲伤难过，语气低落",
+    "angry": "愤怒生气，语气强硬", "serious": "严肃认真，语气沉稳", "surprised": "非常惊讶，难以置信", "calm": "平静舒缓，不急不慢",
+    "afraid": "害怕紧张，声音发抖", "whisper": "压低声音，悄悄耳语", "cantonese": "粤语", "sichuan": "四川话", "northeast": "东北话",
+}
+
+
+def direction(style: str) -> str:
+    """The direction the model gets: a tone by name in its own wording, anything else as written. It goes in front of
+    the text in brackets, so brackets in it would end it early and the rest would be read out."""
+    style = re.sub(r"[()（）\s]+", " ", style or "").strip()
+    return _TONES.get(style.lower(), style)
+
+
 def _default_cache_dir() -> Path:
     return Path.home() / ".thundertalk" / "voices_cache" / "voxcpm2"
 
@@ -190,11 +205,20 @@ class VoxCPM2Backend(TtsBackend):
         except Exception:
             pass
 
+    tone_drifts = True
+    tones = ("happy", "gentle", "serious", "sad", "angry")     # the rest drift from the voice, or change little
+
+    def supports_style(self, model: str = "") -> bool:
+        return True
+
     @serialized_mlx
     def generate(self, text: str, voice, language: str, *, seed: int = 0,
                  speed: float = 1.0, context: Optional[dict] = None) -> np.ndarray:
         self.load()
         ref, ref_text = self._reference(voice, context if context is not None else {})
+        said = direction(str((context or {}).get("style") or ""))
+        if said:        # the model follows a direction only when it is not continuing the clip's own words
+            return self._run(text, seed, ref_audio=ref, instruct=said)
         return self._run(text, seed, ref_audio=ref, prompt_audio=ref, prompt_text=ref_text)
 
     @serialized_mlx

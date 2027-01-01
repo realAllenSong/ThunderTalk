@@ -67,6 +67,10 @@ POLISH_PITCH_WEIGHT = 0.08
 SIM_FLOOR = 0.5              # below this a take sounds like someone else: as bad as a misread
 SIM_WEIGHT = 1.0             # 0.1 short of the sentence's best costs about a 1.3-semitone jump
 SIM_SLACK = 0.03             # ordinary take-to-take variation, free
+# A delivery direction pulls a cloned voice away from its recording, now and then to another person altogether;
+# a take below this is made again.
+TONE_SIM_FLOOR = 0.6
+_SILENT = 0.003              # peak of a take with nothing in it (LLaDA: about 1 in 60 of its acted tones)
 
 
 @dataclass
@@ -78,6 +82,7 @@ class _Take:
     cut: bool
     dur_ok: bool
     misread: bool
+    sim: Optional[float] = None
 ProgressCB = Callable[[int, int, str], None]
 DEFAULT_CLONE_BACKEND = "voxcpm2"
 
@@ -521,6 +526,8 @@ class SpeechEngine:
         else:   # non-autoregressive: can't run away or drop a sentence; only its pace differs
             dur_ok = len(audio) / sr > 0.25
             ratio = min(max(ratio, params.ratio_min), params.ratio_max)
+        if not audio.size or float(np.abs(audio).max()) < _SILENT:
+            dur_ok = False
         err: Optional[float] = None
         if dur_ok and verifier is not None and not state["off"]:
             try:
@@ -567,14 +574,19 @@ class SpeechEngine:
                 raise TtsCancelled()
             used = attempt + 1
             t = self._take(b, seg, said, voice, lang, params, seed + attempt * 7919, speed, ctx, verifier, state)
+            drifted = False
+            if ctx.get("style") and t.dur_ok and b.tone_drifts:
+                ((t.sim,),) = self._similarities(voice, [[t]], b.sample_rate, ctx)
+                drifted = t.sim is not None and t.sim < TONE_SIM_FLOOR
+                t.pen += max(0.0, TONE_SIM_FLOOR - t.sim) * 2 if drifted else 0.0
             if best is None or t.pen < best.pen:
                 best = t
-            if t.dur_ok and not t.misread and not t.cut:
+            if t.dur_ok and not t.misread and not t.cut and not drifted:
                 break
             self._note_miss(t, state, misses)
             if state["off"]:
                 break
-        return self._report(seg, lang, b.sample_rate, best, used, params, state)
+        return self._report(seg, lang, b.sample_rate, best, used, params, state, sim=best.sim if best else None)
 
     def _takes(self, b: TtsBackend, seg: str, voice: VoiceSel, lang: str, params: TtsParams, seed: int,
                speed: float, ctx: dict, verifier: Optional[Verifier], state: dict,

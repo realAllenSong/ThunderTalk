@@ -123,8 +123,8 @@ def _parser() -> argparse.ArgumentParser:
                          "way of speaking; auto = the mixed one for Chinese-English text, else the main one")
     sp.add_argument("--style", default="",
                     help="how to say it, in plain words (\"warm, upbeat, a little fast\"). Sent as the delivery "
-                         "direction to llada, gemini (3.8 TTS models) and openai (gpt-*-tts); other engines "
-                         "ignore it with a warning")
+                         "direction to voxcpm2, llada, gemini (3.8 TTS models) and openai (gpt-*-tts); indextts "
+                         "takes the emotions it names; other engines ignore it with a warning")
     sp.add_argument("--model", default="",
                     help="cloud engines only: the TTS model for this request (e.g. gemini-3.8-flash-tts); "
                          "default: the one set in ThunderTalk")
@@ -607,9 +607,11 @@ def cmd_speak(a, out: _Out) -> dict:
         raise CliError("bad_args", f"--model is for cloud engines (gemini, openai, elevenlabs, custom), not {bid}")
     style = (getattr(a, "style", "") or "").strip()
     style_note = ""
-    if style and not speech.backend(bid).supports_style(model):
-        style_note = (f"--style ignored: {bid} has no delivery direction (use --engine gemini, or openai with "
-                      f"gpt-4o-mini-tts)" if bid not in CLOUD_TTS else
+    if style and not speech.backend(bid).follows(style, model):
+        style_note = ("--style ignored: indextts mixes eight emotions (happy, angry, sad, afraid, disgusted, "
+                      "melancholic, surprised, calm) and this names none of them" if bid == "indextts" else
+                      f"--style ignored: {bid} has no delivery direction (use --engine voxcpm2, llada, indextts or "
+                      f"gemini)" if bid not in CLOUD_TTS else
                       f"--style ignored: {bid}'s TTS model takes no delivery direction")
         print(f"warning: {style_note}", file=sys.stderr)
         style = ""

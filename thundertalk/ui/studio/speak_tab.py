@@ -8,14 +8,17 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMenu,
     QPlainTextEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -41,6 +44,7 @@ HIDDEN_UNLOAD_MS = IDLE_UNLOAD_MS
 PRELOAD_DELAY_MS = 600                  # let a pick settle before loading the engine for it
 AUTO_PRELOAD = True                     # the test suite turns this off unless a test exercises it
 MY_PREFIX = "my:"
+TONE_REF_S = 10.0                       # a recording shorter than this loses the voice under a tone
 
 
 def _voice_tag(v, zh: bool) -> str:
@@ -255,26 +259,47 @@ class SpeakTab(QWidget):
         self._text.textChanged.connect(self._on_text)
         tly.addWidget(self._text)
 
-        opts = QHBoxLayout()
-        opts.setSpacing(12)
-        self._count = _muted(size=12)
-        opts.addWidget(self._count, 1)
+        # How to say it: the tones this engine really follows, and a line of one's own where it takes one.
+        self._tone = self._pref("studio_tone", "") or ""
+        self._tone_host = QWidget()
+        self._tone_flow = FlowLayout(self._tone_host, 6, 6)
+        self._tone_group = QButtonGroup(self)
+        tly.addWidget(self._tone_host)
+        self._tone_text = QLineEdit(self._pref("studio_tone_text", "") or "")
+        self._tone_text.setStyleSheet(theme.INPUT_QSS)
+        self._tone_text.setMaxLength(200)
+        self._tone_text.editingFinished.connect(
+            lambda: self._save_pref("studio_tone_text", self._tone_text.text().strip()))
+        tly.addWidget(self._tone_text)
+        self._tone_short = _muted(t("studio.tone.short"), size=12)
+        tly.addWidget(self._tone_short)
+
+        # Each option is one piece with its label, and the pieces wrap in a narrow window.
+        opts_host = QWidget()
+        opts = FlowLayout(opts_host, 16, 8)
+
+        def option(label: QLabel, box: QComboBox) -> None:
+            pair = QWidget()
+            row = QHBoxLayout(pair)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            row.addWidget(label)
+            row.addWidget(box)
+            opts.addWidget(pair)
+
         self._scene_lbl = _muted(t("studio.scene.label"))
-        opts.addWidget(self._scene_lbl)
         self._scene = QComboBox()
         theme.style_combo(self._scene)
         self._scene.setToolTip(t("studio.scene.tip"))
         self._scene.currentIndexChanged.connect(self._on_scene_changed)
-        opts.addWidget(self._scene)
+        option(self._scene_lbl, self._scene)
         self._lang_lbl = _muted(t("studio.lang.label"))
-        opts.addWidget(self._lang_lbl)
         self._lang = QComboBox()
         theme.style_combo(self._lang)
         self._lang.setMinimumWidth(150)
         self._lang.currentIndexChanged.connect(self._on_lang_changed)
-        opts.addWidget(self._lang)
+        option(self._lang_lbl, self._lang)
         self._speed_lbl = _muted(t("studio.speed.label"))
-        opts.addWidget(self._speed_lbl)
         self._speed = QComboBox()
         theme.style_combo(self._speed)
         for label, val in SPEEDS:
@@ -282,9 +307,8 @@ class SpeakTab(QWidget):
         saved_speed = float(self._pref("studio_speed", 1.0) or 1.0)
         self._speed.setCurrentIndex(next((i for i, (_l, v) in enumerate(SPEEDS) if abs(v - saved_speed) < 1e-6), 2))
         self._speed.currentIndexChanged.connect(self._on_speed_changed)
-        opts.addWidget(self._speed)
+        option(self._speed_lbl, self._speed)
         self._effect_lbl = _muted(t("studio.effect.label"))
-        opts.addWidget(self._effect_lbl)
         self._effect = QComboBox()
         theme.style_combo(self._effect)
         self._effect.setToolTip(t("studio.effect.tip"))
@@ -294,14 +318,15 @@ class SpeakTab(QWidget):
         self._effect.setCurrentIndex(max(0, self._effect.findData(saved_fx)))
         self._effect.currentIndexChanged.connect(
             lambda _i: self._save_pref("studio_effect", self._effect.currentData() or "none"))
-        opts.addWidget(self._effect)
+        option(self._effect_lbl, self._effect)
         self._polish = QCheckBox(t("studio.polish.label"))
         self._polish.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 13px; background: transparent;")
         self._polish.setCursor(Qt.CursorShape.PointingHandCursor)
         self._polish.setChecked(bool(self._pref("studio_polish", False)))
         self._polish.toggled.connect(lambda on: self._save_pref("studio_polish", bool(on)))
+        self._polish.setFixedHeight(34)
         opts.addWidget(self._polish)
-        tly.addLayout(opts)
+        tly.addWidget(opts_host)
 
         act = QHBoxLayout()
         act.setSpacing(10)
@@ -314,6 +339,9 @@ class SpeakTab(QWidget):
         act.addWidget(self._cancel)
         self._status = _muted()
         act.addWidget(self._status, 1)
+        self._count = _muted(size=12)
+        self._count.setWordWrap(False)
+        act.addWidget(self._count)
         tly.addLayout(act)
         self._bar = ThinProgress(4)
         self._bar.setVisible(False)
@@ -395,6 +423,7 @@ class SpeakTab(QWidget):
         self._rebuild_voices()
         self._sync_polish()
         self._sync_scenes()
+        self._sync_tones()
         self._refresh()
         self._schedule_preload()
 
@@ -685,6 +714,7 @@ class SpeakTab(QWidget):
         self._save_pref("studio_voice", vid)
         self._mark_selected()
         self._sync_scenes()
+        self._sync_tone_note()
         self._refresh()
         self._schedule_preload()
 
@@ -702,6 +732,52 @@ class SpeakTab(QWidget):
         self._scene.blockSignals(False)
         self._scene.setVisible(bool(scenes))
         self._scene_lbl.setVisible(bool(scenes))
+        self._scene.parentWidget().setVisible(bool(scenes))
+
+    def _sync_tones(self) -> None:
+        """The tones of the engine in use; one it does not have falls back to the plain delivery."""
+        b = self._needed_backend()
+        keys = [*b.tones, *(["custom"] if b.free_style() else [])]
+        if self._tone not in keys:
+            self._tone = ""
+        for btn in self._tone_group.buttons():
+            self._tone_group.removeButton(btn)
+        self._clear_flow(self._tone_host, self._tone_flow)
+        lbl = _muted(t("studio.tone.label"))
+        lbl.setFixedSize(lbl.sizeHint().width() + 6, 30)
+        self._tone_flow.addWidget(lbl)
+        for key in ("", *keys) if keys else ():
+            btn = QPushButton(t(f"studio.tone.{key or 'plain'}"))
+            btn.setCheckable(True)
+            btn.setFixedHeight(30)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(theme.chip_qss())
+            btn.setProperty("tone", key)
+            btn.setChecked(key == self._tone)
+            btn.clicked.connect(lambda _=False, k=key: self._on_tone(k))
+            self._tone_group.addButton(btn)
+            self._tone_flow.addWidget(btn)
+        self._tone_host.setVisible(bool(keys))
+        self._tone_text.setVisible(self._tone == "custom")
+        self._tone_text.setPlaceholderText(t("studio.tone.hint"))
+        self._sync_tone_note()
+
+    def _sync_tone_note(self) -> None:
+        """A short recording does not hold a voice under a tone."""
+        v = self._saved_voice() if self._tone and self._voice_id.startswith(MY_PREFIX) else None
+        self._tone_short.setText(t("studio.tone.short"))
+        self._tone_short.setVisible(v is not None and v.duration < TONE_REF_S)
+
+    def _on_tone(self, key: str) -> None:
+        self._tone = key
+        self._save_pref("studio_tone", key)
+        self._tone_text.setVisible(key == "custom")
+        self._sync_tone_note()
+        if key == "custom":
+            self._tone_text.setFocus()
+
+    def _style(self) -> str:
+        return self._tone_text.text().strip() if self._tone == "custom" else self._tone
 
     def _on_scene_changed(self, _i: int) -> None:
         if self._scene.currentData():
@@ -922,6 +998,7 @@ class SpeakTab(QWidget):
         self._rebuild_languages()
         self._rebuild_voices()
         self._sync_polish()
+        self._sync_tones()
         self._refresh()
         self._schedule_preload()
 
@@ -1057,7 +1134,7 @@ class SpeakTab(QWidget):
         self._synth = SynthWorker(text, ref, self._lang.currentData() or "auto",
                                   float(self._speed.currentData() or 1.0), self._asr,
                                   clone_backend=self._clone_backend(),
-                                  polish=self._polish.isChecked() and self._polish.isEnabled())
+                                  polish=self._polish.isChecked() and self._polish.isEnabled(), style=self._style())
         w = self._synth
         w.step.connect(self._on_step)
         w.done.connect(self._on_done)

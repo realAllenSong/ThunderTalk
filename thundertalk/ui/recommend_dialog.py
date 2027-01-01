@@ -30,16 +30,6 @@ from thundertalk.ui import theme
 from thundertalk.ui.styled_dialog import paint_panel
 
 
-def _chip_qss() -> str:
-    return (
-        f"QPushButton {{ background: transparent; color: {theme.TEXT_SECONDARY};"
-        f" border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 5px;"
-        " padding: 0 12px; font-size: 12px; }"
-        f"QPushButton:hover {{ color: {theme.TEXT_PRIMARY}; border: 1px solid {theme.BORDER_STRONG}; }}"
-        f"QPushButton:checked {{ background: {theme.BG_CARD}; color: {theme.TEXT_PRIMARY};"
-        f" border: 1.5px solid {theme.INK}; font-weight: 600; }}")
-
-
 def _switch_qss() -> str:
     return (
         f"QPushButton {{ background: transparent; color: {theme.TEXT_MUTED}; border: none;"
@@ -142,7 +132,7 @@ class RecommendDialog(QDialog):
             b.setCheckable(True)
             b.setFixedHeight(30)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(_chip_qss())
+            b.setStyleSheet(theme.chip_qss())
             b.setChecked(d.id == self._dest)
             b.clicked.connect(lambda _=False, i=d.id: self.select(i))
             self._group.addButton(b)

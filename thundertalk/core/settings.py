@@ -94,6 +94,8 @@ DEFAULTS: dict[str, Any] = {
     "studio_polish": False,
     "studio_effect": "none",         # Speak: a fun effect on the finished voice (core/voice_fx.py)
     "studio_scene": "auto",
+    "studio_tone": "",               # Speak: the delivery, one of the engine's tones | custom | "" (as it comes)
+    "studio_tone_text": "",          # Speak: the delivery in the user's own words (studio_tone = custom)
     "studio_favorites": [],          # Speak: starred built-in voices ("voxcpm2:<slug>", …), shown first
     "studio_cloud_voices": False,    # Speak lists cloud voices too (needs an API key); local only by default        # Speak, own voices: auto | main | one of voices.SCENES        # Speak: best of several takes per sentence (slower)
     "studio_engine": "",            # Speak engine: voxcpm2 | indextts | longcat | llada | kokoro ("" = from the voice)

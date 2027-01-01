@@ -215,8 +215,9 @@ def speak_text(text: str, output_path: str, engine: str = "auto", voice: str = "
     scene (my: voices): explain | chat | story | mixed | opener | auto.
     effect: none | cartoon | monster | robot | telephone | megaphone | hall | echo (fun voice-overs).
     subtitles_path .srt/.vtt/.json: also write subtitles timed word by word to the voice (needs the aligner).
-    style: delivery in plain words ("warm, upbeat, a bit fast"); used by llada, gemini (e.g. voice gemini:Callirrhoe)
-    and openai gpt-4o-mini-tts, ignored with a warning elsewhere. The key stays in ThunderTalk.
+    style: delivery in plain words ("warm, upbeat, a bit fast"); used by voxcpm2 (also for my: voices), llada, gemini
+    (e.g. voice gemini:Callirrhoe) and openai gpt-4o-mini-tts; indextts takes the emotion it names (happy, angry, sad,
+    afraid, surprised, calm); ignored with a warning elsewhere. The key stays in ThunderTalk.
     model: a cloud engine's TTS model for this call (default: the one set in ThunderTalk)."""
     args = ["speak", "--text", text, "--out", str(Path(output_path).expanduser()),
             "--engine", engine, "--speed", str(speed), "--language", language]

@@ -849,6 +849,13 @@ class FlowLayout(QLayout):
     def setGeometry(self, rect: QRect) -> None:
         super().setGeometry(rect)
         self._layout(rect, test_only=False)
+        # A widget that holds only this flow keeps room for all its rows. Height-for-width does not get through
+        # every parent (a stacked page, a scroll area at its minimum), and the rows would overlap what is below.
+        host = self.parentWidget()
+        if host is not None and host.layout() is self:
+            need = self.heightForWidth(rect.width())
+            if host.minimumHeight() != need:
+                host.setMinimumHeight(need)
 
     def sizeHint(self) -> QSize:
         return self.minimumSize()
@@ -865,6 +872,8 @@ class FlowLayout(QLayout):
         eff = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
         x, y, line_h = eff.x(), eff.y(), 0
         for item in self._items:
+            if item.isEmpty():                    # a hidden widget takes no room, its gap included
+                continue
             hint = item.sizeHint()
             nx = x + hint.width() + self._h
             if nx - self._h > eff.right() + 1 and line_h > 0:

@@ -774,12 +774,20 @@ def test_polish_asks_for_four_takes_per_sentence(speak_spy):
 
 
 
-def test_style_on_a_local_engine_is_ignored_with_a_warning(speak_spy, capsys):
+def test_style_on_an_engine_without_one_is_ignored_with_a_warning(speak_spy, monkeypatch, capsys):
     invoke, seen = speak_spy
+    from thundertalk.core import speech
+    monkeypatch.setattr(speech.backend("voxcpm2"), "follows", lambda *_: False)
     rc, events = invoke("--style", "cheerful")
     assert rc == 0 and seen["style"] is None and "style" not in events[-1]
     assert any(w.startswith("--style ignored: voxcpm2") for w in events[-1]["warnings"])
     assert "warning: --style ignored" in capsys.readouterr().err
+
+
+def test_style_reaches_voxcpm2(speak_spy):
+    invoke, seen = speak_spy
+    rc, events = invoke("--style", "cheerful")
+    assert rc == 0 and seen["style"] == events[-1]["style"] == "cheerful" and not events[-1]["warnings"]
 
 
 def test_auto_never_reuses_a_cloud_voice_from_the_speak_page(monkeypatch):

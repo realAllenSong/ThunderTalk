@@ -185,6 +185,7 @@ class LladaBackend(TtsBackend):
                             revision=REVISION),),
     )
     sample_rate = SR
+    tones = ("happy", "gentle", "sad", "angry", "afraid", "hurt", "playful", "whisper", "cantonese")
 
     def __init__(self, root: Optional[Path] = None) -> None:
         self._root = Path(root) if root is not None else None
@@ -211,6 +212,9 @@ class LladaBackend(TtsBackend):
 
     def supports_style(self, model: str = "") -> bool:
         return True
+
+    def free_style(self) -> bool:
+        return False            # it was taught a set of labels, not descriptions
 
     def words(self, text: str) -> str:
         return _TAG.sub("", text)
