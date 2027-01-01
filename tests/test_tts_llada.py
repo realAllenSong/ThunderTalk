@@ -326,3 +326,19 @@ def test_the_read_back_still_catches_what_was_dropped():
     from thundertalk.core.tts_verify import error_rate
     assert error_rate("明天最低 -3℃，最高 12℃，出门记得带伞。", "明天最低三，最高十二，出门记得带伞。", "chinese") > 0.12     # units lost
     assert error_rate("他负责这个项目的预算和进度。", "这个项目的预算和进度。", "chinese") > 0.12
+
+
+@pytest.mark.parametrize("text,heard,lang", [
+    ("你居然真的信了？别当真啊。", "哈哈哈，你居然真的信了？别当真啊。", "chinese"),
+    ("又下雨了，今天就不出门了。", "唉，又下雨了，今天就不出门了。", "chinese"),
+    ("You really believed that?", "Ha ha ha, you really believed that?", "english"),
+    ("You really believed that?", "Hahaha! You really believed that?", "english")])
+def test_a_laugh_or_a_sigh_that_is_heard_is_no_misread_word(text, heard, lang):
+    from thundertalk.core.tts_verify import error_rate
+    assert error_rate(text, heard, lang) == 0
+
+
+def test_words_that_look_like_a_laugh_still_count():
+    from thundertalk.core.tts_verify import error_rate
+    assert error_rate("哈尔滨今天很冷", "今天很冷", "chinese") > 0.3
+    assert error_rate("He has had half a habit", "He habit", "english") > 0.5

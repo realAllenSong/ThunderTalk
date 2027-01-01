@@ -24,6 +24,9 @@ _EN_NUM = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight
 # percent". They follow the digits, which are not compared either.
 _ZH_SIGNS = re.compile(r"百分之|负|[¥￥]|(?<=[\d零〇一二三四五六七八九十百千万亿两])元")
 _EN_SIGNS = {"minus", "negative", "percent", "point", "dollar", "dollars"}
+# A laugh or a sigh is written with any number of these, or not at all: "[laugh]" comes back as "哈哈哈".
+_ZH_SOUNDS = re.compile(r"哈{2,}|唉")
+_EN_SOUNDS = re.compile(r"\b(?:ha[\s,-]*){2,}h?\b")
 
 
 def tokens(text: str, lang: str) -> list[str]:
@@ -33,6 +36,8 @@ def tokens(text: str, lang: str) -> list[str]:
     s = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", s)                 # p.m. = PM
     if lang in _CJK_LANGS:
         s = _ZH_SIGNS.sub("", re.sub(r"°\s?c\b", "摄氏度", s))
+        s = _ZH_SOUNDS.sub("", s)
+    s = _EN_SOUNDS.sub(" ", s)
     s = re.sub(r"[^\w\s]|_", " ", s)
     if lang in _CJK_LANGS:
         return [c for c in re.sub(r"\s+", "", s) if not c.isdigit() and c not in _ZH_NUM]
