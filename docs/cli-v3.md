@@ -18,7 +18,7 @@ and `capabilities`. `--help` is available on every command.
 | `burn VIDEO --out video.mp4` | Transcribe first; `--subtitles FILE.srt\|vtt\|json` uses existing cues. Default burns pixels with Studio's font renderer; `--soft` muxes a selectable track. MP4/MOV/M4V output; ffmpeg required. / 默认先转写，也可提供字幕；`--soft` 为可选字幕轨，需 ffmpeg。 |
 | `translate INPUT --target cmn --out t.txt` | SeamlessM4T speech→text translation, local media or URL. Long audio runs in 30 s units. / 本地媒体或网址的语音翻译，长音频按 30 秒处理。 |
 | `translate --text TEXT --source-language eng --target cmn --out t.txt` | Text→text translation; `--text-file FILE` alternative. Use ISO-639-3 codes (`eng`, `cmn`, `jpn`, …). No translated speech generation is offered by the app. / 文字翻译，也可读文件；语言使用三字母代码。应用没有译文语音生成功能。 |
-| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|phonon\|voxcpm2\|indextts`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`, `--style "warm, a bit fast"` (delivery direction for `--engine gemini` and OpenAI `gpt-*-tts`; ignored with a warning elsewhere), `--model` (cloud engines: TTS model for this call). / 朗读选项与 v2 相同，并支持保存的克隆声音；`--style` 用自然语言指定语气（Gemini、OpenAI gpt-*-tts）。 |
+| `speak --text TEXT --out hi.wav` | Or `--text-file FILE`; `.wav`, `.m4a`, `.mp3`. `--engine auto\|best\|apple\|kokoro\|phonon\|voxcpm2\|indextts\|longcat\|llada`, `--voice ID`, `--language auto\|zh\|en`, `--speed 0.5…2`, `--style "warm, a bit fast"` (delivery direction for `--engine llada`, `gemini` and OpenAI `gpt-*-tts`; ignored with a warning elsewhere), `--model` (cloud engines: TTS model for this call). / 朗读选项与 v2 相同，并支持保存的克隆声音；`--style` 用自然语言指定语气（LLaDA、Gemini、OpenAI gpt-*-tts）。 |
 | `voices [list] --engine auto` | Built-in `voices` and saved `my_voices`; legacy `voices --engine …` still works. / 内置与“我的声音”；兼容旧语法。 |
 | `voices add AUDIO --name NAME [--transcript TEXT]` | Prepare the same 24 kHz reference as Studio (3–20 s, silence/level checks). `--transcript-file FILE` alternative. Returns `my:<id>` and quality warnings. No weights are trained. / 与应用相同的参考音频处理和质量检查；返回保存的声音 ID，不训练权重。 |
 | `voices rename my:ID --name NAME` | Rename a saved voice. / 重命名。 |
@@ -54,12 +54,12 @@ Cloud engines are opt-in: ASR `--engine PROVIDER:MODEL` (`openai:gpt-transcribe`
 ASR commands accept `--engine auto|best|apple|MODEL_ID`, `--language auto|zh|en|…`,
 and `--speakers` (MOSS). `auto` uses the dictation setting then Apple; `best`
 chooses the most accurate downloaded ASR (Qwen3 1.7B first). Inference never
-implicitly downloads weights. For TTS, `best` tries VoxCPM2, IndexTTS, LongCat, Phonon
-(English only), Kokoro (both skipped for mixed Chinese/English), then Apple.
+implicitly downloads weights. For TTS, `best` tries VoxCPM2, IndexTTS, LongCat, LLaDA,
+Phonon (English only), Kokoro (these two skipped for mixed Chinese/English), then Apple.
 
 ASR 命令支持引擎、语言及 `--speakers`；`auto` 沿用听写设置，`best` 优先已下载的
 Qwen3 1.7B。推理不会隐式下载模型；朗读的 `best` 依次尝试 VoxCPM2、IndexTTS、
-LongCat、Phonon（只说英文）、Kokoro（这两个在中英混合时跳过）、Apple。
+LongCat、LLaDA、Phonon（只说英文）、Kokoro（这两个在中英混合时跳过）、Apple。
 
 `transcribe`, `notes` and speech `translate` accept `--start SECONDS`,
 `--end SECONDS`, `--max-seconds SECONDS` (ffmpeg required). The download is still
@@ -281,12 +281,12 @@ Needs the `api` extra (`fastapi`, `uvicorn`, `websockets`).
   "response_format":"pcm"|"wav","speed":1.0}`; chunked audio, headers `X-Sample-Rate`
   (24000) and `X-Voice`. Leave `model` and `voice` out (or send OpenAI's names) and English goes to Phonon
   when it is downloaded, everything else to Kokoro; `--tts kokoro` keeps every request on Kokoro. Phonon
-  sends audio while the sentence is still being made, the other engines sentence by sentence. Phonon given
-  text in another script answers 400.
+  and LLaDA (`"model":"llada"`, or `serve --tts llada`) send audio while the sentence is still being made, the
+  other engines sentence by sentence. Phonon and LLaDA given a language they do not speak answer 400.
 - `GET /v1/audio/voices` — engines that are downloaded and their voices.
 
 `tools/realtime_bench.py` replays WAV files through the WebSocket in real time and times speech.
 
 `serve` 启动本地语音接口：流式识别（VAD 分段，逐句 partial/final）、OpenAI 兼容的流式朗读和声音列表；
-不指定模型和声音时，英文用 Phonon（已下载的话），其余用 Kokoro；`--tts kokoro` 则全部用 Kokoro。
+不指定模型和声音时，英文用 Phonon（已下载的话），其余用 Kokoro；`--tts kokoro` 则全部用 Kokoro，`--tts llada` 则全部用 LLaDA（中英文）。
 默认只监听本机，不下载任何模型。
