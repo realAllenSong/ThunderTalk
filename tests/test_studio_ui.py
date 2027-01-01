@@ -1536,9 +1536,11 @@ def test_cloud_engines_stay_out_of_studio_until_asked_for(speak, monkeypatch):
 
 
 def test_the_engine_says_what_it_is_for(speak):
+    import html
+
     from thundertalk.core import i18n, tts_guide
     for bid in ("voxcpm2", "llada", "kokoro"):
         pick_engine(speak, bid)
-        text = speak._engine_guide.text()
+        text = html.unescape(speak._engine_guide.text())
         assert speak._engine_guide.isVisibleTo(speak)
         assert all(line.split(";")[0] in text for line in tts_guide.guide(bid, i18n.LANG).values())
