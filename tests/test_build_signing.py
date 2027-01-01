@@ -94,3 +94,23 @@ def test_vendor_files_exclude_local_test_caches(tmp_path):
     spec = (Path(build.__file__).parent / "ThunderTalk.spec").read_text()
     assert "custom_datas += acestep_data()" in spec
     assert "('third_party/acestep', 'third_party/acestep')" not in spec
+
+
+@pytest.mark.parametrize("error, misses, runs, ok", [
+    ("A timestamp was expected but was not found.", 2, 3, True),
+    ("The timestamp service is not available.", 9, 5, False),
+    ("errSecInternalComponent", 1, 1, False)])
+def test_only_a_missing_timestamp_is_tried_again(monkeypatch, error, misses, runs, ok):
+    seen = []
+
+    def run(args, **kw):
+        seen.append(args)
+        return SimpleNamespace(returncode=int(len(seen) <= misses), stderr=error, stdout="")
+    monkeypatch.setattr(build.subprocess, "run", run)
+    monkeypatch.setattr(build.time, "sleep", lambda s: None)
+    if ok:
+        build._codesign(["codesign"])
+    else:
+        with pytest.raises(RuntimeError, match=error[:12]):
+            build._codesign(["codesign"])
+    assert len(seen) == runs

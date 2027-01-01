@@ -85,6 +85,17 @@ def _nested_code(app_path: str) -> list[Path]:
     return sorted(files, key=lambda p: -len(p.parts)) + sorted(bundles, key=lambda p: -len(p.parts))
 
 
+def _codesign(args: list[str], tries: int = 5) -> None:
+    """Run codesign, again when Apple's timestamp server did not answer: one miss in hundreds of files is common."""
+    for n in range(1, tries + 1):
+        r = subprocess.run(args, capture_output=True, text=True)
+        if not r.returncode:
+            return
+        if "timestamp" not in (r.stderr or "").lower() or n == tries:
+            raise RuntimeError(r.stderr)
+        time.sleep(3 * n)
+
+
 def sign_app(app_path: str = APP_PATH) -> str:
     identities = signing_identities()
     identity = _choose_identity(identities)
@@ -107,15 +118,12 @@ def sign_app(app_path: str = APP_PATH) -> str:
             nested = _nested_code(app_path)
             files = [p for p in nested if p.is_file()]
             with ThreadPoolExecutor(8) as pool:
-                for r in pool.map(lambda p: subprocess.run([*base, str(p)], capture_output=True, text=True), files):
-                    if r.returncode:
-                        raise RuntimeError(r.stderr)
+                list(pool.map(lambda p: _codesign([*base, str(p)]), files))
             for bundle in (p for p in nested if p.is_dir()):
-                subprocess.run([*base, str(bundle)], check=True, capture_output=True)
+                _codesign([*base, str(bundle)])
             # Apple's default designated requirement is team based, so macOS
             # permissions survive a renewed Developer ID certificate.
-            subprocess.run([*base, "--entitlements", ENTITLEMENTS, "--identifier", APP_ID, app_path],
-                           check=True)
+            _codesign([*base, "--entitlements", ENTITLEMENTS, "--identifier", APP_ID, app_path])
         else:
             requirement = os.environ.get("SIGN_REQUIREMENT") or (
                 f'designated => identifier "{APP_ID}" and certificate leaf = H"{digest}"')
