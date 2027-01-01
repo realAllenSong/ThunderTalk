@@ -41,10 +41,11 @@ ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what 
 
 The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.32.4
+## What's new in v1.33.0
 
-- **Paste last dictation** with a shortcut in Settings → Dictation. Setting it for the first time turns off Save to Clipboard so ⌘V still pastes what you copied. You can turn saving back on anytime.
-- **Return to send** is off by default. Press Return during dictation to paste the result and press Return in the active app. This can send a message, insert a line break or run a terminal command. The usual shortcut only pastes.
+- **A new voice engine, LLaDA3.0-Live.** One woman's voice for Chinese, English and the two mixed. On an M3 Max it starts speaking about 0.1 s after a request to the local speech API once it is loaded, and it acts out `[laugh]` and `[sigh]`. An optional 2.9 GB download; it cannot clone a voice. The default voice stays as it was.
+- **Choose a tone in Studio.** VoxCPM2 takes happy, gentle, serious, sad, angry or your own words. IndexTTS-2.5 takes happy, sad, angry, afraid and surprised. LLaDA adds hurt, playful, quiet and Cantonese. On the command line it is `--style`. VoxCPM2 and IndexTTS take a tone with your own cloned voice too; record 10 seconds or more, because a shorter recording may stop sounding like you.
+- **What each voice engine is for.** Under the engine picker Studio now says what each one is best for, its strengths and its limits. `voices` on the command line and the MCP server list the same.
 
 Every release, with what was measured: [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/realAllenSong/ThunderTalk/releases).
 
