@@ -112,7 +112,10 @@ def _parser() -> argparse.ArgumentParser:
     src.add_argument("--text")
     src.add_argument("--text-file")
     sp.add_argument("--out", required=True)
-    sp.add_argument("--engine", choices=TTS_ENGINES, default="auto")
+    from thundertalk.core.tts_guide import GUIDE
+    sp.add_argument("--engine", choices=TTS_ENGINES, default="auto",
+                    help="best for: " + "; ".join(f"{e} = {g['best']['en']}" for e, g in GUIDE.items())
+                         + ". `voices` lists each one's strengths and limits")
     sp.add_argument("--voice", default="")
     sp.add_argument("--language", default="auto", choices=("auto", "zh", "en"))
     sp.add_argument("--speed", type=float, default=1.0)

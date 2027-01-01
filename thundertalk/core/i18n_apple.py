@@ -40,8 +40,6 @@ APPLE = {
               "Dictation ▸ Languages, or pick another model.",
         "zh": "这台 Mac 上的 Apple 识别不支持这种语言。请在“系统设置 ▸ 键盘 ▸ 听写 ▸ 语言”中添加，或换一个模型。",
     },
-    "studio.engine.tag.apple": {"en": "the voices installed in macOS · no download · CPU",
-                                "zh": "macOS 已安装的系统语音 · 无需下载 · CPU"},
     "studio.voices.system": {"en": "System", "zh": "系统"},
     "studio.voices.none_apple": {
         "en": "No Chinese or English system voice is installed. Add one in System Settings ▸ "

@@ -262,7 +262,8 @@ _VOICE_KEYS = ("id", "name", "language", "gender", "ready")
 
 @_tool
 def list_local_voices(engine: str = "auto", language: str = "") -> str:
-    """Voice ids for speak_text (built-in and saved my:<id>). language filters, e.g. chinese, english."""
+    """Voice ids for speak_text (built-in and saved my:<id>), and what each engine is best for, its strengths (good)
+    and limits (weak), cloning and tones. language filters the voices, e.g. chinese, english."""
     result = _cli("voices", "--engine", engine, timeout=120)
     want = language.strip().lower()
 
@@ -270,6 +271,7 @@ def list_local_voices(engine: str = "auto", language: str = "") -> str:
         return not want or want in str(v.get("language", "")).lower()
 
     return _compact({
+        "engines": result.get("engines", []),
         "voices": [{k: v[k] for k in _VOICE_KEYS if k in v} for v in result.get("voices", []) if keep(v)],
         "my_voices": [{k: v[k] for k in ("id", "name", "engine") if k in v}
                       for v in result.get("my_voices", []) or []],

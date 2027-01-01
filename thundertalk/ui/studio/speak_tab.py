@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import time
 from pathlib import Path
 from typing import Optional
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from thundertalk.core import audio_io, i18n, speech, tts
+from thundertalk.core import audio_io, i18n, speech, tts, tts_guide
 from thundertalk.core.i18n import t
 from thundertalk.core.memory_policy import IDLE_SECONDS
 from thundertalk.core.playback import Player
@@ -206,6 +207,8 @@ class SpeakTab(QWidget):
         self._engine_tags_layout = QVBoxLayout(self._engine_tags_host)
         self._engine_tags_layout.setContentsMargins(0, 0, 0, 0)
         vly.addWidget(self._engine_tags_host)
+        self._engine_guide = _muted(size=13)
+        vly.addWidget(self._engine_guide)
         vly.addWidget(Rule())
         self._cap_builtin = _caption(t("studio.voices.builtin"))
         vly.addWidget(self._cap_builtin)
@@ -544,7 +547,13 @@ class SpeakTab(QWidget):
             old.hide()
             old.deleteLater()
         self._engine_tags_layout.addWidget(language_tags(info.language_codes, clone=info.supports_clone))
-        self._engine_tags_host.setToolTip(t(f"studio.engine.tag.{info.id}"))
+        # Best for, strengths, limits: the text the command line and the MCP server show too.
+        about = tts_guide.guide(info.id, "zh" if zh else "en")
+        names = {"best": t("studio.engine.best"), "good": t("studio.engine.good"), "weak": t("studio.engine.weak")}
+        self._engine_guide.setText("".join(
+            f'<p style="margin:0 0 4px 0; line-height:130%"><span style="color:{theme.TEXT_PRIMARY}">{names[part]}</span>'
+            f"&nbsp; {html.escape(text)}</p>" for part, text in about.items()))
+        self._engine_guide.setVisible(bool(about))
         favs = self._favorites()
         for v in b.voices():
             chip = VoiceChip(v.name, _voice_tag(v, zh), previewable=has_preview(v.id), starrable=True,

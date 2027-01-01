@@ -42,11 +42,14 @@ def add_parsers(sub, vo):
 
 def cmd_voices(a, out):
     from thundertalk.cli import _voice_row
-    from thundertalk.core import audio_io, speech, voices
+    from thundertalk.core import audio_io, speech, tts_guide, voices
     lib = voices.VoiceLibrary()
     if a.action == "list":
         bs = speech.backends() if a.engine in ("auto", "best") else [speech.backend(a.engine)]
-        return dict(voices=[_voice_row(b, v) for b in bs for v in b.voices()],
+        return dict(engines=[dict(engine=b.info.id, name=b.info.name, ready=b.is_ready(), clone=b.info.supports_clone,
+                                  tones=list(b.tones), own_words=b.free_style(), **tts_guide.guide(b.info.id))
+                             for b in bs],
+                    voices=[_voice_row(b, v) for b in bs for v in b.voices()],
                     my_voices=[dict(asdict(v), id="my:" + v.id) for v in lib.list()])
     if not a.input:
         raise CliError("bad_args", f"voices {a.action} needs an input")
