@@ -22,6 +22,8 @@ Import-safe before a QApplication exists, except the font helpers.
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import (
     QEasingCurve,
     QRectF,
@@ -125,6 +127,84 @@ ACCENT_BLUE_A30 = "rgba(31,108,159,0.30)"
 SUCCESS_A20 = "rgba(46,125,79,0.20)"
 SUCCESS_A40 = "rgba(46,125,79,0.40)"
 ERROR_A40   = "rgba(180,35,24,0.40)"
+
+# What sits on the ink, and surfaces that stay dark in both appearances.
+ON_INK      = "#FFFFFF"   # text, icons and knobs on an INK fill
+PANEL       = "#111111"   # toast, tooltip
+ON_PANEL    = "#FFFFFF"
+OVERLAY_BG  = "#111111"   # the recording bar on the desktop
+ERROR_FILL  = "#B42318"   # a destructive button
+ERROR_FILL_HOVER = "#921C12"
+ERROR_FILL_PRESS = "#7A170F"
+INK_PRESS   = "#000000"
+TRACK_OFF   = "#D5D2C9"   # switch, off
+KNOB_OFF    = "#FFFFFF"
+SEG_ON      = "#111111"   # the chosen segment
+ON_SEG      = "#FFFFFF"
+SELECTION   = "#F5D0B6"   # selected text
+KEY_FACE    = "#F7F6F3"
+KEY_FACE_ON = "#FFFFFF"
+_WASH       = (31, 30, 27)
+_WASH_GAIN  = 1.0
+SCROLL       = "rgba(31,30,27,0.16)"
+SCROLL_HOVER = "rgba(31,30,27,0.30)"
+DARK        = False
+
+
+def _mix(a: str, b: str, t: float) -> str:
+    x, y = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (a, b))
+    return "#%02X%02X%02X" % tuple(round(p + (q - p) * t) for p, q in zip(x, y))
+
+
+# Dark directions under review: (sidebar, canvas, card, card hover, well, input, ink, ink hover, on ink,
+#  text, secondary, muted, subtle, accent, warm tint for washes)
+_TRIALS = {
+    "warm":     ("#1E1C1A", "#262422", "#302D2A", "#363330", "#3B3834", "#2B2927", "#F2EDE4", "#FFFFFF", "#1E1C1A",
+                 "#F4F0E9", "#C5BFB4", "#A59E94", "#777168", "#EE7B45", (255, 248, 232)),
+    "graphite": ("#181818", "#212121", "#2A2A2A", "#313131", "#363636", "#262626", "#ECECEC", "#FFFFFF", "#171717",
+                 "#ECECEC", "#BDBDBD", "#9B9B9B", "#6C6C6C", "#F07A45", (255, 255, 255)),
+    "native":   ("#2B2B2D", "#1E1E1F", "#28282A", "#2E2E30", "#3A3A3C", "#232325", "#E9E9EB", "#FFFFFF", "#1C1C1E",
+                 "#E6E6E8", "#B4B4B8", "#98989D", "#68686D", "#FF8A4C", (255, 255, 255)),
+}
+
+
+def _use(name: str) -> None:
+    """Swap the palette in place. Must run before any other module copies a token."""
+    (side, base, card, hover, well, inp, ink, ink_h, on, t1, t2, t3, t4, acc, tint) = _TRIALS[name]
+    a = lambda k: "rgba(%d,%d,%d,%.3f)" % (*tint, k)                                   # noqa: E731
+    q = lambda k: QColor(*tint, round(255 * k))                                        # noqa: E731
+    lift = "#FFEBD2" if name == "warm" else "#FFFFFF"
+    hues = {"neutral": t2, "muted": t3, "green": "#8FCB9B", "blue": "#8DBFE8", "amber": "#E2BC6A",
+            "red": "#F0958D", "orange": "#F3A27C", "purple": "#BEA9EA"}
+    globals().update(
+        DARK=True, BG_DEEPEST=side, BG_SIDEBAR=side, BG_BASE=base, BG_SURFACE=base, BG_CARD=card, BG_CARD_HOVER=hover,
+        BG_ELEVATED=well, BG_INPUT=inp, INK=ink, INK_HOVER=ink_h, INK_PRESS=_mix(ink, base, 0.18), ON_INK=on,
+        BORDER_SUBTLE=a(0.06), BORDER_DEFAULT=a(0.095), BORDER_STRONG=a(0.24), HOVER_FILL=a(0.055), PRESS_FILL=a(0.09),
+        _BORDER_SUBTLE_C=q(0.06), _BORDER_DEFAULT_C=q(0.095), _BORDER_STRONG_C=q(0.24), _HOVER_FILL_C=q(0.055), _PRESS_FILL_C=q(0.09),
+        TEXT_PRIMARY=t1, TEXT_SECONDARY=t2, TEXT_MUTED=t3, TEXT_SUBTLE=t4,
+        ACCENT_ORANGE=acc, ACCENT_ORANGE_HOVER=_mix(acc, "#FFFFFF", 0.18), ACCENT_ORANGE_WARM=acc, ACCENT_ORANGE_TOP=acc,
+        ACCENT_ORANGE_DEEP=_mix(acc, "#FFFFFF", 0.3), ACCENT_ORANGE_DIM="rgba(238,123,69,0.16)",
+        GLOW_ACCENT="rgba(238,123,69,0.14)", GLOW_ACCENT_S="rgba(238,123,69,0.07)",
+        SUCCESS="#7FC48F", SUCCESS_DIM=_mix(card, "#7FC48F", 0.15), WARNING="#E0B45C", WARNING_DIM=_mix(card, "#E0B45C", 0.15),
+        ERROR="#F08A80", ERROR_DIM=_mix(card, "#F08A80", 0.16), ERROR_FILL="#C2453A", ERROR_FILL_HOVER="#CF5347", ERROR_FILL_PRESS="#A93A30",
+        ACCENT_BLUE="#8DBFE8", ACCENT_BLUE_HOVER="#A9D0F0", ACCENT_BLUE_DIM=_mix(card, "#8DBFE8", 0.16), ACCENT_PURPLE="#BEA9EA", ACCENT_CYAN="#7CC5CF",
+        PASTELS={k: (_mix(h, "#FFFFFF", 0.08), _mix(card, h, 0.13), _mix(card, h, 0.24)) for k, h in hues.items()},
+        ACCENT_BLUE_A10="rgba(141,191,232,0.12)", ACCENT_BLUE_A20="rgba(141,191,232,0.22)", ACCENT_BLUE_A30="rgba(141,191,232,0.32)",
+        SUCCESS_A20="rgba(127,196,143,0.22)", SUCCESS_A40="rgba(127,196,143,0.42)", ERROR_A40="rgba(240,138,128,0.42)",
+        PANEL=_mix(card, lift, 0.10), ON_PANEL=t1, OVERLAY_BG="#1C1A18" if name == "warm" else "#1A1A1B",
+        TRACK_OFF=_mix(card, lift, 0.18), KNOB_OFF=_mix(t2, "#FFFFFF", 0.25), SEG_ON=_mix(card, lift, 0.135), ON_SEG=t1, SELECTION=_mix(card, acc, 0.42), KEY_FACE=_mix(card, lift, 0.07), KEY_FACE_ON=_mix(card, lift, 0.12),
+        _WASH=tint, _WASH_GAIN=1.5, SCROLL=a(0.18), SCROLL_HOVER=a(0.32))
+
+
+if os.environ.get("TT_DARK_TRIAL"):
+    _use(os.environ["TT_DARK_TRIAL"])
+
+
+
+def wash(alpha: int) -> QColor:
+    """The hover and well tint: ink over paper, paper over ink."""
+    return QColor(*_WASH, min(255, round(alpha * _WASH_GAIN)))
+
 
 # Shape — crisp, never pill-shaped for containers or buttons.
 RADIUS_CARD = 10
@@ -233,15 +313,15 @@ QScrollArea > QWidget > QWidget {{ background: transparent; }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px 2px; }}
 QScrollBar::handle:vertical {{
-    background: rgba(31,30,27,0.16); min-height: 36px; border-radius: 3px;
+    background: {SCROLL}; min-height: 36px; border-radius: 3px;
 }}
-QScrollBar::handle:vertical:hover {{ background: rgba(31,30,27,0.30); }}
+QScrollBar::handle:vertical:hover {{ background: {SCROLL_HOVER}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
 QScrollBar:horizontal {{ height: 0; }}
 
 QToolTip {{
-    background: {INK}; color: #FFFFFF;
+    background: {PANEL}; color: {ON_PANEL};
     border: none; padding: 6px 9px;
     border-radius: 4px; font-size: 12px;
 }}
@@ -269,19 +349,19 @@ def button_qss(kind: str = "secondary", height: int = 36, font_px: int = 13,
     base = f"border-radius: {r}px; padding: 0 {pad}px; font-size: {font_px}px;"
     if kind == "primary":
         return (
-            f"QPushButton {{ background: {INK}; color: {ACCENT_ON};"
+            f"QPushButton {{ background: {INK}; color: {ON_INK};"
             f" border: 1px solid {INK}; font-weight: 600; {base} }}"
             f"QPushButton:hover {{ background: {INK_HOVER}; border: 1px solid {INK_HOVER}; }}"
-            f"QPushButton:pressed {{ background: #000000; border: 1px solid #000000; }}"
+            f"QPushButton:pressed {{ background: {INK_PRESS}; border: 1px solid {INK_PRESS}; }}"
             f"QPushButton:disabled {{ background: {BG_ELEVATED}; color: {TEXT_SUBTLE};"
             f" border: 1px solid {BORDER_SUBTLE}; }}"
         )
     if kind == "danger":
         return (
-            f"QPushButton {{ background: {ERROR}; color: #FFFFFF;"
-            f" border: 1px solid {ERROR}; font-weight: 600; {base} }}"
-            f"QPushButton:hover {{ background: #921C12; border: 1px solid #921C12; }}"
-            f"QPushButton:pressed {{ background: #7A170F; }}"
+            f"QPushButton {{ background: {ERROR_FILL}; color: #FFFFFF;"
+            f" border: 1px solid {ERROR_FILL}; font-weight: 600; {base} }}"
+            f"QPushButton:hover {{ background: {ERROR_FILL_HOVER}; border: 1px solid {ERROR_FILL_HOVER}; }}"
+            f"QPushButton:pressed {{ background: {ERROR_FILL_PRESS}; }}"
             f"QPushButton:disabled {{ background: {BG_ELEVATED}; color: {TEXT_SUBTLE};"
             f" border: 1px solid {BORDER_SUBTLE}; }}"
         )
@@ -492,11 +572,11 @@ class ToggleSwitch(QWidget):
         w, h = self._W, self._H
         track = QRectF(0.5, 0.5, w - 1, h - 1)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(lerp_color(QColor("#D5D2C9"), QColor(INK), self._t))
+        p.setBrush(lerp_color(QColor(TRACK_OFF), QColor(INK), self._t))
         p.drawRoundedRect(track, h / 2, h / 2)
         d = h - 6
         x = 3 + (w - 6 - d) * self._t
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(lerp_color(QColor(KNOB_OFF), QColor(ON_INK), self._t))
         p.drawEllipse(QRectF(x, 3, d, d))
         if self.hasFocus():
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -543,7 +623,7 @@ def separator() -> QFrame:
     return s
 
 
-def badge_qss(color: str = TEXT_SECONDARY, bg: str = "#EFEDE7",
+def badge_qss(color: str = TEXT_SECONDARY, bg: str = PASTELS["neutral"][1],
               border: str = BORDER_SUBTLE, size_px: int = 10) -> str:
     return (
         f"color: {color}; background: {bg}; border: 1px solid {border};"
@@ -556,7 +636,7 @@ class Chip(QLabel):
     """Small self-painted tag: pale fill, dark same-hue text. (QSS radius on a
     QLabel clamps inconsistently across layouts, so the pill is drawn by hand.)"""
 
-    def __init__(self, text: str, fg: str = TEXT_SECONDARY, bg: str = "#EFEDE7",
+    def __init__(self, text: str, fg: str = TEXT_SECONDARY, bg: str = PASTELS["neutral"][1],
                  border: str = BORDER_SUBTLE, size_px: int = 10, upper: bool = False) -> None:
         self._upper = upper
         super().__init__(text.upper() if upper else text)
@@ -619,7 +699,7 @@ COMBO_QSS = (
     f"QComboBox QAbstractItemView::item {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
     f" padding: 6px 10px; min-height: 22px; border: none; border-radius: 4px; }}"
     f"QComboBox QAbstractItemView::item:selected {{"
-    f" background: {INK}; color: #FFFFFF; }}"
+    f" background: {INK}; color: {ON_INK}; }}"
     f"QComboBox QAbstractItemView::item:hover {{"
     f" background: {HOVER_FILL}; color: {TEXT_PRIMARY}; }}"
 )
@@ -647,7 +727,7 @@ INPUT_QSS = (
     f"QLineEdit {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
     f" border: 1px solid {BORDER_DEFAULT};"
     f" border-radius: {RADIUS_CONTROL}px; padding: 8px 12px; font-size: 13px;"
-    f" selection-background-color: #F5D0B6; selection-color: {TEXT_PRIMARY}; }}"
+    f" selection-background-color: {SELECTION}; selection-color: {TEXT_PRIMARY}; }}"
     f"QLineEdit:hover {{ border: 1px solid {BORDER_STRONG}; }}"
     f"QLineEdit:focus {{ border: 1px solid {INK}; }}"
 )

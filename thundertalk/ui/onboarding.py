@@ -139,7 +139,7 @@ class _Steps(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         for i in range(DONE):
-            p.fillRect(QRectF(i * 32, 2, 26, 3), QColor(31, 30, 27, 34))
+            p.fillRect(QRectF(i * 32, 2, 26, 3), theme.wash(34))
             k = 1.0 if i < self._cur else motion.ease(self._fill) if i == self._cur else 0.0
             p.fillRect(QRectF(i * 32, 2, 26 * k, 3), QColor(theme.INK))
         p.end()
@@ -210,7 +210,7 @@ class _TourItem(QAbstractButton):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         on = self.isChecked()
-        p.fillRect(QRectF(0, 4, 3, self.height() - 8), QColor(theme.INK) if on else QColor(31, 30, 27, 30))
+        p.fillRect(QRectF(0, 4, 3, self.height() - 8), QColor(theme.INK) if on else theme.wash(30))
         p.setFont(theme.font_serif(16))
         p.setPen(QColor(theme.TEXT_PRIMARY if on or self.underMouse() or self.hasFocus() else theme.TEXT_MUTED))
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -604,7 +604,7 @@ class OnboardingOverlay(QWidget):
         self._t_edit.setStyleSheet(
             f"QTextEdit {{ background: {theme.BG_CARD}; color: {theme.TEXT_PRIMARY};"
             f" border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 10px; padding: 12px 14px;"
-            f" font-size: 16px; selection-background-color: #F5D0B6; selection-color: {theme.TEXT_PRIMARY}; }}"
+            f" font-size: 16px; selection-background-color: {theme.SELECTION}; selection-color: {theme.TEXT_PRIMARY}; }}"
             f"QTextEdit:focus {{ border: 1px solid {theme.INK}; }}"
         )
         ly.addWidget(self._t_edit)

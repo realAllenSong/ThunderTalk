@@ -385,7 +385,7 @@ class WaveScrub(QWidget):
         pitch = 4.0
         bars = max(1, int(w / pitch))
         played = theme.qcolor(theme.INK)
-        rest = QColor(31, 30, 27, 70)
+        rest = theme.wash(70)
         p.setPen(Qt.PenStyle.NoPen)
         for i in range(bars):
             a, b = int(i * n / bars), max(int(i * n / bars) + 1, int((i + 1) * n / bars))
@@ -441,7 +441,8 @@ class RoundButton(QPushButton):
         p.setBrush(c)
         p.drawEllipse(QRectF(self.rect()).adjusted(1, 1, -1, -1))
         inset = self.width() * 0.29
-        paint_icon(p, self._icon, QRectF(self.rect()).adjusted(inset, inset, -inset, -inset), "#FFFFFF", 2.1)
+        paint_icon(p, self._icon, QRectF(self.rect()).adjusted(inset, inset, -inset, -inset),
+                   theme.ON_INK if theme.qcolor(theme.INK) == theme.qcolor(self._color) else "#FFFFFF", 2.1)
         p.end()
 
 

@@ -603,7 +603,7 @@ class VariantRow(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         if self._hover:
-            p.fillRect(self.rect().adjusted(-8, 0, 8, 0), QColor(31, 30, 27, 8))
+            p.fillRect(self.rect().adjusted(-8, 0, 8, 0), theme.wash(8))
         p.setPen(theme._BORDER_SUBTLE_C)
         p.drawLine(0, 0, self.width(), 0)          # hairline above each row
         p.end()

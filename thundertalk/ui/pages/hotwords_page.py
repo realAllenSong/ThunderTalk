@@ -74,7 +74,7 @@ class _WordChip(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setBrush(QColor("#F3F1EC"))
+        p.setBrush(QColor(theme.BG_ELEVATED if theme.DARK else "#F3F1EC"))
         p.setPen(QPen(theme._BORDER_STRONG_C if self._hover else theme._BORDER_DEFAULT_C, 1))
         p.drawRoundedRect(r, 5, 5)
         p.setFont(self._font)

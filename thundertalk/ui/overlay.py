@@ -40,7 +40,7 @@ _PV_LINE_H = 20
 _PV_FONT_PT = 13
 _DIFF_LINES = _PV_LINES      # proofread pages use the same width and height as the live text
 
-_INK = QColor(theme.INK)
+_INK = QColor(theme.OVERLAY_BG)
 _PAPER = QColor("#FBFBFA")
 _DIM = QColor(251, 251, 250, 150)
 _PV_INK = QColor(251, 251, 250, 225)

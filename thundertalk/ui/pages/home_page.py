@@ -441,7 +441,7 @@ class _HistoryRow(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         if self._hover:
-            p.fillRect(self.rect().adjusted(-8, 0, 8, -1), QColor(31, 30, 27, 8))
+            p.fillRect(self.rect().adjusted(-8, 0, 8, -1), theme.wash(8))
         p.setPen(QPen(theme._BORDER_SUBTLE_C, 1))
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
         p.end()

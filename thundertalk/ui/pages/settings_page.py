@@ -276,7 +276,7 @@ class HotkeyCapture(QWidget):
             pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
         else:
-            p.fillPath(path, QColor(31, 30, 27, 10 if self._hover else 5))
+            p.fillPath(path, theme.wash(10 if self._hover else 5))
             p.setPen(QPen(theme._BORDER_STRONG_C if self._hover else theme._BORDER_DEFAULT_C, 1))
         p.drawPath(path)
         p.end()

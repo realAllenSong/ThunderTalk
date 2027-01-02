@@ -109,7 +109,7 @@ class SetupArt(QWidget):
     def _card(self, p: QPainter, r: QRectF, radius: float = 12) -> None:
         for i in range(6, 0, -1):                    # soft, close shadow
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(60, 50, 30, 5))
+            p.setBrush(QColor(0, 0, 0, 14) if theme.DARK else QColor(60, 50, 30, 5))
             p.drawRoundedRect(r.adjusted(-i, -i + 5, i, i + 5), radius + i, radius + i)
         p.setBrush(QColor(theme.BG_CARD))
         p.setPen(QPen(theme._BORDER_DEFAULT_C, 1))
@@ -187,7 +187,7 @@ class SetupArt(QWidget):
             k = self._knob[i] if self._moving else float((self.mic, self.acc)[i])
             track = QRectF(r.right() - 62, y + 17, 40, 23)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(theme.lerp_color(QColor("#CFCABD"), QColor(theme.SUCCESS), k))
+            p.setBrush(theme.lerp_color(QColor(theme.TRACK_OFF), QColor(theme.SUCCESS), k))
             p.drawRoundedRect(track, 11.5, 11.5)
             p.setBrush(QColor("#FFFFFF"))
             p.drawEllipse(QRectF(track.left() + 2 + 17 * k, track.top() + 2, 19, 19))
@@ -218,7 +218,7 @@ class SetupArt(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(theme.INK if mine else theme.BG_ELEVATED))
         p.drawRoundedRect(b, 11, 11)
-        self._text(p, b.adjusted(14, 9, -12, -9), s, font, "#FFFFFF" if mine else theme.TEXT_PRIMARY)
+        self._text(p, b.adjusted(14, 9, -12, -9), s, font, theme.ON_INK if mine else theme.TEXT_PRIMARY)
         if fade > 0:
             p.setPen(QPen(QColor(theme.ACCENT_ORANGE), 1.6))
             p.drawLine(QPointF(b.left() + 10, b.center().y()), QPointF(b.left() + 10 + (b.width() - 20) * fade, b.center().y()))
@@ -298,7 +298,7 @@ class SetupArt(QWidget):
         beat = 0.0 if now >= _END else now % 2.8
         dip = 1.0 if self.live else math.sin(min(1.0, beat / 0.36) * math.pi) if beat < 0.36 else 0.0
         cap = QRectF(box.center().x() - w / 2, cy + 16 + 4 * dip, w, 54)
-        p.setBrush(QColor("#CFCABD"))
+        p.setBrush(QColor(theme.TRACK_OFF))
         p.drawRoundedRect(QRectF(cap.left(), cy + 20, w, 54), 10, 10)
         p.setBrush(QColor(theme.BG_CARD))
         p.setPen(QPen(QColor(theme.ACCENT_ORANGE) if self.live else theme._BORDER_STRONG_C, 1.4))

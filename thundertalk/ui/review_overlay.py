@@ -108,7 +108,7 @@ class ReviewOverlay(QWidget):
             f" color: {theme.TEXT_PRIMARY}; border: 1px solid {theme.BORDER_DEFAULT};"
             " border-radius: 6px; padding: 4px;"
             f" selection-background-color: {theme.INK};"
-            " selection-color: #FFFFFF; }"
+            f" selection-color: {theme.ON_INK}; }}"
         )
         for code, display in _REVIEW_LANGS:
             self._lang_combo.addItem(display, code)

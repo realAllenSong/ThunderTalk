@@ -198,10 +198,10 @@ class Toast(QWidget):
         r = QRectF(self.rect())
         path = QPainterPath()
         path.addRoundedRect(r, 6, 6)
-        p.fillPath(path, QColor(theme.INK))
+        p.fillPath(path, QColor(theme.PANEL))
         icon, color = _TOAST_KINDS[self._kind]
         paint_icon(p, icon, QRectF(14, (self.height() - 16) / 2, 16, 16), color, 2.2)
-        p.setPen(QColor("#FFFFFF"))
+        p.setPen(QColor(theme.ON_PANEL))
         p.setFont(theme.font(13))
         fm = p.fontMetrics()
         p.drawText(QRectF(40, 0, self.width() - 40 - 14, self.height()),
@@ -255,10 +255,10 @@ class KeyCaps(QWidget):
             # bottom edge: the key's thickness
             edge = QPainterPath()
             edge.addRoundedRect(QRectF(x, 2.0, w, h), 4, 4)
-            p.fillPath(edge, QColor(31, 30, 27, 46))
+            p.fillPath(edge, QColor(0, 0, 0, 110) if theme.DARK else QColor(31, 30, 27, 46))
             face = QPainterPath()
             face.addRoundedRect(body, 4, 4)
-            p.fillPath(face, QColor("#FFFFFF" if self._accent else "#F7F6F3"))
+            p.fillPath(face, QColor(theme.KEY_FACE_ON if self._accent else theme.KEY_FACE))
             p.setPen(QPen(theme._BORDER_STRONG_C if self._accent else theme._BORDER_DEFAULT_C, 1))
             p.drawPath(face)
             p.setPen(QColor(theme.TEXT_PRIMARY))
@@ -482,9 +482,9 @@ class SegmentedControl(QWidget):
         for i, ((key, label), r) in enumerate(zip(self._options, self._seg_rects())):
             if key == self._current:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(theme.INK))
+                p.setBrush(QColor(theme.SEG_ON))
                 p.drawRoundedRect(r, 4, 4)
-                p.setPen(QColor("#FFFFFF"))
+                p.setPen(QColor(theme.ON_SEG))
             else:
                 if i == self._hover:
                     p.setPen(Qt.PenStyle.NoPen)
@@ -509,7 +509,7 @@ class SearchField(QLineEdit):
             f"QLineEdit {{ background: {theme.BG_CARD}; color: {theme.TEXT_PRIMARY};"
             f" border: 1px solid {theme.BORDER_DEFAULT}; border-radius: 6px;"
             f" padding: 0 12px; font-size: 13px;"
-            f" selection-background-color: #F5D0B6; selection-color: {theme.TEXT_PRIMARY}; }}"
+            f" selection-background-color: {theme.SELECTION}; selection-color: {theme.TEXT_PRIMARY}; }}"
             f"QLineEdit:hover {{ border: 1px solid {theme.BORDER_STRONG}; }}"
             f"QLineEdit:focus {{ border: 1px solid {theme.INK}; }}"
         )
@@ -747,7 +747,7 @@ class FormCard(theme.Card):
             hint.setWordWrap(True)
             hint.setTextFormat(Qt.TextFormat.PlainText)
             hint.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 13px; padding: 12px;"
-                               "background: rgba(31,30,27,0.045); border-radius: 8px;")
+                               f"background: {theme.HOVER_FILL}; border-radius: 8px;")
             hint.hide()
             button.toggled.connect(hint.setVisible)
             self._ly.addWidget(hint)
@@ -907,7 +907,7 @@ class BrandMark(QWidget):
         p.setBrush(QColor(theme.INK))
         p.drawRoundedRect(r, self._size * 0.22, self._size * 0.22)
         inset = self._size * 0.24
-        paint_icon(p, "bolt", r.adjusted(inset, inset, -inset, -inset), "#FBFBFA", 2.2)
+        paint_icon(p, "bolt", r.adjusted(inset, inset, -inset, -inset), theme.ON_INK if theme.DARK else "#FBFBFA", 2.2)
         p.end()
 
 
