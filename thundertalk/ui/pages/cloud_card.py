@@ -19,7 +19,8 @@ from thundertalk.core import cloud, cloud_usage
 from thundertalk.core.i18n import t
 from thundertalk.ui import theme
 
-_MUTED = f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent; border: none;"
+def _muted() -> str:
+    return f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent; border: none;"
 
 
 class _Job(QThread):
@@ -135,7 +136,7 @@ class _Status(QLabel):
     def __init__(self) -> None:
         super().__init__("")
         self.setWordWrap(True)
-        self.setStyleSheet(_MUTED)
+        self.setStyleSheet(_muted())
         self.hide()
 
     def setText(self, text: str) -> None:
@@ -265,7 +266,7 @@ class ProviderRow(QWidget):
 
         self._usage = QLabel("")
         self._usage.setWordWrap(True)
-        self._usage.setStyleSheet(_MUTED)
+        self._usage.setStyleSheet(_muted())
         ly.addWidget(self._usage)
         self._billing: Optional[dict] = None
         self._billing_err = ""
@@ -501,7 +502,7 @@ class CloudCard(theme.Card):
         ly.addLayout(top)
         self._note = QLabel(t("cloud.note"))
         self._note.setWordWrap(True)
-        self._note.setStyleSheet(_MUTED)
+        self._note.setStyleSheet(_muted())
         ly.addWidget(self._note)
         # Studio is local by default: a key for dictation does not put that
         # provider's voices among the Speak engines unless asked for here.
@@ -518,7 +519,7 @@ class CloudCard(theme.Card):
         ly.addLayout(srow)
         studio_note = QLabel(t("cloud.studio_voices.tip"))
         studio_note.setWordWrap(True)
-        studio_note.setStyleSheet(_MUTED)
+        studio_note.setStyleSheet(_muted())
         ly.addWidget(studio_note)
         self.rows: dict[str, ProviderRow] = {}
         for pid in cloud.PROVIDERS:

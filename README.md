@@ -39,10 +39,11 @@
 
 ThunderTalk is a voice input app for macOS. Press a hotkey in any app, say what you want to write, and the text lands where your cursor is. Recognition happens on your machine, on the Apple Silicon GPU through MLX or on the CPU through ONNX, so your audio is never sent anywhere unless you choose an optional cloud engine with your own API key. The app is free and open source (AGPL-3.0), and works as an alternative to Typeless, Wispr Flow, superwhisper and macOS Dictation.
 
-The interface is deliberately quiet: warm paper background, near-black ink, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
+The interface is deliberately quiet: warm paper and near-black ink, or graphite greys in dark mode, one orange accent, and motion only where it tells you something (the live level meter, a spinner, a real progress bar).
 
-## What's new in v1.33.0
+## What's new in v1.34.0
 
+- **Dark mode.** ThunderTalk follows your Mac's appearance and changes with it, without a restart. Settings → General → Appearance keeps it light or dark. Every page, dialog and the dictation bar have their own dark colours; the light look is unchanged.
 - **A new voice engine, LLaDA3.0-Live.** One woman's voice for Chinese, English and the two mixed. On an M3 Max it starts speaking about 0.1 s after a request to the local speech API once it is loaded, and it acts out `[laugh]` and `[sigh]`. An optional 2.9 GB download; it cannot clone a voice. The default voice stays as it was.
 - **Choose a tone in Studio.** VoxCPM2 takes happy, gentle, serious, sad, angry or your own words. IndexTTS-2.5 takes happy, sad, angry, afraid and surprised. LLaDA adds hurt, playful, quiet and Cantonese. On the command line it is `--style`. VoxCPM2 and IndexTTS take a tone with your own cloned voice too; record 10 seconds or more, because a shorter recording may stop sounding like you.
 - **What each voice engine is for.** Under the engine picker Studio now says what each one is best for, its strengths and its limits. `voices` on the command line and the MCP server list the same.

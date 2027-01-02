@@ -253,11 +253,12 @@ _STRINGS: dict[str, dict[str, str]] = {
         "en": "Interface language (restart required).",
         "zh": "界面语言（需重启生效）。",
     },
-    "settings.theme": {"en": "Theme", "zh": "主题"},
+    "settings.theme": {"en": "Appearance", "zh": "外观"},
     "settings.theme_desc": {
-        "en": "Light or dark appearance (restart required).",
-        "zh": "浅色或深色外观（需重启生效）。",
+        "en": "Match the Mac's appearance, or always use one.",
+        "zh": "跟着这台 Mac 变，或者固定一种。",
     },
+    "settings.theme_system": {"en": "System", "zh": "跟随系统"},
     "settings.theme_dark": {"en": "Dark", "zh": "深色"},
     "settings.theme_light": {"en": "Light", "zh": "浅色"},
 

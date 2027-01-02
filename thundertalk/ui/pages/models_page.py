@@ -49,16 +49,6 @@ from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.model_facts import facts_label, facts_text, keep_chip, language_tags
 from thundertalk.ui.widgets import PageHeader, SegmentedControl, Spinner, StatusDot, ThinProgress, column_scroll
 
-_FAMILY_COLORS = {
-    "SenseVoice": theme.ACCENT_CYAN,
-    "Qwen3-ASR": theme.ACCENT_BLUE,
-    "Qwen3-ASR-1.7B": theme.ACCENT_BLUE,
-    "Parakeet-TDT-v3": theme.SUCCESS,
-    "Parakeet-TDT-v2": theme.SUCCESS,
-    "MOSS-Transcribe-Diarize": theme.ACCENT_PURPLE,
-    "SeamlessM4T-v2": theme.ACCENT_ORANGE,
-}
-
 _BEST_FAMILY = "Qwen3-ASR"
 _PROGRESS_W = 124          # the download status + bar, in the action button's place (button: 108)
 

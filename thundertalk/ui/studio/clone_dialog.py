@@ -103,7 +103,7 @@ class CloneDialog(QDialog):
         # source row: record / import
         src = QHBoxLayout()
         src.setSpacing(12)
-        self._rec_btn = RoundButton("record", 44, color=theme.ERROR)
+        self._rec_btn = RoundButton("record", 44, color=theme.ERROR_FILL)
         self._rec_btn.setToolTip(t("studio.clone.record"))
         self._rec_btn.clicked.connect(self._toggle_record)
         src.addWidget(self._rec_btn)

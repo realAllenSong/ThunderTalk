@@ -65,7 +65,7 @@ def capture(widget):
 
 def main():
     app = QApplication.instance() or QApplication([])
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     output = Path("artifacts/studio-layout")
     output.mkdir(parents=True, exist_ok=True)
     baseline = baseline_module()

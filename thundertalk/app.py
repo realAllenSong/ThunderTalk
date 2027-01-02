@@ -603,7 +603,6 @@ def main() -> None:
     qInstallMessageHandler(_qt_message_filter)
     app = QApplication(sys.argv)
     from thundertalk.ui import theme as _theme
-    _theme.force_light(app)          # the palette is light-only
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("ThunderTalk")
     recover_system_audio()
@@ -614,6 +613,7 @@ def main() -> None:
     app.setWindowIcon(app_icon())
 
     settings = Settings()
+    _theme.start_appearance(app, settings.get("appearance"))      # before any window takes its colours
     from thundertalk.core import health
     health.start(bool(settings.get("log_enabled")))
     history = HistoryStore()

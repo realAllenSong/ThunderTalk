@@ -45,7 +45,7 @@ def main():
         from AppKit import NSApplication
         NSApplication.sharedApplication().setActivationPolicy_(2)
     app = QApplication([])
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     began = time.perf_counter()
     timings = []
     for language in ("en", "zh"):

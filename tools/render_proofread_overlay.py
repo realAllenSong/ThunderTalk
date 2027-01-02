@@ -16,7 +16,7 @@ from thundertalk.ui.overlay import VoiceOverlay  # noqa: E402
 from thundertalk.core import i18n  # noqa: E402
 
 app = QApplication(sys.argv[:1])
-theme.force_light(app)
+theme.set_appearance(app, "light")
 root = Path(sys.argv[1] if len(sys.argv) > 1 else '.proofread-verification/frames')
 root.mkdir(parents=True, exist_ok=True)
 samples = [

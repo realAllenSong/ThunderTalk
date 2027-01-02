@@ -103,7 +103,7 @@ def qapp():
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv[:1])
     from thundertalk.ui import theme
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     yield app
 
 

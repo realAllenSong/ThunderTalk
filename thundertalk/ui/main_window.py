@@ -581,6 +581,7 @@ class MainWindow(QMainWindow):
         if not self._titlebar_configured:
             self._titlebar_configured = True
             self._setup_macos_titlebar()
+            theme.bus.changed.connect(self._setup_macos_titlebar)      # its colour is the palette's
         self._promo.check()
 
     def changeEvent(self, ev) -> None:
@@ -650,19 +651,20 @@ class MainWindow(QMainWindow):
                 argtypes=[ctypes.c_bool],
             )
 
-            # Set NSWindow backgroundColor to match our sidebar (#F3F1EC) so
+            # Set NSWindow backgroundColor to match our sidebar so
             # the window edge blends into the paper instead of showing a
             # contrasting line.
             lib.objc_getClass.restype = ctypes.c_void_p
             lib.objc_getClass.argtypes = [ctypes.c_char_p]
             ns_color = lib.objc_getClass(b"NSColor")
             if ns_color:
-                dark_bg = _msg(
+                side = QColor(theme.BG_SIDEBAR)
+                edge = _msg(
                     ns_color,
                     _sel(b"colorWithRed:green:blue:alpha:"),
-                    ctypes.c_double(243 / 255),
-                    ctypes.c_double(241 / 255),
-                    ctypes.c_double(236 / 255),
+                    ctypes.c_double(side.redF()),
+                    ctypes.c_double(side.greenF()),
+                    ctypes.c_double(side.blueF()),
                     ctypes.c_double(1.0),
                     argtypes=[
                         ctypes.c_double, ctypes.c_double,
@@ -671,7 +673,7 @@ class MainWindow(QMainWindow):
                 )
                 _msg(
                     window, _sel(b"setBackgroundColor:"),
-                    dark_bg,
+                    edge,
                     argtypes=[ctypes.c_void_p],
                 )
 

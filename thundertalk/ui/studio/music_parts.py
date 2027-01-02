@@ -56,6 +56,14 @@ class SectionHighlighter(QSyntaxHighlighter):
 
     def __init__(self, doc) -> None:
         super().__init__(doc)
+        self._colours()
+        theme.bus.changed.connect(self._recoloured)
+
+    def _recoloured(self) -> None:
+        self._colours()
+        self.rehighlight()
+
+    def _colours(self) -> None:
         self._tag = QTextCharFormat()
         self._tag.setForeground(theme.qcolor(theme.ACCENT_BLUE))
         self._tag.setFontWeight(700)

@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "mute_speakers": True,
     "recording_volume_percent": None,  # inherit mute_speakers until a level is chosen
     "language": "en",
+    "appearance": "system",       # "system" (follow the Mac) | "light" | "dark"
     "launch_at_startup": False,
     "silent_launch": True,
     "close_action": "menu_bar",   # closing the window: "menu_bar" | "dock" (keep the Dock icon too) | "quit"

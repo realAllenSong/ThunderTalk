@@ -81,7 +81,7 @@ def main():
     out = Path(args.output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     app = QApplication.instance() or QApplication([])
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     shots = []
     for lang in ("en", "zh"):
         with tempfile.TemporaryDirectory(dir=out) as home, \

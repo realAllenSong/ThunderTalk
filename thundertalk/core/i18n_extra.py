@@ -722,6 +722,9 @@ EXTRA: dict[str, dict[str, str]] = {
     "whatsnew.recording_volume.detail": {
         "en": "Playback stays muted by default. In Settings → Voice, choose how much to keep. At 20%, a volume of 50% drops to 10% while you record.",
         "zh": "默认仍是完全静音。在「设置 → 声音」里可以选择保留多少播放音量。比如原来是 50%，选择保留 20%，录音时就是 10%。"},
+    "whatsnew.dark": {"en": "Dark mode", "zh": "深色模式"},
+    "whatsnew.dark.detail": {"en": "ThunderTalk now follows your Mac's light or dark appearance. To keep one: Settings → General → Appearance.",
+                             "zh": "现在会跟着 Mac 的浅色、深色外观一起变。想固定一种：设置 → 通用 → 外观。"},
     "whatsnew.tones": {"en": "Choose a tone for speech", "zh": "朗读可以选语气"},
     "whatsnew.tones.detail": {"en": "Studio → Speak: happy, gentle, sad, angry and more with VoxCPM2, IndexTTS and LLaDA.",
                               "zh": "工作室 → 朗读：VoxCPM2、IndexTTS 和 LLaDA 可以选高兴、温柔、难过、生气等语气。"},

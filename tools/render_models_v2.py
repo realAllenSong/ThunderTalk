@@ -20,7 +20,7 @@ def settle():
 
 def main():
     app = QApplication([])
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     speak_tab.AUTO_PRELOAD = False
     out = Path("artifacts/models-v2/screenshots-retained")
     out.mkdir(parents=True, exist_ok=True)

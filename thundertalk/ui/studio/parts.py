@@ -406,9 +406,9 @@ class WaveScrub(QWidget):
 class RoundButton(QPushButton):
     """Solid ink circle with a white vector icon (play / pause / stop / record)."""
 
-    def __init__(self, icon: str, size: int = 40, color: str = theme.INK) -> None:
+    def __init__(self, icon: str, size: int = 40, color: Optional[str] = None) -> None:
         super().__init__()
-        self._icon, self._color = icon, color
+        self._icon, self._color = icon, color or theme.INK
         self._hover = False
         self.setFixedSize(size, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)

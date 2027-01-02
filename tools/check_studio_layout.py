@@ -106,7 +106,7 @@ def main():
     output = Path(args.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
     app = QApplication.instance() or QApplication([])
-    theme.force_light(app)
+    theme.set_appearance(app, "light")
     if args.viewer_only:
         benchmark_viewer(output, args.label, args.baseline_ref, args.speaker_mode, args.start_plain)
         return

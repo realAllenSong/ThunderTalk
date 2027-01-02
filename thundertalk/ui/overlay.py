@@ -40,7 +40,6 @@ _PV_LINE_H = 20
 _PV_FONT_PT = 13
 _DIFF_LINES = _PV_LINES      # proofread pages use the same width and height as the live text
 
-_INK = QColor(theme.OVERLAY_BG)
 _PAPER = QColor("#FBFBFA")
 _DIM = QColor(251, 251, 250, 150)
 _PV_INK = QColor(251, 251, 250, 225)
@@ -496,7 +495,10 @@ class VoiceOverlay(QWidget):
             p.fillPath(sh, QColor(0, 0, 0, a))
         path = QPainterPath()
         path.addRoundedRect(bar, 12, 12)
-        p.fillPath(path, QColor("#7F1D1D") if self._state == self._ERROR else _INK)
+        p.fillPath(path, QColor("#7F1D1D" if self._state == self._ERROR else theme.OVERLAY_BG))
+        if theme.DARK:               # the bar and a dark desktop are close: one hairline keeps its edge
+            p.setPen(QPen(theme._BORDER_DEFAULT_C, 1))
+            p.drawPath(path)
 
         p.save()
         p.translate(bar.topLeft())

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QRectF, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -271,7 +272,7 @@ class HotkeyCapture(QWidget):
         path = QPainterPath()
         path.addRoundedRect(rect, 8, 8)
         if self._capturing:
-            p.fillPath(path, QColor(217, 72, 15, 12))
+            p.fillPath(path, theme.qcolor(theme.ACCENT_ORANGE, 12 / 255))
             pen = QPen(QColor(theme.ACCENT_ORANGE), 1.4)
             pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
@@ -694,6 +695,10 @@ class SettingsPage(QWidget):
         self._ui_lang_combo.currentIndexChanged.connect(self._on_ui_lang_changed)
         card.add_row("settings.language", "settings.language_desc", self._ui_lang_combo)
 
+        self._look = SegmentedControl(self._look_labels(), self._settings.get("appearance"))
+        self._look.changed.connect(self._on_look_changed)
+        card.add_row("settings.theme", "settings.theme_desc", self._look, sep=True)
+
         card2 = card
         t1 = theme.ToggleSwitch(self._settings.get("launch_at_startup"))
 
@@ -761,6 +766,14 @@ class SettingsPage(QWidget):
         if code:
             self._settings.set("language", code)
             set_language(code)
+
+    @staticmethod
+    def _look_labels() -> list[tuple[str, str]]:
+        return [(k, t(f"settings.theme_{k}")) for k in theme.APPEARANCES]
+
+    def _on_look_changed(self, key: str) -> None:
+        self._settings.set("appearance", key)
+        theme.set_appearance(QApplication.instance(), key)
 
     # ── only my voice ────────────────────────────────────────────────────
     def _on_my_voice(self, on: bool) -> None:
@@ -859,6 +872,7 @@ class SettingsPage(QWidget):
         self._header.set_title(t("settings.title"))
         self._header.set_subtitle(t("settings.subtitle"))
         self._tabs.set_options(self._tab_labels())
+        self._look.set_options(self._look_labels())
         for card in self._cards:
             card.retranslate()
         self._hotkey_capture.retranslate()

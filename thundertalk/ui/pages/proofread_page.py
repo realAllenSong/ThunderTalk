@@ -31,7 +31,8 @@ _OTHER = "__other__"
 _BADGE = {"ready": "green", "login": "amber", "unverified": "blue", "checking": "blue",
           "needs_key": "amber", "no_models": "amber", "not_running": "muted",
           "not_installed": "muted", "unsupported": "red", "unavailable": "red"}
-_MUTED = f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;"
+def _muted() -> str:
+    return f"color: {theme.TEXT_MUTED}; font-size: 12px; background: transparent;"
 
 
 def error_reason(error) -> str:
@@ -123,7 +124,7 @@ class ProviderRow(theme.Card):
         text.addLayout(head)
         self.hint = QLabel("")
         self.hint.setWordWrap(True)
-        self.hint.setStyleSheet(_MUTED)
+        self.hint.setStyleSheet(_muted())
         text.addWidget(self.hint)
         top.addLayout(text, 1)
         self.button = theme.make_button("", "secondary", 32, font_px=12)
@@ -137,7 +138,7 @@ class ProviderRow(theme.Card):
         pl.setContentsMargins(30, 0, 0, 0)
         pl.setSpacing(10)
         self.panel_label = QLabel("")
-        self.panel_label.setStyleSheet(_MUTED)
+        self.panel_label.setStyleSheet(_muted())
         pl.addWidget(self.panel_label)
         self.command = QLabel("")
         self.command.setFont(theme.font_mono(12))
@@ -227,7 +228,7 @@ class ProofreadPage(QWidget):
         self._switch_card.add_row("cleanup.enable", "cleanup.description", self.toggle)
         self.privacy = QLabel("")
         self.privacy.setWordWrap(True)
-        self.privacy.setStyleSheet(_MUTED)
+        self.privacy.setStyleSheet(_muted())
         self._switch_card.add_widget(theme.separator())
         self._switch_card.add_widget(self.privacy)
         col.addWidget(self._switch_card)
@@ -235,7 +236,7 @@ class ProofreadPage(QWidget):
         self._provider_card = FormCard("cleanup.providers")
         self._providers_hint = QLabel("")
         self._providers_hint.setWordWrap(True)
-        self._providers_hint.setStyleSheet(_MUTED)
+        self._providers_hint.setStyleSheet(_muted())
         self._provider_card.add_widget(self._providers_hint)
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
@@ -285,11 +286,11 @@ class ProofreadPage(QWidget):
         self.model_id = QLabel("")
         self.model_id.setWordWrap(True)
         self.model_id.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.model_id.setStyleSheet(_MUTED)
+        self.model_id.setStyleSheet(_muted())
         self._model_card.add_widget(self.model_id)
         self.model_status = QLabel("")
         self.model_status.setWordWrap(True)
-        self.model_status.setStyleSheet(_MUTED)
+        self.model_status.setStyleSheet(_muted())
         self._model_card.add_widget(self.model_status)
         col.addWidget(self._model_card)
 

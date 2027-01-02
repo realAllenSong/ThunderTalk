@@ -273,22 +273,22 @@ class StatusDot(QWidget):
     """A flat coloured dot. (``pulse`` is accepted for old call sites and
     ignored — nothing breathes.)"""
 
-    def __init__(self, color: str = theme.TEXT_MUTED, size: int = 8, pulse: bool = False) -> None:
+    def __init__(self, color: Optional[str] = None, size: int = 8, pulse: bool = False) -> None:
         super().__init__()
-        self._color = QColor(color)
+        self._color = color or theme.TEXT_MUTED
         self._size = size
         self.setFixedSize(size + 4, size + 4)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
     def set_state(self, color: str, pulse: bool = False) -> None:
-        self._color = QColor(color)
+        self._color = color
         self.update()
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._color)
+        p.setBrush(QColor(self._color))
         r = self._size / 2
         p.drawEllipse(QRectF(self.width() / 2 - r, self.height() / 2 - r, self._size, self._size))
         p.end()
@@ -297,10 +297,10 @@ class StatusDot(QWidget):
 class Spinner(QWidget):
     """A thin rotating arc — shown only while something is genuinely working."""
 
-    def __init__(self, size: int = 16, color: str = theme.INK, stroke: float = 2.0) -> None:
+    def __init__(self, size: int = 16, color: Optional[str] = None, stroke: float = 2.0) -> None:
         super().__init__()
         self.setFixedSize(size, size)
-        self._color = QColor(color)
+        self._color = color or theme.INK
         self._stroke = stroke
         self._angle = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -328,7 +328,7 @@ class Spinner(QWidget):
         track.setAlpha(36)
         p.setPen(QPen(track, self._stroke))
         p.drawEllipse(r)
-        p.setPen(QPen(self._color, self._stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor(self._color), self._stroke, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawArc(r, self._angle * 16, 90 * 16)
         p.end()
 
@@ -339,11 +339,11 @@ class Waveform(QWidget):
     """Live input level as thin vertical bars, newest on the right. Idle shows
     a flat dotted baseline — it does not animate until there is real audio."""
 
-    def __init__(self, bars: int = 44, height: int = 40, color: str = theme.INK) -> None:
+    def __init__(self, bars: int = 44, height: int = 40, color: Optional[str] = None) -> None:
         super().__init__()
         self._n = bars
         self._levels: deque[float] = deque([0.0] * bars, maxlen=bars)
-        self._color = QColor(color)
+        self._color = color or theme.INK
         self._idle = True
         self.setMinimumHeight(height)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -356,7 +356,7 @@ class Waveform(QWidget):
             self.update()
 
     def set_color(self, color: str) -> None:
-        self._color = QColor(color)
+        self._color = color
         self.update()
 
     def push(self, level: float) -> None:
@@ -554,12 +554,12 @@ class IconButton(QPushButton):
     """Flat button drawing a vector icon; shades on hover."""
 
     def __init__(self, icon: str, size: int = 28, tooltip: str = "",
-                 color: str = theme.TEXT_MUTED, hover_color: str = theme.TEXT_PRIMARY,
+                 color: Optional[str] = None, hover_color: Optional[str] = None,
                  danger: bool = False) -> None:
         super().__init__()
         self._icon = icon
-        self._color = color
-        self._hover_color = theme.ERROR if danger else hover_color
+        self._color = color or theme.TEXT_MUTED
+        self._hover_color = theme.ERROR if danger else hover_color or theme.TEXT_PRIMARY
         self._danger = danger
         self._hover = False
         self.setFixedSize(size, size)
@@ -591,7 +591,7 @@ class IconButton(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self._hover:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(180, 35, 24, 22) if self._danger else theme._HOVER_FILL_C)
+            p.setBrush(theme.qcolor(theme.ERROR, 22 / 255) if self._danger else theme._HOVER_FILL_C)
             p.drawRoundedRect(QRectF(self.rect()), 5, 5)
         inset = self.width() * 0.27
         paint_icon(p, self._icon,
@@ -606,13 +606,13 @@ class ThinProgress(QWidget):
     """Flat progress bar: ink fill on a warm track. Indeterminate mode sweeps
     a segment — it is the "still working" signal, nothing more."""
 
-    def __init__(self, height: int = 4, color: str = theme.INK) -> None:
+    def __init__(self, height: int = 4, color: Optional[str] = None) -> None:
         super().__init__()
         self.setFixedHeight(height)
         self._value = 0.0
         self._indeterminate = False
         self._phase = 0.0
-        self._color = QColor(color)
+        self._color = color or theme.INK
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
 
@@ -654,7 +654,7 @@ class ThinProgress(QWidget):
         p.save()
         p.setClipPath(track)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._color)
+        p.setBrush(QColor(self._color))
         if self._indeterminate:
             w = r.width() * 0.3
             x = -w + (r.width() + w) * self._phase

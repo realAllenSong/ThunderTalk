@@ -332,9 +332,9 @@ def _title(text: str = "", size: int = 32) -> QLabel:
     return lbl
 
 
-def _sub(text: str = "", px: int = 14, color: str = theme.TEXT_SECONDARY) -> QLabel:
+def _sub(text: str = "", px: int = 14, color: str | None = None) -> QLabel:
     lbl = QLabel(text)
-    lbl.setStyleSheet(f"color: {color}; font-size: {px}px; background: transparent;")
+    lbl.setStyleSheet(f"color: {color or theme.TEXT_SECONDARY}; font-size: {px}px; background: transparent;")
     lbl.setWordWrap(True)
     return lbl
 

@@ -13,7 +13,10 @@ flat surfaces. No gradients, no glass, no glow, no decorative motion.
     should read as data use a monospace.
 
 Colour is a token: every widget imports these names instead of hard-coding
-values, so restyling the app is an edit to this file. Legacy names from the
+values, so restyling the app is an edit to this file. There are two palettes,
+light and dark; ``set_dark`` swaps them and recolours every open widget, so a
+token must be read when it is used: never in a default argument, a class body or
+a module constant (tests/test_appearance.py checks). Legacy names from the
 previous design (BG_*, TEXT_*, ACCENT_*, pill_button, accent_button, ...) keep
 working so pages need no rewrite to follow a palette change.
 
@@ -22,10 +25,11 @@ Import-safe before a QApplication exists, except the font helpers.
 
 from __future__ import annotations
 
-import os
+import re
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QObject,
     QRectF,
     QSize,
     Property,
@@ -156,49 +160,97 @@ def _mix(a: str, b: str, t: float) -> str:
     return "#%02X%02X%02X" % tuple(round(p + (q - p) * t) for p, q in zip(x, y))
 
 
-# Dark directions under review: (sidebar, canvas, card, card hover, well, input, ink, ink hover, on ink,
-#  text, secondary, muted, subtle, accent, warm tint for washes)
-_TRIALS = {
-    "warm":     ("#1E1C1A", "#262422", "#302D2A", "#363330", "#3B3834", "#2B2927", "#F2EDE4", "#FFFFFF", "#1E1C1A",
-                 "#F4F0E9", "#C5BFB4", "#A59E94", "#777168", "#EE7B45", (255, 248, 232)),
-    "graphite": ("#181818", "#212121", "#2A2A2A", "#313131", "#363636", "#262626", "#ECECEC", "#FFFFFF", "#171717",
-                 "#ECECEC", "#BDBDBD", "#9B9B9B", "#6C6C6C", "#F07A45", (255, 255, 255)),
-    "native":   ("#2B2B2D", "#1E1E1F", "#28282A", "#2E2E30", "#3A3A3C", "#232325", "#E9E9EB", "#FFFFFF", "#1C1C1E",
-                 "#E6E6E8", "#B4B4B8", "#98989D", "#68686D", "#FF8A4C", (255, 255, 255)),
-}
+# ── Dark: graphite ──────────────────────────────────────────────────────
+# Neutral greys, depth by lightness instead of borders, never pure black or
+# white. The ink turns light, so a primary button is pale with dark text; what
+# floats (toast, tooltip) is a raised grey, the recording bar stays near-black.
 
+def _dark_palette() -> dict:
+    side, base, card, text, soft, faint, orange = (
+        "#181818", "#212121", "#2A2A2A", "#ECECEC", "#BDBDBD", "#9B9B9B", "#F07A45")
+    white = "#FFFFFF"
 
-def _use(name: str) -> None:
-    """Swap the palette in place. Must run before any other module copies a token."""
-    (side, base, card, hover, well, inp, ink, ink_h, on, t1, t2, t3, t4, acc, tint) = _TRIALS[name]
-    a = lambda k: "rgba(%d,%d,%d,%.3f)" % (*tint, k)                                   # noqa: E731
-    q = lambda k: QColor(*tint, round(255 * k))                                        # noqa: E731
-    lift = "#FFEBD2" if name == "warm" else "#FFFFFF"
-    hues = {"neutral": t2, "muted": t3, "green": "#8FCB9B", "blue": "#8DBFE8", "amber": "#E2BC6A",
+    def a(k: float) -> str:
+        return f"rgba(255,255,255,{k:.3f})"
+
+    def q(k: float) -> QColor:
+        return QColor(255, 255, 255, round(255 * k))
+
+    green, blue, amber, red = "#7FC48F", "#8DBFE8", "#E0B45C", "#F08A80"
+    hues = {"neutral": soft, "muted": faint, "green": "#8FCB9B", "blue": blue, "amber": "#E2BC6A",
             "red": "#F0958D", "orange": "#F3A27C", "purple": "#BEA9EA"}
-    globals().update(
-        DARK=True, BG_DEEPEST=side, BG_SIDEBAR=side, BG_BASE=base, BG_SURFACE=base, BG_CARD=card, BG_CARD_HOVER=hover,
-        BG_ELEVATED=well, BG_INPUT=inp, INK=ink, INK_HOVER=ink_h, INK_PRESS=_mix(ink, base, 0.18), ON_INK=on,
+    return dict(
+        DARK=True,
+        BG_DEEPEST=side, BG_SIDEBAR=side, BG_BASE=base, BG_SURFACE=base, BG_CARD=card, BG_CARD_HOVER="#313131",
+        BG_ELEVATED="#363636", BG_INPUT=card,
+        INK=text, INK_HOVER=white, INK_PRESS=_mix(text, base, 0.18), ON_INK="#171717",
         BORDER_SUBTLE=a(0.06), BORDER_DEFAULT=a(0.095), BORDER_STRONG=a(0.24), HOVER_FILL=a(0.055), PRESS_FILL=a(0.09),
-        _BORDER_SUBTLE_C=q(0.06), _BORDER_DEFAULT_C=q(0.095), _BORDER_STRONG_C=q(0.24), _HOVER_FILL_C=q(0.055), _PRESS_FILL_C=q(0.09),
-        TEXT_PRIMARY=t1, TEXT_SECONDARY=t2, TEXT_MUTED=t3, TEXT_SUBTLE=t4,
-        ACCENT_ORANGE=acc, ACCENT_ORANGE_HOVER=_mix(acc, "#FFFFFF", 0.18), ACCENT_ORANGE_WARM=acc, ACCENT_ORANGE_TOP=acc,
-        ACCENT_ORANGE_DEEP=_mix(acc, "#FFFFFF", 0.3), ACCENT_ORANGE_DIM="rgba(238,123,69,0.16)",
-        GLOW_ACCENT="rgba(238,123,69,0.14)", GLOW_ACCENT_S="rgba(238,123,69,0.07)",
-        SUCCESS="#7FC48F", SUCCESS_DIM=_mix(card, "#7FC48F", 0.15), WARNING="#E0B45C", WARNING_DIM=_mix(card, "#E0B45C", 0.15),
-        ERROR="#F08A80", ERROR_DIM=_mix(card, "#F08A80", 0.16), ERROR_FILL="#C2453A", ERROR_FILL_HOVER="#CF5347", ERROR_FILL_PRESS="#A93A30",
-        ACCENT_BLUE="#8DBFE8", ACCENT_BLUE_HOVER="#A9D0F0", ACCENT_BLUE_DIM=_mix(card, "#8DBFE8", 0.16), ACCENT_PURPLE="#BEA9EA", ACCENT_CYAN="#7CC5CF",
-        PASTELS={k: (_mix(h, "#FFFFFF", 0.08), _mix(card, h, 0.13), _mix(card, h, 0.24)) for k, h in hues.items()},
-        ACCENT_BLUE_A10="rgba(141,191,232,0.12)", ACCENT_BLUE_A20="rgba(141,191,232,0.22)", ACCENT_BLUE_A30="rgba(141,191,232,0.32)",
+        _BORDER_SUBTLE_C=q(0.06), _BORDER_DEFAULT_C=q(0.095), _BORDER_STRONG_C=q(0.24),
+        _HOVER_FILL_C=q(0.055), _PRESS_FILL_C=q(0.09),
+        TEXT_PRIMARY=text, TEXT_SECONDARY=soft, TEXT_MUTED=faint, TEXT_SUBTLE="#6C6C6C",
+        ACCENT_ORANGE=orange, ACCENT_ORANGE_WARM=orange, ACCENT_ORANGE_TOP=orange,
+        ACCENT_ORANGE_HOVER=_mix(orange, white, 0.18), ACCENT_ORANGE_DEEP=_mix(orange, white, 0.3),
+        ACCENT_ORANGE_DIM="rgba(240,122,69,0.16)",
+        GLOW_ACCENT="rgba(240,122,69,0.16)", GLOW_ACCENT_S="rgba(240,122,69,0.07)",
+        SUCCESS=green, SUCCESS_DIM=_mix(card, green, 0.15), WARNING=amber, WARNING_DIM=_mix(card, amber, 0.15),
+        ERROR=red, ERROR_DIM=_mix(card, red, 0.16),
+        ERROR_FILL="#C2453A", ERROR_FILL_HOVER="#CF5347", ERROR_FILL_PRESS="#A93A30",
+        ACCENT_BLUE=blue, ACCENT_BLUE_HOVER="#A9D0F0", ACCENT_BLUE_DIM=_mix(card, blue, 0.16),
+        ACCENT_PURPLE="#BEA9EA", ACCENT_CYAN="#7CC5CF",
+        PASTELS={k: (h if k in ("neutral", "muted") else _mix(h, white, 0.08), _mix(card, h, 0.13), _mix(card, h, 0.24)) for k, h in hues.items()},
+        ACCENT_BLUE_A10="rgba(141,191,232,0.12)", ACCENT_BLUE_A20="rgba(141,191,232,0.22)",
+        ACCENT_BLUE_A30="rgba(141,191,232,0.32)",
         SUCCESS_A20="rgba(127,196,143,0.22)", SUCCESS_A40="rgba(127,196,143,0.42)", ERROR_A40="rgba(240,138,128,0.42)",
-        PANEL=_mix(card, lift, 0.10), ON_PANEL=t1, OVERLAY_BG="#1C1A18" if name == "warm" else "#1A1A1B",
-        TRACK_OFF=_mix(card, lift, 0.18), KNOB_OFF=_mix(t2, "#FFFFFF", 0.25), SEG_ON=_mix(card, lift, 0.135), ON_SEG=t1, SELECTION=_mix(card, acc, 0.42), KEY_FACE=_mix(card, lift, 0.07), KEY_FACE_ON=_mix(card, lift, 0.12),
-        _WASH=tint, _WASH_GAIN=1.5, SCROLL=a(0.18), SCROLL_HOVER=a(0.32))
+        PANEL=_mix(card, white, 0.10), ON_PANEL=text, OVERLAY_BG="#1A1A1B",
+        TRACK_OFF=_mix(card, white, 0.18), KNOB_OFF=_mix(soft, white, 0.25),
+        SEG_ON=_mix(card, white, 0.135), ON_SEG=text, SELECTION=_mix(card, orange, 0.42),
+        KEY_FACE=_mix(card, white, 0.07), KEY_FACE_ON=_mix(card, white, 0.12),
+        _WASH=(255, 255, 255), _WASH_GAIN=1.5, SCROLL=a(0.18), SCROLL_HOVER=a(0.32))
 
 
-if os.environ.get("TT_DARK_TRIAL"):
-    _use(os.environ["TT_DARK_TRIAL"])
+# Read while painting or only in APP_QSS, never copied into a widget's own stylesheet,
+# so these may share a value with a token that turns into something else.
+LIVE_ONLY = frozenset(("PANEL", "ON_PANEL", "OVERLAY_BG", "SEG_ON", "ON_SEG", "KNOB_OFF", "TRACK_OFF",
+                       "KEY_FACE", "KEY_FACE_ON", "SCROLL", "SCROLL_HOVER"))
 
+
+def _tokens(pal: dict):
+    """(name, css) of every colour a stylesheet may hold."""
+    for name, v in pal.items():
+        if name in LIVE_ONLY:
+            continue
+        if isinstance(v, str):
+            yield name, v
+        elif name == "PASTELS":
+            for kind, trio in v.items():
+                for i, c in enumerate(trio):
+                    yield f"{name}.{kind}.{i}", c
+
+
+def _spell(pal: dict, other: dict) -> dict:
+    """Two tokens may look the same in one appearance and differ in the other (white card, white
+    text on ink). A switch rewrites stylesheets by value, so such twins get their own spelling:
+    #FFFFFF and #FFFFFf are one colour and two strings."""
+    partner, seen, out = dict(_tokens(other)), {}, {}
+    for name, css in _tokens(pal):
+        spots = [i for i, ch in enumerate(css) if ch.isalpha()] if css.startswith("#") else []
+        for n in range(1 << len(spots)):
+            flip = {spots[k] for k in range(len(spots)) if n >> k & 1}
+            word = "".join(ch.swapcase() if i in flip else ch for i, ch in enumerate(css))
+            if seen.setdefault(word, partner[name].lower()) == partner[name].lower():
+                break
+        else:
+            raise ValueError(f"{name}: no free spelling for {css}")
+        out[name] = word
+    done = {k: out.get(k, v) for k, v in pal.items() if k != "PASTELS"}
+    done["PASTELS"] = {k: tuple(out[f"PASTELS.{k}.{i}"] for i in range(3)) for k in pal["PASTELS"]}
+    return done
+
+
+_DARK = _dark_palette()
+_LIGHT = {k: globals()[k] for k in _DARK}
+_LIGHT, _DARK = _spell(_LIGHT, _DARK), _spell(_DARK, _LIGHT)
+globals().update(_LIGHT)
 
 
 def wash(alpha: int) -> QColor:
@@ -240,14 +292,82 @@ def lerp_color(a: QColor, b: QColor, t: float) -> QColor:
     )
 
 
-def force_light(app) -> None:
-    """The palette is light-only. Without this, a Mac in dark mode gives every
-    unstyled widget (text edits, native dialogs) light-on-dark colours that
-    vanish against the paper."""
+# ── Light and dark ──────────────────────────────────────────────────────
+
+APPEARANCES = ("system", "light", "dark")
+_CSS_COLOR = re.compile(r"#[0-9A-Fa-f]{6}(?![0-9A-Fa-f])|rgba\([^)]*\)")
+_appearance = "light"
+_listening = False
+
+
+class _Bus(QObject):
+    changed = Signal()      # the palette was swapped and every widget recoloured
+
+
+bus = _Bus()
+
+
+def start_appearance(app, choice: str | None) -> None:
+    """Apply the saved choice before any window exists and follow the Mac while it is "system"."""
+    global _listening
+    if not _listening:
+        _listening = True
+        app.styleHints().colorSchemeChanged.connect(lambda _s: _follow(app))
+    set_appearance(app, choice)
+
+
+def set_appearance(app, choice: str | None) -> None:
+    """"system", "light" or "dark". Qt is told as well, so native dialogs, menus and the title
+    bar agree with the palette."""
+    global _appearance
+    _appearance = choice if choice in APPEARANCES else "system"
+    scheme = {"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark}.get(_appearance, Qt.ColorScheme.Unknown)
+    app.styleHints().setColorScheme(scheme)
+    _follow(app)
+
+
+def _follow(app) -> None:
+    dark = app.styleHints().colorScheme() == Qt.ColorScheme.Dark if _appearance == "system" else _appearance == "dark"
+    set_dark(app, dark)
+
+
+def set_dark(app, dark: bool) -> None:
+    """Swap the palette and recolour what is already on screen."""
+    if dark == DARK:
+        return
+    old, new = (_LIGHT, _DARK) if dark else (_DARK, _LIGHT)
+    swap = {a: b for (_, a), (_, b) in zip(_tokens(old), _tokens({k: new[k] for k in old}))}
+    sheet = APP_QSS
+    globals().update(new)
+    _build_sheets()
+
+    def recolour(css: str) -> str:
+        return _CSS_COLOR.sub(lambda m: swap.get(m.group(), m.group()), css)
+
+    widgets = app.allWidgets()
+    shown = [w for w in widgets if w.isWindow() and w.isVisible()]
+    for w in shown:
+        w.setUpdatesEnabled(False)
     try:
-        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-    except Exception:
-        pass
+        for w in widgets:
+            for key, val in list(vars(w).items()):
+                if isinstance(val, str) and val in swap:
+                    setattr(w, key, swap[val])
+            css = w.styleSheet()
+            if css:
+                fresh = APP_QSS.join(recolour(part) for part in css.split(sheet))
+                if fresh != css:
+                    w.setStyleSheet(fresh)
+            if isinstance(w, QLabel) and "color:" in w.text():
+                w.setText(recolour(w.text()))
+            if hasattr(w, "recoloured"):
+                w.recoloured()
+    finally:
+        for w in shown:
+            w.setUpdatesEnabled(True)
+    for w in widgets:
+        w.update()
+    bus.changed.emit()
 
 
 # ── Fonts ────────────────────────────────────────────────────────────────
@@ -301,7 +421,8 @@ def font_mono(size: int = 12, bold: bool = False) -> QFont:
 
 # ── Global application stylesheet ───────────────────────────────────────
 
-APP_QSS = f"""
+def _app_qss() -> str:
+    return f"""
 QMainWindow {{ background: {BG_BASE}; }}
 
 QStackedWidget {{ background: transparent; }}
@@ -358,7 +479,7 @@ def button_qss(kind: str = "secondary", height: int = 36, font_px: int = 13,
         )
     if kind == "danger":
         return (
-            f"QPushButton {{ background: {ERROR_FILL}; color: #FFFFFF;"
+            f"QPushButton {{ background: {ERROR_FILL}; color: white;"
             f" border: 1px solid {ERROR_FILL}; font-weight: 600; {base} }}"
             f"QPushButton:hover {{ background: {ERROR_FILL_HOVER}; border: 1px solid {ERROR_FILL_HOVER}; }}"
             f"QPushButton:pressed {{ background: {ERROR_FILL_PRESS}; }}"
@@ -412,14 +533,16 @@ def chip_qss() -> str:
 def pill_button(
     text: str,
     bg: str = "transparent",
-    fg: str = TEXT_SECONDARY,
-    bg_hover: str = HOVER_FILL,
-    fg_hover: str = TEXT_PRIMARY,
-    border: str = BORDER_DEFAULT,
+    fg: str | None = None,
+    bg_hover: str | None = None,
+    fg_hover: str | None = None,
+    border: str | None = None,
     width: int = 0,
     height: int = 34,
 ) -> QPushButton:
     """Legacy helper (name kept) — a quiet outlined button."""
+    fg, bg_hover = fg or TEXT_SECONDARY, bg_hover or HOVER_FILL
+    fg_hover, border = fg_hover or TEXT_PRIMARY, border or BORDER_DEFAULT
     btn = QPushButton(text)
     btn.setFixedHeight(height)
     if width:
@@ -455,14 +578,14 @@ class Card(QFrame):
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self._radius = radius
-        self._accent = QColor(accent) if accent else None
+        self._accent = accent
         self._hoverable = hoverable
         self._hover = False
         if hoverable:
             self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def set_accent(self, color: str | None) -> None:
-        self._accent = QColor(color) if color else None
+        self._accent = color
         self.update()
 
     def enterEvent(self, e) -> None:
@@ -623,8 +746,9 @@ def separator() -> QFrame:
     return s
 
 
-def badge_qss(color: str = TEXT_SECONDARY, bg: str = PASTELS["neutral"][1],
-              border: str = BORDER_SUBTLE, size_px: int = 10) -> str:
+def badge_qss(color: str | None = None, bg: str | None = None,
+              border: str | None = None, size_px: int = 10) -> str:
+    color, bg, border = color or TEXT_SECONDARY, bg or PASTELS["neutral"][1], border or BORDER_SUBTLE
     return (
         f"color: {color}; background: {bg}; border: 1px solid {border};"
         f" border-radius: {size_px + 3}px; padding: 2px 9px;"
@@ -636,11 +760,11 @@ class Chip(QLabel):
     """Small self-painted tag: pale fill, dark same-hue text. (QSS radius on a
     QLabel clamps inconsistently across layouts, so the pill is drawn by hand.)"""
 
-    def __init__(self, text: str, fg: str = TEXT_SECONDARY, bg: str = PASTELS["neutral"][1],
-                 border: str = BORDER_SUBTLE, size_px: int = 10, upper: bool = False) -> None:
+    def __init__(self, text: str, fg: str | None = None, bg: str | None = None,
+                 border: str | None = None, size_px: int = 10, upper: bool = False) -> None:
         self._upper = upper
         super().__init__(text.upper() if upper else text)
-        self._fg, self._bg, self._bd = qcolor(fg), qcolor(bg), qcolor(border)
+        self._fg, self._bg, self._bd = fg or TEXT_SECONDARY, bg or PASTELS["neutral"][1], border or BORDER_SUBTLE
         f = QFont(_ui_family())
         f.setPixelSize(size_px)
         f.setWeight(QFont.Weight.DemiBold)
@@ -651,7 +775,7 @@ class Chip(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
     def set_colors(self, fg: str, bg: str, border: str) -> None:
-        self._fg, self._bg, self._bd = qcolor(fg), qcolor(bg), qcolor(border)
+        self._fg, self._bg, self._bd = fg, bg, border
         self.update()
 
     def setText(self, text: str) -> None:
@@ -669,10 +793,10 @@ class Chip(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setBrush(self._bg)
-        p.setPen(QPen(self._bd, 1))
+        p.setBrush(qcolor(self._bg))
+        p.setPen(QPen(qcolor(self._bd), 1))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-        p.setPen(self._fg)
+        p.setPen(qcolor(self._fg))
         p.setFont(self.font())
         p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
         p.end()
@@ -686,23 +810,24 @@ def badge(text: str, kind: str = "neutral", upper: bool = False) -> Chip:
 
 # ── Combo box / line edit / tabs ────────────────────────────────────────
 
-COMBO_QSS = (
-    f"QComboBox {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
-    f" border: 1px solid {BORDER_DEFAULT};"
-    f" border-radius: {RADIUS_CONTROL}px; padding: 7px 12px; font-size: 13px; }}"
-    f"QComboBox:hover {{ border: 1px solid {BORDER_STRONG}; }}"
-    f"QComboBox:focus {{ border: 1px solid {INK}; }}"
-    f"QComboBox::drop-down {{ border: none; width: 24px; }}"
-    f"QComboBox QAbstractItemView {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
-    f" border: 1px solid {BORDER_DEFAULT}; border-radius: 8px;"
-    f" padding: 4px; outline: 0; }}"
-    f"QComboBox QAbstractItemView::item {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
-    f" padding: 6px 10px; min-height: 22px; border: none; border-radius: 4px; }}"
-    f"QComboBox QAbstractItemView::item:selected {{"
-    f" background: {INK}; color: {ON_INK}; }}"
-    f"QComboBox QAbstractItemView::item:hover {{"
-    f" background: {HOVER_FILL}; color: {TEXT_PRIMARY}; }}"
-)
+def _combo_qss() -> str:
+    return (
+        f"QComboBox {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
+        f" border: 1px solid {BORDER_DEFAULT};"
+        f" border-radius: {RADIUS_CONTROL}px; padding: 7px 12px; font-size: 13px; }}"
+        f"QComboBox:hover {{ border: 1px solid {BORDER_STRONG}; }}"
+        f"QComboBox:focus {{ border: 1px solid {INK}; }}"
+        f"QComboBox::drop-down {{ border: none; width: 24px; }}"
+        f"QComboBox QAbstractItemView {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
+        f" border: 1px solid {BORDER_DEFAULT}; border-radius: 8px;"
+        f" padding: 4px; outline: 0; }}"
+        f"QComboBox QAbstractItemView::item {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
+        f" padding: 6px 10px; min-height: 22px; border: none; border-radius: 4px; }}"
+        f"QComboBox QAbstractItemView::item:selected {{"
+        f" background: {INK}; color: {ON_INK}; }}"
+        f"QComboBox QAbstractItemView::item:hover {{"
+        f" background: {HOVER_FILL}; color: {TEXT_PRIMARY}; }}"
+    )
 
 
 def style_combo(combo) -> None:
@@ -723,14 +848,23 @@ def style_combo(combo) -> None:
         )
 
 
-INPUT_QSS = (
-    f"QLineEdit {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
-    f" border: 1px solid {BORDER_DEFAULT};"
-    f" border-radius: {RADIUS_CONTROL}px; padding: 8px 12px; font-size: 13px;"
-    f" selection-background-color: {SELECTION}; selection-color: {TEXT_PRIMARY}; }}"
-    f"QLineEdit:hover {{ border: 1px solid {BORDER_STRONG}; }}"
-    f"QLineEdit:focus {{ border: 1px solid {INK}; }}"
-)
+def _input_qss() -> str:
+    return (
+        f"QLineEdit {{ background: {BG_CARD}; color: {TEXT_PRIMARY};"
+        f" border: 1px solid {BORDER_DEFAULT};"
+        f" border-radius: {RADIUS_CONTROL}px; padding: 8px 12px; font-size: 13px;"
+        f" selection-background-color: {SELECTION}; selection-color: {TEXT_PRIMARY}; }}"
+        f"QLineEdit:hover {{ border: 1px solid {BORDER_STRONG}; }}"
+        f"QLineEdit:focus {{ border: 1px solid {INK}; }}"
+    )
+
+
+def _build_sheets() -> None:
+    globals().update(APP_QSS=_app_qss(), COMBO_QSS=_combo_qss(), INPUT_QSS=_input_qss())
+
+
+APP_QSS = COMBO_QSS = INPUT_QSS = ""
+_build_sheets()
 
 
 def segment_tab_qss() -> str:

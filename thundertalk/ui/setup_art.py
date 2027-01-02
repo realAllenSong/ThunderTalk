@@ -13,7 +13,6 @@ from thundertalk.core.i18n import t
 from thundertalk.ui import motion, theme
 from thundertalk.ui.icons import paint_icon
 
-BG = QColor(theme.BG_SIDEBAR)
 _END = 1e6          # "long after": the finished state of every scene
 _CENTER = Qt.AlignmentFlag.AlignCenter
 _VLEFT = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
@@ -86,7 +85,7 @@ class SetupArt(QWidget):
     def paint(self, p: QPainter, now: float) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.fillRect(self.rect(), BG)
+        p.fillRect(self.rect(), QColor(theme.BG_SIDEBAR))
         self._now = now
         w = min(340.0, self.width() - 56.0)
         box = QRectF((self.width() - w) / 2, 0, w, self.height())

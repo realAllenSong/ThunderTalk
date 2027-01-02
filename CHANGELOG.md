@@ -2,6 +2,10 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
+## v1.34.0 (2027-01-02)
+
+- **Dark mode.** ThunderTalk follows your Mac's appearance and changes with it, without a restart. Settings → General → Appearance keeps it light or dark. Every page, dialog and the dictation bar have their own dark colours; the light look is unchanged.
+
 ## v1.33.0 (2027-01-02)
 
 - **A new voice engine, LLaDA3.0-Live.** One woman's voice for Chinese, English and the two mixed. On an M3 Max it starts speaking about 0.1 s after a request to the local speech API once it is loaded, and it acts out `[laugh]` and `[sigh]`. An optional 2.9 GB download; it cannot clone a voice. The default voice stays as it was.
