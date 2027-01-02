@@ -28,7 +28,7 @@ from thundertalk.core.system_audio import mute_system_audio, stop_recording_and_
 from thundertalk.ui import theme
 from thundertalk.ui.studio.parts import PlayerBar, RoundButton
 from thundertalk.ui.studio.workers import RefTranscribeWorker
-from thundertalk.ui.widgets import Waveform
+from thundertalk.ui.widgets import Waveform, quiet_scroll
 
 MAX_RECORD_SECONDS = 30
 
@@ -148,6 +148,7 @@ class CloneDialog(QDialog):
                                      " background: transparent;")
         ly.addWidget(self._said_lbl)
         self._said = QPlainTextEdit()
+        quiet_scroll(self._said)
         self._said.setFixedHeight(76)
         self._said.setPlaceholderText(t("studio.clone.said_ph"))
         self._said.setStyleSheet(

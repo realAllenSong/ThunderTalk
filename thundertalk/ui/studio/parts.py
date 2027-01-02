@@ -40,6 +40,7 @@ from thundertalk.core.i18n import t
 from thundertalk.core.playback import Player
 from thundertalk.core.transcribe import Transcript, fmt_time
 from thundertalk.ui import theme
+from thundertalk.ui.widgets import quiet_scroll
 from thundertalk.ui.icons import paint_icon
 
 SPEAKER_KINDS = ["blue", "orange", "green", "purple", "amber", "red"]
@@ -798,7 +799,7 @@ class _TimestampViewport(QAbstractScrollArea):
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        quiet_scroll(self)
         self.setStyleSheet("background: transparent;")
         self._pool = [_TimestampRow(self.viewport()) for _ in range(self.POOL_SIZE)]
         for row in self._pool:
@@ -907,6 +908,7 @@ class TranscriptView(QWidget):
         self._timestamp.content_height_changed.connect(self._fit_height)
         self._ly.addWidget(self._timestamp)
         self._editor = QPlainTextEdit()
+        quiet_scroll(self._editor)
         self._editor.setReadOnly(True)
         self._editor.setUndoRedoEnabled(False)
         self._editor.setFrameShape(QFrame.Shape.NoFrame)

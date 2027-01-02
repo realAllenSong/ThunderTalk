@@ -27,7 +27,7 @@ from thundertalk.ui.studio.music_views import LyricCheckView, SungLyrics
 from thundertalk.ui.studio.parts import PlayerBar
 from thundertalk.ui.studio.workers import BackendDownloadWorker, LyricCheckWorker, MusicWorker, friendly_error, music_status
 from thundertalk.ui.styled_dialog import StyledDialog
-from thundertalk.ui.widgets import Rule, SegmentedControl, ThinProgress
+from thundertalk.ui.widgets import Rule, SegmentedControl, ThinProgress, quiet_scroll
 
 MODES = ("song", "bgm")
 MAX_SEED = 2**32 - 1
@@ -159,6 +159,7 @@ class ComposeTab(QWidget):
         self._cap_style = _caption()
         sly.addWidget(self._cap_style)
         self._style = QPlainTextEdit()
+        quiet_scroll(self._style)
         self._style.setTabChangesFocus(True)
         self._style.setFixedHeight(72)
         self._style.setStyleSheet(

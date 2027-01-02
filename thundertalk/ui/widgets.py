@@ -12,12 +12,14 @@ from collections import deque
 from typing import Callable, Optional
 
 from PySide6.QtCore import (
+    QEvent,
     QPoint,
     QRect,
     QRectF,
     QSize,
     Qt,
     QTimer,
+    QVariantAnimation,
     Signal,
 )
 from PySide6.QtGui import (
@@ -28,6 +30,7 @@ from PySide6.QtGui import (
     QPen,
 )
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
     QHBoxLayout,
     QLabel,
     QLayout,
@@ -65,6 +68,7 @@ def column_scroll(margin_x: int = theme.PAGE_MARGIN_X, top: int = theme.PAGE_MAR
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+    quiet_scroll(scroll)
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     hl = QHBoxLayout(holder)
@@ -82,6 +86,99 @@ def column_scroll(margin_x: int = theme.PAGE_MARGIN_X, top: int = theme.PAGE_MAR
     hl.addStretch(1)
     scroll.setWidget(holder)
     return scroll, lay
+
+
+class ScrollThumb(QWidget):
+    """No scroll bar at rest. While you scroll, a thin thumb shows over the content and fades away;
+    it can be dragged. It takes no width from the page."""
+
+    WIDTH = 12
+
+    def __init__(self, area: QAbstractScrollArea) -> None:
+        super().__init__(area)
+        self._bar = area.verticalScrollBar()
+        self._view = area.viewport()
+        self._opacity = 0.0
+        self._grab: Optional[tuple[float, int]] = None
+        self._hold = QTimer(self)
+        self._hold.setSingleShot(True)
+        self._hold.setInterval(700)
+        self._hold.timeout.connect(self._leave)
+        self._fade = QVariantAnimation(self)
+        self._fade.setDuration(220)
+        self._fade.valueChanged.connect(self._set_opacity)
+        self._fade.finished.connect(lambda: self._opacity > 0 or self.hide())
+        self._bar.valueChanged.connect(lambda _v: self.update())
+        self._view.installEventFilter(self)
+        self.hide()
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() == QEvent.Type.Wheel:
+            self.reveal()
+        return False
+
+    def reveal(self) -> None:
+        if self._bar.maximum() <= self._bar.minimum():
+            return
+        r = self._view.geometry()
+        self.setGeometry(r.right() + 1 - self.WIDTH, r.top(), self.WIDTH, r.height())
+        self._fade.stop()
+        self._set_opacity(1.0)
+        self.show()
+        self.raise_()
+        self._hold.start()
+
+    def _leave(self) -> None:
+        if self._grab is not None or self.underMouse():
+            self._hold.start()
+            return
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.start()
+
+    def _set_opacity(self, v) -> None:
+        self._opacity = float(v)
+        self.update()
+
+    def _thumb(self) -> QRectF:
+        span = self._bar.maximum() - self._bar.minimum()
+        room = self.height() - 6.0
+        size = max(32.0, room * self._bar.pageStep() / max(1, span + self._bar.pageStep()))
+        at = (self._bar.value() - self._bar.minimum()) / max(1, span)
+        wide = 7.0 if self._grab is not None or self.underMouse() else 5.0
+        return QRectF(self.width() - wide - 3, 3 + at * (room - size), wide, size)
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self._opacity)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(theme.qcolor(theme.SCROLL_HOVER))
+        r = self._thumb()
+        p.drawRoundedRect(r, r.width() / 2, r.width() / 2)
+        p.end()
+
+    def mousePressEvent(self, ev) -> None:
+        r, y = self._thumb(), ev.position().y()
+        if not r.top() <= y <= r.bottom():                  # a click beside the thumb turns one page
+            self._bar.setValue(self._bar.value() + (1 if y > r.bottom() else -1) * self._bar.pageStep())
+        self._grab = (y, self._bar.value())
+
+    def mouseMoveEvent(self, ev) -> None:
+        if self._grab is not None:
+            y, value = self._grab
+            room = max(1.0, self.height() - 6.0 - self._thumb().height())
+            self._bar.setValue(round(value + (ev.position().y() - y) / room * (self._bar.maximum() - self._bar.minimum())))
+
+    def mouseReleaseEvent(self, _ev) -> None:
+        self._grab = None
+        self._hold.start()
+
+
+def quiet_scroll(area: QAbstractScrollArea) -> None:
+    """Give a scroll area (page, text box, list) the thumb above instead of a bar."""
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    ScrollThumb(area)
 
 
 class Rule(QWidget):
@@ -422,7 +519,7 @@ class SegmentedControl(QWidget):
 
     def minimumSizeHint(self) -> QSize:             # in a narrow window the padding gives way, never the words
         fm = QFontMetrics(self._text_font())
-        return QSize(sum(fm.horizontalAdvance(lbl) + 14 for _, lbl in self._options) + 6, 34)
+        return QSize(sum(fm.horizontalAdvance(lbl) + 9 for _, lbl in self._options) + 6, 34)
 
     def set_options(self, options: list[tuple[str, str]]) -> None:
         self._options = list(options)
@@ -891,7 +988,7 @@ class FlowLayout(QLayout):
 # ── Brand mark ──────────────────────────────────────────────────────────
 
 class BrandMark(QWidget):
-    """Flat brand tile: a paper-coloured bolt on solid ink."""
+    """Flat brand tile: a pale bolt on a dark tile, in both looks."""
 
     def __init__(self, size: int = 40) -> None:
         super().__init__()
@@ -904,10 +1001,14 @@ class BrandMark(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(0, 0, self._size, self._size)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.INK))
+        p.setBrush(QColor(theme.BG_ELEVATED if theme.DARK else theme.INK))
         p.drawRoundedRect(r, self._size * 0.22, self._size * 0.22)
+        if theme.DARK:
+            p.setPen(QPen(theme._BORDER_DEFAULT_C, 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), self._size * 0.22, self._size * 0.22)
         inset = self._size * 0.24
-        paint_icon(p, "bolt", r.adjusted(inset, inset, -inset, -inset), theme.ON_INK if theme.DARK else "#FBFBFA", 2.2)
+        paint_icon(p, "bolt", r.adjusted(inset, inset, -inset, -inset), "#FBFBFA", 2.2)
         p.end()
 
 

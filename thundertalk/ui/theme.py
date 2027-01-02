@@ -161,13 +161,14 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 # ── Dark: graphite ──────────────────────────────────────────────────────
-# Neutral greys, depth by lightness instead of borders, never pure black or
-# white. The ink turns light, so a primary button is pale with dark text; what
-# floats (toast, tooltip) is a raised grey, the recording bar stays near-black.
+# Near-black neutrals two close steps apart, held by hairlines and clear text rather than
+# by lighter and lighter greys (those look foggy); never pure black or white. The ink turns
+# light, so a primary button is pale with dark text; what floats (toast, tooltip) is a raised
+# grey, the recording bar stays near-black.
 
 def _dark_palette() -> dict:
     side, base, card, text, soft, faint, orange = (
-        "#181818", "#212121", "#2A2A2A", "#ECECEC", "#BDBDBD", "#9B9B9B", "#F07A45")
+        "#141414", "#191919", "#1F1F1F", "#F5F5F5", "#BEBEBE", "#929292", "#F07A45")
     white = "#FFFFFF"
 
     def a(k: float) -> str:
@@ -181,13 +182,13 @@ def _dark_palette() -> dict:
             "red": "#F0958D", "orange": "#F3A27C", "purple": "#BEA9EA"}
     return dict(
         DARK=True,
-        BG_DEEPEST=side, BG_SIDEBAR=side, BG_BASE=base, BG_SURFACE=base, BG_CARD=card, BG_CARD_HOVER="#313131",
-        BG_ELEVATED="#363636", BG_INPUT=card,
-        INK=text, INK_HOVER=white, INK_PRESS=_mix(text, base, 0.18), ON_INK="#171717",
-        BORDER_SUBTLE=a(0.06), BORDER_DEFAULT=a(0.095), BORDER_STRONG=a(0.24), HOVER_FILL=a(0.055), PRESS_FILL=a(0.09),
-        _BORDER_SUBTLE_C=q(0.06), _BORDER_DEFAULT_C=q(0.095), _BORDER_STRONG_C=q(0.24),
+        BG_DEEPEST=side, BG_SIDEBAR=side, BG_BASE=base, BG_SURFACE=base, BG_CARD=card, BG_CARD_HOVER="#262626",
+        BG_ELEVATED="#2B2B2B", BG_INPUT=card,
+        INK=text, INK_HOVER=white, INK_PRESS=_mix(text, base, 0.18), ON_INK="#131313",
+        BORDER_SUBTLE=a(0.06), BORDER_DEFAULT=a(0.085), BORDER_STRONG=a(0.24), HOVER_FILL=a(0.055), PRESS_FILL=a(0.09),
+        _BORDER_SUBTLE_C=q(0.06), _BORDER_DEFAULT_C=q(0.085), _BORDER_STRONG_C=q(0.24),
         _HOVER_FILL_C=q(0.055), _PRESS_FILL_C=q(0.09),
-        TEXT_PRIMARY=text, TEXT_SECONDARY=soft, TEXT_MUTED=faint, TEXT_SUBTLE="#6C6C6C",
+        TEXT_PRIMARY=text, TEXT_SECONDARY=soft, TEXT_MUTED=faint, TEXT_SUBTLE="#686868",
         ACCENT_ORANGE=orange, ACCENT_ORANGE_WARM=orange, ACCENT_ORANGE_TOP=orange,
         ACCENT_ORANGE_HOVER=_mix(orange, white, 0.18), ACCENT_ORANGE_DEEP=_mix(orange, white, 0.3),
         ACCENT_ORANGE_DIM="rgba(240,122,69,0.16)",
@@ -201,9 +202,9 @@ def _dark_palette() -> dict:
         ACCENT_BLUE_A10="rgba(141,191,232,0.12)", ACCENT_BLUE_A20="rgba(141,191,232,0.22)",
         ACCENT_BLUE_A30="rgba(141,191,232,0.32)",
         SUCCESS_A20="rgba(127,196,143,0.22)", SUCCESS_A40="rgba(127,196,143,0.42)", ERROR_A40="rgba(240,138,128,0.42)",
-        PANEL=_mix(card, white, 0.10), ON_PANEL=text, OVERLAY_BG="#1A1A1B",
+        PANEL=_mix(card, white, 0.10), ON_PANEL=text, OVERLAY_BG="#161616",
         TRACK_OFF=_mix(card, white, 0.18), KNOB_OFF=_mix(soft, white, 0.25),
-        SEG_ON=_mix(card, white, 0.135), ON_SEG=text, SELECTION=_mix(card, orange, 0.42),
+        SEG_ON=_mix(card, white, 0.10), ON_SEG=text, SELECTION=_mix(card, orange, 0.42),
         KEY_FACE=_mix(card, white, 0.07), KEY_FACE_ON=_mix(card, white, 0.12),
         _WASH=(255, 255, 255), _WASH_GAIN=1.5, SCROLL=a(0.18), SCROLL_HOVER=a(0.32))
 

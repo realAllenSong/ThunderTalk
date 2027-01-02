@@ -46,7 +46,7 @@ from thundertalk.ui.studio.workers import (
     TranscribeWorker,
     friendly_error,
 )
-from thundertalk.ui.widgets import Rule, SegmentedControl, ThinProgress
+from thundertalk.ui.widgets import Rule, SegmentedControl, ThinProgress, quiet_scroll
 
 MOSS_ID = "moss-transcribe-diarize-mlx"
 EXPORTS = [("txt", "studio.export.txt", ".txt"), ("md", "studio.export.md", ".md"),
@@ -340,6 +340,7 @@ class TranscribeTab(QWidget):
         self._history_timer.timeout.connect(self._reload_history)
         self._history_search.textChanged.connect(lambda: self._history_timer.start())
         self._history_list = QListWidget()
+        quiet_scroll(self._history_list)
         self._history_list.setStyleSheet(
             f"QListWidget {{ background: transparent; color: {theme.TEXT_PRIMARY}; border: none; }}"
             f"QListWidget::item {{ padding: 8px; }}"

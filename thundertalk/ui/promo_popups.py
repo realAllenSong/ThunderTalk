@@ -90,6 +90,8 @@ class WhatsNewDialog(_Popup):
             # Wrapped labels report a loose height; spare height goes to the stretch below,
             # so the gaps between notes stay even however many there are.
             item.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+            # Its own guess is for a wider label and cut the last line off: measure at the real width.
+            item.setFixedHeight(item.heightForWidth(self.width() - 24 - 60))
             self.body.addWidget(item)
         self.body.addStretch(1)
         self.body.addSpacing(8)

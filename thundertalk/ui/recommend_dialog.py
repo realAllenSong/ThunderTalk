@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from thundertalk.core import i18n, promo
 from thundertalk.core.i18n import t
 from thundertalk.ui import theme
+from thundertalk.ui.widgets import quiet_scroll
 from thundertalk.ui.styled_dialog import paint_panel
 
 
@@ -74,6 +75,7 @@ class RecommendDialog(QDialog):
         self._group.setExclusive(True)
 
         self._text = QPlainTextEdit()                # editable: the ready text is a starting point
+        quiet_scroll(self._text)
         self._text.setFixedHeight(92)
         self._text.setStyleSheet(
             f"QPlainTextEdit {{ background: {theme.BG_ELEVATED}; color: {theme.TEXT_PRIMARY};"

@@ -35,7 +35,7 @@ from thundertalk.ui.icons import paint_icon
 from thundertalk.ui.keys import display_combo
 from thundertalk.ui.setup_art import SetupArt
 from thundertalk.ui.voice_sample import VoiceSample
-from thundertalk.ui.widgets import BrandMark, ThinProgress, paint_canvas
+from thundertalk.ui.widgets import BrandMark, ThinProgress, paint_canvas, quiet_scroll
 
 if TYPE_CHECKING:
     from thundertalk.core.settings import Settings
@@ -545,6 +545,7 @@ class OnboardingOverlay(QWidget):
         ly.addWidget(self._m_other, alignment=Qt.AlignmentFlag.AlignLeft)
         # The other models, in the same place: choosing one never leaves setup.
         self._choices = QScrollArea()
+        quiet_scroll(self._choices)
         self._choices.setWidgetResizable(True)
         self._choices.setFrameShape(QScrollArea.Shape.NoFrame)
         self._choices.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -600,6 +601,7 @@ class OnboardingOverlay(QWidget):
         ly.addWidget(self._t_sub)
         ly.addSpacing(10)
         self._t_edit = QTextEdit()
+        quiet_scroll(self._t_edit)
         self._t_edit.setFixedHeight(128)
         self._t_edit.setStyleSheet(
             f"QTextEdit {{ background: {theme.BG_CARD}; color: {theme.TEXT_PRIMARY};"

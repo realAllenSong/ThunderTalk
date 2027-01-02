@@ -25,7 +25,7 @@ from thundertalk.core.i18n import t
 from thundertalk.ui import theme
 from thundertalk.ui.studio.parts import PlayerBar, fmt_seconds
 from thundertalk.ui.studio.workers import BackendDownloadWorker, DialogueWorker, friendly_error
-from thundertalk.ui.widgets import ThinProgress
+from thundertalk.ui.widgets import ThinProgress, quiet_scroll
 
 DEFAULTS = {
     "chinese": ("warm-female-zh", "calm-male-zh", "knowledge-zh", "lively-explainer-zh", "culture-talk-zh"),
@@ -123,6 +123,7 @@ class DialoguePanel(QWidget):
         cly.setContentsMargins(24, 20, 24, 20)
         cly.setSpacing(12)
         self._script = QPlainTextEdit()
+        quiet_scroll(self._script)
         self._script.setPlaceholderText(t("studio.dialogue.placeholder"))
         self._script.setMinimumHeight(170)
         self._script.setStyleSheet(

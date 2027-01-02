@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QVB
 from thundertalk.core import music_lyrics
 from thundertalk.core.i18n import t
 from thundertalk.ui import theme
+from thundertalk.ui.widgets import quiet_scroll
 from thundertalk.ui.studio.parts import RoundButton, _ElidedLabel
 
 SECTIONS = ("intro", "verse", "pre-chorus", "chorus", "bridge", "outro")
@@ -91,6 +92,7 @@ class LyricsEdit(QPlainTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
+        quiet_scroll(self)
         self.setTabChangesFocus(True)
         self.setMinimumHeight(180)
         self.setStyleSheet(

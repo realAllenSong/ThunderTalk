@@ -36,7 +36,7 @@ from thundertalk.ui.model_facts import facts_text, language_tags
 from thundertalk.ui.studio.clone_dialog import CloneDialog
 from thundertalk.ui.studio.parts import PlayerBar, VoiceChip, fmt_seconds
 from thundertalk.ui.studio.workers import BackendDownloadWorker, PreloadWorker, SynthWorker, friendly_error
-from thundertalk.ui.widgets import FlowLayout, Rule, SegmentedControl, ThinProgress
+from thundertalk.ui.widgets import FlowLayout, Rule, SegmentedControl, ThinProgress, quiet_scroll
 
 EFFECTS = ("none", "cartoon", "monster", "robot", "telephone", "megaphone", "hall", "echo")
 SPEEDS = [("0.75", 0.75), ("0.9", 0.9), ("1.0", 1.0), ("1.15", 1.15), ("1.3", 1.3), ("1.5", 1.5)]
@@ -252,6 +252,7 @@ class SpeakTab(QWidget):
         tly.setContentsMargins(24, 20, 24, 20)
         tly.setSpacing(12)
         self._text = QPlainTextEdit()
+        quiet_scroll(self._text)
         self._text.setPlaceholderText(t("studio.text.placeholder"))
         self._text.setMinimumHeight(150)
         self._text.setStyleSheet(

@@ -43,7 +43,12 @@ The interface is deliberately quiet: warm paper and near-black ink, or graphite 
 
 ## What's new in v1.34.0
 
-- **Dark mode.** ThunderTalk follows your Mac's appearance and changes with it, without a restart. Settings → General → Appearance keeps it light or dark. Every page, dialog and the dictation bar have their own dark colours; the light look is unchanged.
+- **Dark mode.** ThunderTalk follows your Mac's appearance and changes with it, without a restart. Settings → General → Appearance keeps it light or dark. Every page, dialog and the dictation bar have their own dark colours.
+- **The window is one piece.** In light and dark, the sidebar and the page now run up to the top edge. The empty strip beside the window buttons is gone.
+- **No scroll bars.** A thin handle shows while you scroll and then fades away. You can still drag it.
+
+Added in v1.33.0:
+
 - **A new voice engine, LLaDA3.0-Live.** One woman's voice for Chinese, English and the two mixed. On an M3 Max it starts speaking about 0.1 s after a request to the local speech API once it is loaded, and it acts out `[laugh]` and `[sigh]`. An optional 2.9 GB download; it cannot clone a voice. The default voice stays as it was.
 - **Choose a tone in Studio.** VoxCPM2 takes happy, gentle, serious, sad, angry or your own words. IndexTTS-2.5 takes happy, sad, angry, afraid and surprised. LLaDA adds hurt, playful, quiet and Cantonese. On the command line it is `--style`. VoxCPM2 and IndexTTS take a tone with your own cloned voice too; record 10 seconds or more, because a shorter recording may stop sounding like you.
 - **What each voice engine is for.** Under the engine picker Studio now says what each one is best for, its strengths and its limits. `voices` on the command line and the MCP server list the same.

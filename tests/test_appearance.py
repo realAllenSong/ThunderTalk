@@ -117,7 +117,7 @@ def test_switching_equals_starting_in_that_look(light_again):
 
 def test_the_choice_wins_over_the_mac_and_an_unknown_one_follows_it(light_again):
     theme.set_appearance(light_again, "dark")
-    assert theme.DARK and theme.BG_BASE == "#212121"
+    assert theme.DARK and theme.BG_BASE == "#191919"
     theme.set_appearance(light_again, "light")
     assert not theme.DARK and theme.BG_BASE.upper() == "#FBFBFA"
     for odd in (None, "", "sepia"):
@@ -150,3 +150,13 @@ def test_settings_offers_it_and_applies_at_once(light_again, tmp_path, monkeypat
     assert theme.DARK and core.Settings().get("appearance") == "dark"
     page._look.changed.emit("light")
     assert not theme.DARK
+
+
+def test_whats_new_shows_every_line_of_a_note(qapp):
+    from PySide6.QtWidgets import QLabel
+    from thundertalk.core import promo
+    from thundertalk.ui.promo_popups import WhatsNewDialog
+    d = WhatsNewDialog(None, "1.34.0", tuple(k for keys in list(promo.WHATS_NEW.values())[:4] for k in keys))
+    d.adjustSize()
+    for lbl in d.findChildren(QLabel):
+        assert lbl.maximumHeight() >= lbl.heightForWidth(d.width() - 84), lbl.text()

@@ -630,6 +630,19 @@ class MainWindow(QMainWindow):
                 argtypes=[ctypes.c_ulong],
             )
 
+            # Qt keeps every widget out of the title bar's safe area, which put an empty strip over
+            # the sidebar and the page. Take that area back: the sidebar runs to the top edge.
+            bar = self.windowHandle().safeAreaMargins().top()
+            if bar > 0:
+                class _Insets(ctypes.Structure):
+                    _fields_ = [(side, ctypes.c_double) for side in ("top", "left", "bottom", "right")]
+
+                _msg(
+                    view, _sel(b"setAdditionalSafeAreaInsets:"),
+                    _Insets(-float(bar), 0.0, 0.0, 0.0),
+                    argtypes=[_Insets],
+                )
+
             # Make the title bar transparent so our sidebar bg shows through
             _msg(
                 window, _sel(b"setTitlebarAppearsTransparent:"),
