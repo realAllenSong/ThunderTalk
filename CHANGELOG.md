@@ -2,7 +2,7 @@
 
 What each ThunderTalk release added and fixed. The full notes, with measurements, are on each [GitHub release](https://github.com/realAllenSong/ThunderTalk/releases).
 
-## v1.33.0 (2027-01-01)
+## v1.33.0 (2027-01-02)
 
 - **A new voice engine, LLaDA3.0-Live.** One woman's voice for Chinese, English and the two mixed. On an M3 Max it starts speaking about 0.1 s after a request to the local speech API once it is loaded, and it acts out `[laugh]` and `[sigh]`. An optional 2.9 GB download; it cannot clone a voice. The default voice stays as it was.
 - **Choose a tone in Studio.** VoxCPM2 takes happy, gentle, serious, sad, angry or your own words. IndexTTS-2.5 takes happy, sad, angry, afraid and surprised. LLaDA adds hurt, playful, quiet and Cantonese. On the command line it is `--style`. VoxCPM2 and IndexTTS take a tone with your own cloned voice too; record 10 seconds or more, because a shorter recording may stop sounding like you.
